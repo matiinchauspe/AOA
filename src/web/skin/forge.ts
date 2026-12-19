@@ -5,7 +5,7 @@ import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
 import type { BuildingHit } from "./pick";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
-import { BADGE_COLORS, PLAQUE_INK } from "./plates";
+import { BADGE_COLORS, PLAQUE_INK, type Measure } from "./plates";
 import type { Badge } from "../../model/plates";
 
 type Ctx = CanvasRenderingContext2D;
@@ -396,7 +396,7 @@ export interface Station {
 const PILL_GAP = 8;
 const BADGE_FONT = `650 9.5px ${SIGN_FONT}`;
 
-function plaqueSize(ctx: Ctx, stations: readonly Station[], title: string) {
+function plaqueSize(ctx: Measure, stations: readonly Station[], title: string) {
   ctx.font = BADGE_FONT;
   const marks = stations.map((s) => s.badges.map((b) => ctx.measureText(b.text).width + 8));
   ctx.font = `11px ${SIGN_FONT}`;
@@ -412,7 +412,7 @@ function plaqueSize(ctx: Ctx, stations: readonly Station[], title: string) {
 }
 
 /** The board and its hangers, in the same screen pixels `drawPlaque` paints them. */
-export function plaqueBox(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): Box {
+export function plaqueBox(ctx: Measure, stations: readonly Station[], title: string, anchor: Pt): Box {
   const { w, h } = plaqueSize(ctx, stations, title);
   return { left: anchor[0] - w / 2, top: anchor[1] - 2, width: w + 2, height: h + 8 + 3 };
 }
@@ -420,7 +420,7 @@ export function plaqueBox(ctx: Ctx, stations: readonly Station[], title: string,
 const PILL_ROW = 39;
 
 /** Must match where `drawPlaque` paints each pill, or clicks land beside it. */
-export function plaquePills(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
+export function plaquePills(ctx: Measure, stations: readonly Station[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
   const { pills, w } = plaqueSize(ctx, stations, title);
   let at = anchor[0] - w / 2 + 11;
   return pills.map((p, i) => {

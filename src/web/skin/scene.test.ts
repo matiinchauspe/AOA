@@ -1,23 +1,23 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import type { Badge } from "../../model/plates";
 import { board } from "../../model/fixtures";
-import { buildVillage } from "../../model/village";
+import { buildVillage, forgePlot, type Village, type Workshop } from "../../model/village";
 import * as ambient from "./ambient";
-import * as buildings from "./buildings";
-import * as clouds from "./clouds";
-import * as marks from "./marks";
+import { buildingDepth } from "./buildings";
 import * as plaza from "./plaza";
-import * as sky from "./sky";
-import * as smoke from "./smoke";
 import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
-import { arrange, overlap, RANK } from "./declutter";
-import { drawVillage, type Labels } from "./scene";
+import { arrange, overlap, RANK, type Box } from "./declutter";
+import { drawVillage } from "./scene";
+import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from "./scenelist";
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
-import { iso } from "./iso";
+import { iso, type Pt } from "./iso";
 import { footprintOf } from "./layout";
+import { drawCaption, type Measure } from "./plates";
+import { pick, type PlateHit } from "./pick";
 import { kindOfSite } from "../../model/pockets";
 
 type Matrix = [number, number, number, number, number, number];
@@ -26,9 +26,7 @@ interface Op {
   name: string;
   scale: number;
   text?: string;
-  blend?: unknown;
   font?: string;
-  at?: [number, number];
 }
 
 const multiply = (m: Matrix, n: Matrix): Matrix => [
@@ -67,15 +65,7 @@ function recorder() {
       if (typeof key === "string" && DRAWS.has(key)) {
         return (...args: unknown[]) => {
           const text = key.endsWith("Text");
-          const [x, y] = [Number(args[1]), Number(args[2])];
-          ops.push({
-            name: key,
-            scale: Math.hypot(m[0], m[1]),
-            text: text ? String(args[0]) : undefined,
-            blend: target.globalCompositeOperation,
-            font: text ? String(target.font) : undefined,
-            at: text ? [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] : undefined,
-          });
+          ops.push({ name: key, scale: Math.hypot(m[0], m[1]), text: text ? String(args[0]) : undefined, font: text ? String(target.font) : undefined });
         };
       }
       if (key in target) return target[key];
@@ -106,82 +96,86 @@ const labels: Labels = {
 };
 
 const village = buildVillage(board);
+const SIZE = { width: 1440, height: 900 };
 const DPR = 2;
-const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
+const NOON = Date.parse("2026-12-14T12:00:00Z");
+const measure = { font: "", measureText: (text: string) => ({ width: text.length * 6 }) } as Measure;
 
-function draw(zoom: number, hour = 12, from: typeof village = village, plates?: Plates) {
-  return drawAt({ x: 0, y: 0, zoom }, hour, from, plates);
+function listAt(camera: { x: number; y: number; zoom: number }, hour = 12, from: Village = village, state: Partial<SceneState> = {}) {
+  return sceneList(from, { open: new Map(), now: NOON, ...state }, { size: SIZE, camera, light: skyAt(hour), labels }, measure);
 }
 
-function drawAt(camera: { x: number; y: number; zoom: number }, hour: number, from: typeof village, plates?: Plates) {
-  const { ctx, ops } = recorder();
-  const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-  const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z"), plates }, {
-    size: { width: 1440, height: 900 },
-    dpr: DPR,
-    camera,
-    light: skyAt(hour),
-    bake,
-    clouds: new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement),
-    labels,
+const list = (zoom: number, hour = 12, from: Village = village, plates?: Plates) => listAt({ x: 0, y: 0, zoom }, hour, from, { plates });
+
+const LABELS = new Set<SceneItem["kind"]>(["caption", "workshop-plate", "plaque", "tag", "cluster"]);
+const isLabel = (item: SceneItem) => LABELS.has(item.kind);
+const kinds = (items: SceneItem[]) => items.map((item) => item.kind);
+
+function signs(items: SceneItem[]): { name: string; badges: Badge[] }[] {
+  return items.flatMap((item) => {
+    if (item.kind === "workshop-plate") return [item.sign];
+    if (item.kind === "plaque") return item.stations.map((s) => ({ name: s.workshop.name, badges: s.badges }));
+    return [];
   });
-  return { ops, picks };
 }
+
+const within = (b: Box, [x, y]: Pt) => x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height;
+const middle = (b: Box): Pt => [b.left + b.width / 2, b.top + b.height / 2];
 
 describe("cloud bodies sit above the world, under the labels", () => {
-  test("every building and person is painted before them, and every label and plate after", () => {
-    const order: string[] = [];
-    const real = buildings.drawBuilding;
-    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => (order.push("clouds"), ctx.fillText("CLOUDS", 0, 0)));
-    const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
-    let ops: Op[];
-    try {
-      ops = draw(0.78).ops;
-    } finally {
-      bodies.mockRestore();
-      building.mockRestore();
-    }
-    expect(order).toContain("building");
-    expect(order.at(-1)).toBe("clouds");
-    const veil = ops.findIndex((op) => op.text === "CLOUDS");
-    const firstLabel = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
-    expect(veil).toBeGreaterThan(0);
-    expect(firstLabel).toBeGreaterThan(veil);
-    for (const op of ops.slice(veil + 1)) expect(op.scale).toBeCloseTo(DPR);
+  test("every building and person comes before them, every label and plate after, and from them on all is in screen pixels", () => {
+    const { items } = list(0.78);
+    const clouds = kinds(items).indexOf("clouds");
+    expect(clouds).toBeGreaterThan(0);
+    const world = items.flatMap((item, i) => (item.kind === "building" || item.kind === "apprentice" ? [i] : []));
+    expect(world.length).toBeGreaterThan(0);
+    for (const i of world) expect(i).toBeLessThan(clouds);
+    expect(items.findIndex(isLabel)).toBeGreaterThan(clouds);
+    for (const item of items.slice(clouds)) expect(spaceOf(item)).toBe("screen");
   });
 
-  test("they are lit by the low sun, not dimmed by the village's dusk tint, which paints before them", () => {
-    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => ctx.fillText("CLOUDS", 0, 0));
-    let ops: Op[];
-    try {
-      ops = draw(0.78, 18.6).ops;
-    } finally {
-      bodies.mockRestore();
-    }
-    const veil = ops.findIndex((op) => op.text === "CLOUDS");
-    const tint = ops.findIndex((op) => op.blend === "multiply");
+  test("they are lit by the low sun, not dimmed by the village's dusk tint, which comes before them", () => {
+    const order = kinds(list(0.78, 18.6).items);
+    const clouds = order.indexOf("clouds");
+    const tint = order.indexOf("tint");
     expect(tint).toBeGreaterThan(0);
-    expect(veil).toBeGreaterThan(tint);
-    expect(ops.slice(veil + 1).some((op) => op.blend === "multiply")).toBe(false);
+    expect(clouds).toBeGreaterThan(tint);
+    expect(order.slice(clouds + 1)).not.toContain("tint");
   });
 });
 
 describe("labels sit on the screen, not in the world", () => {
   for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
-    test(`at zoom ${zoom} every plate, tag and place label is drawn at one screen size`, () => {
-      const drawn = draw(zoom).ops.filter((op) => op.text !== undefined && names.has(op.text));
-      expect(drawn.map((op) => op.text)).toContain(labels.square);
-      for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
+    test(`at zoom ${zoom} every plate, tag and place label is in screen pixels`, () => {
+      const { items } = list(zoom);
+      const shown = items.filter(isLabel);
+      expect(shown.some((item) => item.kind === "caption" && item.text === labels.square)).toBe(true);
+      for (const item of shown) expect(spaceOf(item)).toBe("screen");
     });
 
-    test(`at zoom ${zoom} nothing in the world draws after the first label`, () => {
-      const { ops } = draw(zoom, 23);
-      const first = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+    test(`at zoom ${zoom} nothing in the world comes after the first label`, () => {
+      const { items } = list(zoom, 23);
+      const first = items.findIndex(isLabel);
       expect(first).toBeGreaterThan(0);
-      for (const op of ops.slice(first)) expect(op.scale).toBeCloseTo(DPR);
+      for (const item of items.slice(first)) expect(spaceOf(item)).toBe("screen");
     });
   }
+
+  test("the painter draws screen items at one device-pixel size, whatever the zoom", () => {
+    const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name)]);
+    for (const zoom of [0.35, 2.8]) {
+      const { ctx, ops } = recorder();
+      drawVillage(ctx, village, { open: new Map(), now: NOON }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom }, light: skyAt(12), bake: blankBake(), clouds: blankClouds(), labels });
+      const drawn = ops.filter((op) => op.text !== undefined && names.has(op.text));
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
+    }
+  });
 });
+
+const blank = () => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement;
+const blankBake = () => new GroundBake(blank);
+const blankClouds = () => new CloudLayer(blank);
 
 describe("ambient life allocates nothing per frame", () => {
   test("drawing at different times never asks for another canvas", () => {
@@ -193,56 +187,53 @@ describe("ambient life allocates nothing per frame", () => {
     const bake = new GroundBake(canvas);
     const layer = new CloudLayer(canvas);
     for (const now of [0, 4000, 9000, 70000]) {
-      const { ctx } = recorder();
-      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
+      drawVillage(recorder().ctx, village, { open: new Map(), now }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
     }
     expect(made).toBeLessThanOrEqual(2);
   });
 });
 
 describe("under reduced motion ambient life holds one frozen time", () => {
-  const clocks = (now: number) => {
-    const spies = {
-      critters: [spyOn(ambient, "critterProps"), 1],
-      smoke: [spyOn(smoke, "drawSmoke"), 2],
-      plaza: [spyOn(plaza, "plazaProps"), 0],
-    } as const;
-    const list = spyOn(sky, "skyList");
-    const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-    const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+  const frozen = (now: number) => {
+    const critters = spyOn(ambient, "critterProps");
+    const square = spyOn(plaza, "plazaProps");
     try {
-      drawVillage(recorder().ctx, village, { open: new Map(), now, still: true }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1.6 }, light: skyAt(12), bake, clouds: layer, labels });
+      const { items } = listAt({ x: 0, y: 0, zoom: 1.6 }, 12, village, { now, still: true });
       return {
-        ...Object.fromEntries(Object.entries(spies).map(([name, [spy, arg]]) => [name, spy.mock.calls.map((call) => (call as unknown[])[arg])])),
-        sky: list.mock.results.map((result) => result.value),
+        critters: critters.mock.calls.map((call) => call[1]),
+        plaza: square.mock.calls.map((call) => call[0]),
+        smoke: items.flatMap((item) => (item.kind === "smoke" ? [item.puffs] : [])),
+        sky: items.filter((item) => "slot" in item),
       };
     } finally {
-      for (const [spy] of Object.values(spies)) spy.mockRestore();
-      list.mockRestore();
+      critters.mockRestore();
+      square.mockRestore();
     }
   };
 
-  test("two repaints a minute apart hand every ambient drawer the same time", () => {
-    const first = clocks(Date.parse("2026-12-14T12:00:00Z"));
-    for (const calls of Object.values(first)) expect(calls.length).toBeGreaterThan(0);
-    expect(clocks(Date.parse("2026-12-14T12:01:07Z"))).toEqual(first);
+  test("two lists a minute apart hold the same smoke and sky, and hand every ambient planner the same time", () => {
+    const first = frozen(NOON);
+    for (const part of Object.values(first)) expect(part.length).toBeGreaterThan(0);
+    expect(frozen(Date.parse("2026-12-14T12:01:07Z"))).toEqual(first);
   });
 });
 
 describe("ambient life thins out at far zoom", () => {
   const calls = (zoom: number) => {
     const spies = (["critterProps", "pierProps"] as const).map((name) => spyOn(ambient, name));
-    draw(zoom);
-    const counts = spies.map((spy) => spy.mock.calls.length);
-    spies.forEach((spy) => spy.mockRestore());
-    return counts;
+    try {
+      list(zoom);
+      return spies.map((spy) => spy.mock.calls.length);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
   };
 
   test("critters and piers are skipped when zoomed out", () => {
     expect(calls(0.2)).toEqual([0, 0]);
   });
 
-  test("they are all drawn when zoomed in", () => {
+  test("they are all planned when zoomed in", () => {
     for (const count of calls(1.6)) expect(count).toBeGreaterThan(0);
   });
 });
@@ -255,46 +246,46 @@ describe("plates never stack", () => {
   const waiting = buildVillage(waitingBoard);
 
   for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
-    test(`at zoom ${zoom} no two drawn plates overlap`, () => {
+    test(`at zoom ${zoom} no two placed plates overlap`, () => {
       for (const from of [village, waiting]) {
-        const { plates } = draw(zoom, 12, from).picks;
+        const { plates } = list(zoom, 12, from).picks;
         for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) expect(overlap(plates[i]!, plates[j]!)).toBe(false);
       }
     });
   }
 
-  test("a waiting apprentice's plate is among the drawn ones", () => {
-    const { plates } = draw(1.6, 12, waiting).picks;
-    const without = draw(1.6, 12).picks.plates;
-    expect(plates.length).toBeGreaterThanOrEqual(without.length);
+  test("a waiting apprentice's plate is among the placed ones", () => {
+    const { items } = list(1.6, 12, waiting);
+    expect(items.some((item) => item.kind === "tag" && item.waiting)).toBe(true);
+    expect(list(1.6, 12, waiting).picks.plates.length).toBeGreaterThanOrEqual(list(1.6).picks.plates.length);
   });
 });
 
 describe("workshop plates and place captions", () => {
-  const SIZE = { width: 1440, height: 900 };
-  const texts = (ops: Op[]) => ops.filter((op) => op.name === "fillText").map((op) => op.text!);
-
   for (const zoom of [0.35, 0.78, 1.6]) {
     test(`at zoom ${zoom} a workshop plate hangs below its front ground corner, clear of the roof`, () => {
-      const { ops } = draw(zoom);
+      const { items } = list(zoom);
       const shops = village.workshops.filter((w) => !w.inForge);
       expect(shops.length).toBeGreaterThan(0);
+      let hung = 0;
       for (const shop of shops) {
         const f = footprintOf(shop);
         const [, cornerY] = toScreen({ x: 0, y: 0, zoom }, iso(f.x + f.w, f.y + f.d), SIZE);
-        const title = ops.find((op) => op.name === "fillText" && (op.text === shop.name || op.text!.startsWith(`${shop.name} · `)));
-        if (!title) continue;
-        expect(title.at![1] / DPR).toBeGreaterThan(cornerY);
+        const plate = items.find((item) => item.kind === "workshop-plate" && item.sign.name === shop.name);
+        if (!plate || plate.kind !== "workshop-plate") continue;
+        hung++;
+        expect(plate.at[1]).toBeGreaterThan(cornerY);
       }
+      expect(hung).toBeGreaterThan(0);
     });
   }
 
   for (const zoom of [0.35, 0.78]) {
-    test(`at zoom ${zoom} a plate prints no tribe, and a calm workshop shows its name alone`, () => {
+    test(`at zoom ${zoom} a plate names no tribe, and a calm workshop shows its name alone`, () => {
       const plates: Plates = { yunque: { pulls: [] }, tenaza: { pulls: [] } };
-      const drawn = texts(draw(zoom, 12, village, plates).ops);
-      expect(drawn.some((t) => /tribe of/.test(t))).toBe(false);
-      expect(drawn).toContain("yunque");
+      const shown = signs(list(zoom, 12, village, plates).items);
+      expect(shown.some((s) => /tribe of/.test(s.name))).toBe(false);
+      expect(shown.find((s) => s.name === "yunque")?.badges).toEqual([]);
     });
   }
 
@@ -304,26 +295,30 @@ describe("workshop plates and place captions", () => {
         yunque: { pulls: [{ number: 3, checks: "pass", draft: false }] },
         tenaza: { pulls: [{ number: 9, checks: "fail", draft: false }] },
       };
-      const drawn = texts(draw(zoom, 12, village, plates).ops);
-      expect(drawn).toEqual(expect.arrayContaining(["yunque", "PR ✓", "tenaza", "PR ✕"]));
+      const shown = signs(list(zoom, 12, village, plates).items);
+      expect(shown.find((s) => s.name === "yunque")?.badges.map((b) => b.text)).toContain("PR ✓");
+      expect(shown.find((s) => s.name === "tenaza")?.badges.map((b) => b.text)).toContain("PR ✕");
     });
   }
 
   test("a marked plate is placed even where a calm one would be dropped for overlap", () => {
     const box = { left: 0, top: 0, width: 100, height: 20 };
-    const draws: string[] = [];
-    const plate = (rank: number, name: string) => ({ rank, box, slides: false, draw: () => void draws.push(name) });
-    const placed = arrange([plate(RANK.workshop, "calm"), plate(RANK.marked, "marked"), plate(RANK.marked, "also marked")]);
+    const plate = (rank: number) => ({ rank, box, slides: false });
+    const placed = arrange([plate(RANK.workshop), plate(RANK.marked), plate(RANK.marked)]);
     expect(placed.map((p) => p.plate.rank)).toEqual([RANK.marked, RANK.marked]);
   });
 
-  test("place names are italic captions lettered on the ground, with a halo instead of a pill", () => {
-    const { ops } = draw(0.78);
-    for (const name of [labels.square, labels.market]) {
-      const fill = ops.find((op) => op.name === "fillText" && op.text === name);
-      expect(fill?.font).toMatch(/italic/);
-      expect(ops.some((op) => op.name === "strokeText" && op.text === name)).toBe(true);
-    }
+  test("the Square and the market are named by captions", () => {
+    const captions = list(0.78).items.flatMap((item) => (item.kind === "caption" ? [item.text] : []));
+    expect(captions).toEqual(expect.arrayContaining([labels.square, labels.market]));
+  });
+
+  test("a caption is lettered in italics with a halo instead of a pill", () => {
+    const { ctx, ops } = recorder();
+    drawCaption(ctx, labels.square, 100, 100);
+    expect(ops.find((op) => op.name === "fillText")?.font).toMatch(/italic/);
+    expect(ops.some((op) => op.name === "strokeText" && op.text === labels.square)).toBe(true);
+    expect(ops.some((op) => op.name === "fill" || op.name === "fillRect")).toBe(false);
   });
 });
 
@@ -343,9 +338,12 @@ describe("sixty projects and a hundred and twenty agents", () => {
       };
     }),
   });
-  const badgesIn = (ops: Op[]) => ops.filter((op) => op.name === "fillText" && /^[^·]+ · \d+$/.test(op.text!)).map((op) => op.text!);
+  const badgesIn = (items: SceneItem[]) =>
+    items
+      .flatMap((item) => (item.kind === "cluster" ? [item.label] : item.kind === "plaque" ? [item.title] : item.kind === "workshop-plate" ? [item.sign.name] : []))
+      .filter((text) => /^[^·]+ · \d+$/.test(text));
   const views = [-400, 0, 400].flatMap((x) => [-400, 0, 400].map((y) => [x, y] as const));
-  const view = (zoom: number, hour: number, [x, y]: readonly [number, number]) => drawAt({ x, y, zoom }, hour, crowded);
+  const view = (zoom: number, hour: number, [x, y]: readonly [number, number]) => listAt({ x, y, zoom }, hour, crowded);
 
   for (const hour of [12, 22]) {
     for (const zoom of [0.35, 0.5, 0.78, 1.6]) {
@@ -360,8 +358,8 @@ describe("sixty projects and a hundred and twenty agents", () => {
     test(`at ${hour}h and zoom 0.35 the site badges are few, and each crowd it counts is at or past its site's rule`, () => {
       let seen = 0;
       for (const at of views) {
-        const { ops, picks } = view(0.35, hour, at);
-        const badges = badgesIn(ops);
+        const { items, picks } = view(0.35, hour, at);
+        const badges = badgesIn(items);
         seen += badges.length;
         expect(badges.length).toBeLessThanOrEqual(18);
         for (const { target } of picks.plates) {
@@ -378,26 +376,78 @@ describe("sixty projects and a hundred and twenty agents", () => {
 });
 
 describe("a workshop's flag", () => {
+  const shop = village.workshops.find((w) => !w.inForge)!;
   const flagsAt = (open: number) => {
-    const shop = village.workshops.find((w) => !w.inForge)!;
-    const spy = spyOn(marks, "drawMarks");
-    try {
-      const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-      const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-      drawVillage(recorder().ctx, village, { open: new Map([[shop.project, open]]), now: Date.parse("2026-12-14T12:00:00Z") }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 0.5 }, light: skyAt(12), bake, clouds: layer, labels });
-      const [, drawn] = spy.mock.calls[0]!;
-      return { flags: drawn.filter((m) => m.kind === "flag"), depth: buildings.buildingDepth(shop) };
-    } finally {
-      spy.mockRestore();
-    }
+    const marks = listAt({ x: 0, y: 0, zoom: 0.5 }, 12, village, { open: new Map([[shop.project, open]]) }).items.find((item) => item.kind === "marks");
+    if (marks?.kind !== "marks") throw new Error("no marks in the list");
+    return marks.marks.filter((m) => m.kind === "flag");
   };
 
   test("fades as its roof opens and is gone once the roof is", () => {
     const shut = flagsAt(0);
     const half = flagsAt(0.5);
     const open = flagsAt(1);
-    expect(half.flags.length).toBe(shut.flags.length);
-    expect(half.flags.find((m) => m.depth === half.depth)!.alpha).toBeCloseTo(0.5);
-    expect(open.flags.length).toBe(shut.flags.length - 1);
+    const depth = buildingDepth(shop);
+    expect(half.length).toBe(shut.length);
+    expect(half.find((m) => m.depth === depth)!.alpha).toBeCloseTo(0.5);
+    expect(open.length).toBe(shut.length - 1);
+  });
+});
+
+describe("what the pointer hits comes from the list", () => {
+  const tool = (project: string, i: number): Workshop => ({ project, name: project, plot: forgePlot(i), inForge: true, tier: "cabin" });
+  const tools = ["anvil", "bellows", "tongs"].map(tool);
+  const forged: Village = {
+    ...village,
+    workshops: [...village.workshops, ...tools],
+    apprentices: [...village.apprentices, ...tools.map((w) => ({ id: `${w.project}-0`, project: w.project, place: "workshop" as const, nameplate: w.project, facts: { ended: false, waitingForHuman: false } }))],
+  };
+  const covered = (plates: readonly PlateHit[], at: Pt) => plates.some((p) => within(p, at));
+
+  test("the person standing at an apprentice's feet is that apprentice", () => {
+    const { items, picks } = list(1.6);
+    expect(picks.people.length).toBe(items.filter((item) => item.kind === "apprentice").length);
+    let checked = 0;
+    picks.people.forEach((person, i) => {
+      const feet: Pt = [(person.left + person.right) / 2, person.bottom - 6];
+      const later = picks.people.slice(i + 1).some((p) => feet[0] >= p.left && feet[0] <= p.right && feet[1] >= p.top && feet[1] <= p.bottom);
+      if (later || covered(picks.plates, feet)) return;
+      checked++;
+      expect(pick(...feet, picks)).toEqual({ kind: "apprentice", apprentice: person.apprentice });
+    });
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  test("a workshop's floor in the middle of its outline picks that workshop", () => {
+    for (const zoom of [0.5, 1.6]) {
+      const { picks } = list(zoom);
+      let checked = 0;
+      for (const shop of village.workshops.filter((w) => !w.inForge)) {
+        const f = footprintOf(shop);
+        const at = toScreen({ x: 0, y: 0, zoom }, iso(f.x + f.w / 2, f.y + f.d / 2), SIZE);
+        const person = picks.people.some((p) => at[0] >= p.left && at[0] <= p.right && at[1] >= p.top && at[1] <= p.bottom);
+        if (person || covered(picks.plates, at)) continue;
+        checked++;
+        expect(pick(...at, picks)).toEqual({ kind: "workshop", workshop: shop });
+      }
+      expect(checked).toBeGreaterThan(0);
+    }
+  });
+
+  test("each placed plate picks what it names", () => {
+    const { picks } = list(1.6);
+    const kinds = new Set<string>();
+    for (const plate of picks.plates) {
+      kinds.add(plate.target.kind);
+      expect(pick(...middle(plate), picks)).toEqual(plate.target);
+    }
+    expect([...kinds].sort()).toEqual(["apprentice", "workshop"]);
+  });
+
+  test("a station's pill on the Forge's plaque opens that workshop, through the Forge", () => {
+    const { picks } = listAt({ x: 0, y: 0, zoom: 1.6 }, 12, forged);
+    const pills = picks.plates.filter((p) => p.target.kind === "workshop" && p.target.via === "forge");
+    expect(pills.map((p) => p.target.kind === "workshop" && p.target.workshop.project).sort()).toEqual(["anvil", "bellows", "tongs"]);
+    for (const pill of pills) expect(pick(...middle(pill), picks)).toEqual(pill.target);
   });
 });

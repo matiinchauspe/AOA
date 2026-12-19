@@ -5,6 +5,9 @@ import type { Box } from "./declutter";
 
 type Ctx = CanvasRenderingContext2D;
 
+/** Text measuring only: the scene list has no canvas to paint on. */
+export type Measure = Pick<CanvasRenderingContext2D, "font" | "measureText">;
+
 /** The same "needs you" red Tenaza's context bar uses past the threshold. */
 export const NEEDS_YOU = "#e5484d";
 
@@ -68,7 +71,7 @@ export interface WorkshopSign {
 const SIGN_DROP = 6;
 const HANGER_RISE = 2;
 
-function measureSign(ctx: Ctx, sign: WorkshopSign) {
+function measureSign(ctx: Measure, sign: WorkshopSign) {
   ctx.font = `700 13px ${FONT}`;
   const nameW = ctx.measureText(sign.name).width;
   ctx.font = `650 10.5px ${FONT}`;
@@ -78,7 +81,7 @@ function measureSign(ctx: Ctx, sign: WorkshopSign) {
 }
 
 /** `ax, ay` is the workshop's front ground corner: the sign hangs below it, so it never covers the building. */
-export function workshopBox(ctx: Ctx, sign: WorkshopSign, ax: number, ay: number): Box {
+export function workshopBox(ctx: Measure, sign: WorkshopSign, ax: number, ay: number): Box {
   const { w, h } = measureSign(ctx, sign);
   return { left: ax - w / 2, top: ay - HANGER_RISE, width: w + 2, height: HANGER_RISE + SIGN_DROP + h + 3 };
 }
@@ -142,7 +145,7 @@ const BAR_PAD = 9.5;
 /** The waiting mark hangs off the tag's right edge: its centre 11px out, 8px wide either side. */
 const BANG_REACH = 19;
 
-function measureTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined) {
+function measureTag(ctx: Measure, tag: Tag, track: ContextTrack | undefined) {
   const h = track ? 24 : 17;
   ctx.font = `700 10.5px ${FONT}`;
   const ticketW = ctx.measureText(tag.name).width;
@@ -154,7 +157,7 @@ function measureTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined) {
   return { h, ticketW, projectText, w: BAR_PAD + ticketW + projectW + tokensW + 6 };
 }
 
-export function tagBox(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, waiting: boolean, cx: number, bottom: number): Box {
+export function tagBox(ctx: Measure, tag: Tag, track: ContextTrack | undefined, waiting: boolean, cx: number, bottom: number): Box {
   const { w, h } = measureTag(ctx, tag, track);
   return { left: cx - w / 2, top: bottom - h, width: w + (waiting ? BANG_REACH : 0), height: h };
 }
@@ -209,13 +212,13 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
   }
 }
 
-function measureCluster(ctx: Ctx, text: string, colors: readonly string[]) {
+function measureCluster(ctx: Measure, text: string, colors: readonly string[]) {
   ctx.font = `700 11px ${FONT}`;
   const textW = ctx.measureText(text).width;
   return { w: 16 + colors.length * 8.5 + 3 + textW + 6, h: 22 };
 }
 
-export function clusterBox(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number): Box {
+export function clusterBox(ctx: Measure, text: string, colors: readonly string[], cx: number, bottom: number): Box {
   const { w, h } = measureCluster(ctx, text, colors);
   return { left: cx - w / 2, top: bottom - h, width: w, height: h };
 }

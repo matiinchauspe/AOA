@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { arrange, overlap, RANK, type Box, type Plate } from "./declutter";
 
-const plate = (rank: number, box: Box, slides = false): Plate => ({ rank, box, slides, draw() {} });
+const plate = (rank: number, box: Box, slides = false): Plate => ({ rank, box, slides });
 const at = (left: number, top: number, width = 80, height = 20): Box => ({ left, top, width, height });
 const boxes = (placed: ReturnType<typeof arrange>) => placed.map(({ plate: p, dy }) => ({ ...p.box, top: p.box.top + dy }));
 

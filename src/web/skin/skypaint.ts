@@ -3,7 +3,7 @@ import type { Size } from "./camera";
 import { drawCloudBodies, drawCloudShadows, type Sky } from "./clouds";
 import { noise } from "./colors";
 import type { Grade } from "./daylight";
-import type { SkyItem, Slot } from "./sky";
+import type { SkyItem } from "./sky";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -16,11 +16,6 @@ export interface SkyPaint {
 }
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
-
-/** The caller sets the transform the slot paints in. */
-export function paintSky(ctx: Ctx, items: readonly SkyItem[], slot: Slot, paint: SkyPaint) {
-  for (const item of items) if (item.slot === slot) paintItem(ctx, item, paint);
-}
 
 function grade(ctx: Ctx, size: Size, { top, bottom }: Grade) {
   const g = ctx.createLinearGradient(0, 0, 0, size.height);
@@ -38,7 +33,8 @@ function fill(ctx: Ctx, rr: number, alpha: number, rgb: string) {
   ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
 }
 
-function paintItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds }: SkyPaint) {
+/** The caller sets the transform the item's slot paints in. */
+export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds }: SkyPaint) {
   switch (item.kind) {
     case "night": {
       ctx.fillStyle = "#0e130c";

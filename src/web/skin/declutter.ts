@@ -16,7 +16,6 @@ export interface Plate {
   rank: number;
   box: Box;
   slides: boolean;
-  draw(dy: number): void;
 }
 
 export interface Placed<P extends Plate = Plate> {
