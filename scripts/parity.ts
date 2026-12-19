@@ -17,14 +17,22 @@ const option = (name: string, fallback: string) => {
 const LAYER = option("layer", "ground");
 const PORT = Number(option("port", "5194"));
 const URL_BASE = option("url", `http://127.0.0.1:${PORT}`);
-// Pixi's 4-sample MSAA gives edge coverage in quarters where Canvas is exact, so an edge pixel
-// differs by up to an eighth of the contrast; hairlines sit on a quantum step and differ by two.
-// Each value is the smallest that leaves its layer well under F, and a shape fainter than T can go missing unseen.
+const AGAINST = option("against", "");
+if (!AGAINST) {
+  console.error("parity needs --against <dir>: a checkout whose village this one is diffed against, on the same board and clock. --against-query adds to its URL, e.g. engine=pixi.");
+  process.exit(2);
+}
+const AGAINST_PORT = Number(option("against-port", String(PORT + 1)));
+const AGAINST_BASE = `http://127.0.0.1:${AGAINST_PORT}`;
+const AGAINST_QUERY = option("against-query", "");
+// Set against a Canvas reference, whose exact edges Pixi's 4-sample MSAA gives in quarters: an edge pixel
+// differs by up to an eighth of the contrast, a hairline by two. Each value is the smallest that leaves
+// its layer well under F, and a shape fainter than T can go missing unseen.
 const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64, labels: 40, sky: 24, all: 40 };
 const TOLERANCE = Number(option("tolerance", String(TOLERANCES[LAYER] ?? 24)));
 const FRACTION = Number(option("fraction", "0.001"));
 // A frame list like "0,600,1500" lets the page's own clock run, so a walking or swinging dwarf is
-// shot at the same instant on both engines; without it motion is reduced and the clock stands still.
+// shot at the same instant on both apps; without it motion is reduced and the clock stands still.
 const FRAMES = option("frames", "").split(",").filter(Boolean).map(Number);
 // The "needs you" badge only shows while a session waits on a turn, so --waiting gives two workshops one.
 const WAITING = flag("waiting");
@@ -89,19 +97,19 @@ function writeCommits(all?: number) {
 
 const socket = `aldea-parity-${process.pid}`;
 const tmux = (...rest: string[]) => Bun.spawnSync(["tmux", "-L", socket, ...rest], { env: { ...process.env, TMUX: undefined } });
-let app: ReturnType<typeof Bun.spawn> | undefined;
+const apps: ReturnType<typeof Bun.spawn>[] = [];
 let browser: Browser | undefined;
 
 async function stop() {
   await browser?.close().catch(() => {});
-  app?.kill();
-  await app?.exited;
+  for (const app of apps) app.kill();
+  await Promise.all(apps.map((app) => app.exited));
   tenaza.stop(true);
   // kill-server leaves the socket file behind in tmux's temp dir.
   const socketPath = tmux("display-message", "-p", "#{socket_path}").stdout.toString().trim();
   tmux("kill-server");
   if (socketPath) rmSync(socketPath, { force: true });
-  rmSync(join(root, "home"), { recursive: true, force: true });
+  for (const home of ["home", "home-against"]) rmSync(join(root, home), { recursive: true, force: true });
 }
 process.on("SIGINT", () => void stop().then(() => process.exit(130)));
 
@@ -133,7 +141,13 @@ interface Shot {
 
 const settle = (ms: number) => Bun.sleep(ms);
 
-async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): Promise<Map<string, Shot>> {
+interface Side {
+  name: "reference" | "this";
+  base: string;
+  query: string;
+}
+
+async function shoot(side: Side, time: string, views: string[]): Promise<Map<string, Shot>> {
   if (flag("grow")) {
     writeCommits(150);
     await settle(1500);
@@ -143,13 +157,13 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
   await context.addInitScript((lang) => localStorage.setItem("aldea.lang", lang), LANG);
   await context.addInitScript(countContexts);
   const page = await context.newPage();
-  page.on("pageerror", (error) => console.log(`page error (${engine}): ${error.message}`));
+  page.on("pageerror", (error) => console.log(`page error (${side.name}): ${error.message}`));
   if (FRAMES.length) await page.clock.install({ time: CLOCK });
   else await page.clock.setFixedTime(CLOCK);
-  await page.goto(`${URL_BASE}/?time=${time}${LAYER === "all" ? "" : `&layer=${LAYER}`}${engine === "pixi" ? "&engine=pixi" : ""}`);
+  await page.goto(`${side.base}/?time=${time}${LAYER === "all" ? "" : `&layer=${LAYER}`}${side.query ? `&${side.query}` : ""}`);
   await page.waitForSelector(".stage canvas");
   await settle(3000);
-  // An installed clock keeps ticking in real time until paused, which would put the engines a few
+  // An installed clock keeps ticking in real time until paused, which would put the apps a few
   // frames apart.
   if (FRAMES.length) await page.clock.pauseAt(CLOCK + 60_000);
   if (flag("grow")) {
@@ -162,7 +176,7 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
     push(walkers);
     await settle(800);
     // The page applies the frame on a timer the paused clock holds back; one flush before the first
-    // shot keeps that from landing in it on one engine and not the other.
+    // shot keeps that from landing in it on one app and not the other.
     await page.clock.runFor(50);
   }
   const shots = new Map<string, Shot>();
@@ -267,33 +281,41 @@ async function compare(page: Page, a: string, b: string, tolerance: number): Pro
 
 const save = (name: string, dataUrl: string) => writeFileSync(join(OUT, name), Buffer.from(dataUrl.split(",")[1]!, "base64"));
 
+function start(cwd: string, port: number, home: string) {
+  return Bun.spawn(["bun", option("entry", "src/server/main.ts")], {
+    cwd,
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      ALDEA_PORT: String(port),
+      ALDEA_HOME: join(root, home),
+      TENAZA_URL: `http://127.0.0.1:${tenaza.port}`,
+      ALDEA_TMUX_SOCKET: socket,
+      ALDEA_TMUX_SESSION: "aldea",
+      ALDEA_COMMITS: join(root, "commits.json"),
+    },
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+}
+
 let failed = false;
 try {
+  for (const home of ["home", "home-against"]) {
+    mkdirSync(join(root, home));
+    if (TIERS || flag("grow")) writeFileSync(join(root, home, "talleres.toml"), PROJECTS.map((p) => `[${p}]\nrepo = "me/${p}"\n`).join("\n"));
+  }
+  if (TIERS || flag("grow")) writeCommits(flag("grow") ? 150 : undefined);
+  else writeFileSync(join(root, "commits.json"), "{}");
   if (!flag("url")) {
-    mkdirSync(join(root, "home"));
-    if (TIERS || flag("grow")) {
-      writeFileSync(join(root, "home", "talleres.toml"), PROJECTS.map((p) => `[${p}]\nrepo = "me/${p}"\n`).join("\n"));
-      writeCommits(flag("grow") ? 150 : undefined);
-    } else writeFileSync(join(root, "commits.json"), "{}");
     tmux("-f", "/dev/null", "new-session", "-d", "-s", "aldea", "-n", "idle");
-    app = Bun.spawn(["bun", option("entry", "src/server/main.ts")], {
-      cwd: join(import.meta.dir, ".."),
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        ALDEA_PORT: String(PORT),
-        ALDEA_HOME: join(root, "home"),
-        TENAZA_URL: `http://127.0.0.1:${tenaza.port}`,
-        ALDEA_TMUX_SOCKET: socket,
-        ALDEA_TMUX_SESSION: "aldea",
-        ALDEA_COMMITS: join(root, "commits.json"),
-      },
-      stdout: "ignore",
-      stderr: "inherit",
-    });
+    apps.push(start(join(import.meta.dir, ".."), PORT, "home"));
+  }
+  apps.push(start(resolve(AGAINST), AGAINST_PORT, "home-against"));
+  for (const base of [URL_BASE, AGAINST_BASE]) {
     for (let tries = 0; ; tries++) {
-      if (await fetch(`${URL_BASE}/`).then((r) => r.ok, () => false)) break;
-      if (tries > 100) throw new Error(`the app never answered on ${PORT}`);
+      if (await fetch(`${base}/`).then((r) => r.ok, () => false)) break;
+      if (tries > 100) throw new Error(`the app never answered at ${base}`);
       await Bun.sleep(100);
     }
   }
@@ -305,27 +327,30 @@ try {
   const zoomed = named.length ? named : ["fit", "close", ...(flag("zoom3") ? ["zoom3"] : [])];
   const views = FRAMES.length ? FRAMES.map((at) => `fit@${at}`) : zoomed;
   console.log(`layer ${LAYER} · tolerance ${TOLERANCE} per channel · fail above ${(FRACTION * 100).toFixed(2)}% of pixels · ${flag("gpu") ? "GPU" : "SwiftShader"} · ${OUT}`);
-  // The first page after the server starts sees the village while it is still settling, so it is
-  // loaded once and thrown away: two Canvas runs of it differ by 0.1% on their own.
-  await shoot("canvas", "14:00", []);
+  const reference: Side = { name: "reference", base: AGAINST_BASE, query: AGAINST_QUERY };
+  const mine: Side = { name: "this", base: URL_BASE, query: "" };
+  // The first page after a server starts sees the village while it is still settling, so each app
+  // is loaded once and thrown away: two runs of it differ by 0.1% on their own.
+  await shoot(reference, "14:00", []);
+  await shoot(mine, "14:00", []);
   for (const time of option("times", "14:00,22:00").split(",")) {
-    const canvas = await shoot("canvas", time, views);
-    const pixi = await shoot("pixi", time, views);
+    const a = await shoot(reference, time, views);
+    const b = await shoot(mine, time, views);
     for (const view of views) {
       const name = `${time.replace(":", "")}-${view}`;
-      const a = canvas.get(view)!;
-      const b = pixi.get(view)!;
-      const r = await compare(blank, a.png, b.png, TOLERANCE);
-      save(`${name}-canvas.png`, a.png);
-      save(`${name}-pixi.png`, b.png);
+      const ra = a.get(view)!;
+      const rb = b.get(view)!;
+      const r = await compare(blank, ra.png, rb.png, TOLERANCE);
+      save(`${name}-reference.png`, ra.png);
+      save(`${name}-this.png`, rb.png);
       save(`${name}-diff.png`, r.mask);
       const fraction = r.over / (r.width * r.height);
-      const bad = fraction > FRACTION || b.contexts.live !== 1 || a.contexts.made !== 0;
+      const bad = fraction > FRACTION || rb.contexts.live !== 1;
       failed ||= bad;
       console.log(
-        `${bad ? "FAIL" : "ok  "} ${name.padEnd(11)} ${(fraction * 100).toFixed(3)}% over (${r.over} px, max delta ${r.max}) · WebGL contexts canvas ${a.contexts.made}, pixi ${b.contexts.live} live of ${b.contexts.made}`,
+        `${bad ? "FAIL" : "ok  "} ${name.padEnd(11)} ${(fraction * 100).toFixed(3)}% over (${r.over} px, max delta ${r.max}) · WebGL contexts ${rb.contexts.live} live of ${rb.contexts.made}`,
       );
-      if (flag("stacks")) for (const stack of b.contexts.stacks) console.log(stack);
+      if (flag("stacks")) for (const stack of rb.contexts.stacks) console.log(stack);
     }
   }
 } finally {
