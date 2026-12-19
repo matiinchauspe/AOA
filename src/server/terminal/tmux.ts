@@ -92,7 +92,8 @@ function controlClient(argv: string[], env: Record<string, string | undefined>) 
 export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}): TerminalHost {
   // `=` makes the match exact: tmux otherwise falls back to a name prefix and could pick a viewer's `aldea-web-*`.
   const exact = `=${session}`;
-  const base = ["tmux", ...(socket ? ["-L", socket] : [])];
+  // Without a UTF-8 locale tmux prints format tabs and non-ASCII bytes as "_"; -u forces UTF-8.
+  const base = ["tmux", "-u", ...(socket ? ["-L", socket] : [])];
   // tmux refuses to start a client inside another tmux while $TMUX is set, and aldea may be launched from one.
   const env = { ...process.env, TERM: "xterm-256color", TMUX: undefined };
   let viewers = 0;

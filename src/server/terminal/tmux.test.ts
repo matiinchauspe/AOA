@@ -214,6 +214,26 @@ describe("tmux adapter", () => {
     expect(inMode()).toBe(false);
   });
 
+  test("the window list parses when aldea runs under a non-UTF-8 locale", async () => {
+    const saved = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE };
+    Object.assign(process.env, { LANG: "C" });
+    delete process.env.LC_ALL;
+    delete process.env.LC_CTYPE;
+    let c: TerminalHost;
+    try {
+      c = createTmuxHost({ session: "aldea", socket });
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    const window = await c.open({ name: "under-c", cwd: "/tmp", command: "sleep 30" });
+    expect(window.id).toMatch(/^@\d+$/);
+    expect(window.name).toBe("under-c");
+    expect((await c.windows()).find((w) => w.id === window.id)).toEqual(expect.objectContaining({ name: "under-c", command: "sleep" }));
+  });
+
   test("typing still reaches the program when the copy-mode check cannot run", async () => {
     const window = await host.open({ name: "check-fails", cwd: "/tmp", command: ECHO_BYTES });
     const { viewer, seen } = await watch(host, window.id);
