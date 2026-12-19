@@ -295,7 +295,7 @@ function fakeTerminals() {
       return viewer;
     },
   };
-  return { host, received, resizes, scrolls, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+  return { host, received, resizes, scrolls, attached: () => events !== undefined, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
 
 async function until(check: () => boolean) {
@@ -337,6 +337,52 @@ describe("terminal websocket", () => {
     expect(terminals.scrolls).toEqual([-3]);
     expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
     expect(Array.from(output[0]!)).toEqual([104, 105]);
+  });
+
+  test("a burst of reads reaches the page in a couple of messages, every byte in order", async () => {
+    const terminals = fakeTerminals();
+    const server = aldea(fakeTenaza(), undefined, terminals.host);
+    const socket = connect(server.port!, "@1", `http://127.0.0.1:${server.port}`);
+    const output: Uint8Array[] = [];
+    socket.onmessage = (event) => output.push(new Uint8Array(event.data as ArrayBuffer));
+    await new Promise((resolve) => (socket.onopen = resolve));
+    await until(() => terminals.emit !== undefined);
+    await Bun.sleep(20);
+
+    const read: number[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const chunk = new TextEncoder().encode(`${i}\n`);
+      read.push(...chunk);
+      terminals.emit(chunk);
+    }
+
+    await until(() => output.reduce((sum, chunk) => sum + chunk.length, 0) === read.length);
+    expect(output.length).toBeLessThanOrEqual(3);
+    expect(output.flatMap((chunk) => Array.from(chunk))).toEqual(read);
+  });
+
+  test("output held for the next frame still arrives when the window exits", async () => {
+    let events: ViewerEvents | undefined;
+    const host: TerminalHost = {
+      ...fakeTerminals().host,
+      attach: async (_id, e) => {
+        events = e;
+        return { write: () => {}, resize: () => {}, scroll: () => {}, close: () => {} };
+      },
+    };
+    const server = aldea(fakeTenaza(), undefined, host);
+    const socket = connect(server.port!, "@1", `http://127.0.0.1:${server.port}`);
+    const output: number[] = [];
+    socket.onmessage = (event) => output.push(...new Uint8Array(event.data as ArrayBuffer));
+    const closed = new Promise((resolve) => (socket.onclose = resolve));
+    await new Promise((resolve) => (socket.onopen = resolve));
+    await until(() => events !== undefined);
+
+    events!.onData(new Uint8Array([1]));
+    events!.onData(new Uint8Array([2]));
+    events!.onExit();
+    await closed;
+    expect(output).toEqual([1, 2]);
   });
 
   test("closes the socket when the window is gone", async () => {

@@ -4,6 +4,7 @@ import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
+import { batchOutput, type BatchedOutput } from "./terminal/batch";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 export type { VillageMessage };
@@ -31,6 +32,7 @@ interface TerminalSocket {
   windowId: string;
   /** A promise so keystrokes that arrive while tmux is still attaching queue in order instead of being dropped. */
   viewer?: Promise<TerminalViewer>;
+  output?: BatchedOutput;
 }
 
 const HEARTBEAT_MS = 15_000;
@@ -228,9 +230,15 @@ export function startServer(options: ServerOptions) {
     fetch: () => new Response("Not found", { status: 404 }),
     websocket: {
       open(ws) {
+        const output = batchOutput((bytes) => ws.send(bytes));
+        ws.data.output = output;
         const viewer = options.terminals!.attach(ws.data.windowId, {
-          onData: (bytes) => ws.send(bytes),
-          onExit: () => ws.close(),
+          onData: (bytes) => output.push(bytes),
+          onExit: () => {
+            output.flush();
+            output.stop();
+            ws.close();
+          },
         });
         ws.data.viewer = viewer;
         viewer.catch(() => ws.close(1011, "no such window"));
@@ -248,6 +256,7 @@ export function startServer(options: ServerOptions) {
         );
       },
       close(ws) {
+        ws.data.output?.stop();
         void ws.data.viewer?.then((viewer) => viewer.close(), () => {});
       },
     },
