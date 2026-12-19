@@ -179,11 +179,51 @@ describe("tmux adapter", () => {
     });
   }
 
+  test("typing spawns no process per key", async () => {
+    const window = await host.open({ name: "no-spawn", cwd: "/tmp", command: ECHO_BYTES });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const mark = seen().length;
+    const spawn = spyOn(Bun, "spawn");
+    const spawnSync = spyOn(Bun, "spawnSync");
+    try {
+      for (const key of "typed-one-key-at-a-time") {
+        viewer.write(key);
+        await Bun.sleep(5);
+      }
+      await until(() => seen().slice(mark).includes("typed-one-key-at-a-time"), "every key to reach the program");
+      expect(spawn).toHaveBeenCalledTimes(0);
+      expect(spawnSync).toHaveBeenCalledTimes(0);
+    } finally {
+      spawn.mockRestore();
+      spawnSync.mockRestore();
+    }
+  });
+
+  test("typing leaves the history another client left the pane in, and reaches the program", async () => {
+    const window = await host.open({ name: "left-by-other", cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}") === "1";
+    tmux("copy-mode", "-t", window.id, ";", "send-keys", "-X", "-t", window.id, "-N", "20", "scroll-up");
+    await until(inMode, "another client to put the pane in its history");
+    const mark = seen().length;
+    viewer.write("q");
+    viewer.write("jk");
+    await until(() => seen().slice(mark).includes("qjk"), "the keys to reach the program, none read as copy-mode commands");
+    expect(inMode()).toBe(false);
+  });
+
   test("typing still reaches the program when the copy-mode check cannot run", async () => {
     const window = await host.open({ name: "check-fails", cwd: "/tmp", command: ECHO_BYTES });
     const { viewer, seen } = await watch(host, window.id);
     await until(() => seen().includes("ready"), "the program to start");
     const mark = seen().length;
+    // Neither the viewer's own tmux client nor a fresh tmux process can run the check.
+    for (const line of tmux("list-clients", "-F", "#{client_name} #{client_control_mode}").split("\n")) {
+      const [name, control] = line.split(" ");
+      if (control === "1") tmux("detach-client", "-t", name!);
+    }
     const spawn = spyOn(Bun, "spawn").mockImplementation(() => {
       throw new Error("spawn failed");
     });

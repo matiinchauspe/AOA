@@ -1,6 +1,8 @@
 import { realpathSync } from "node:fs";
 import type { OpenWindow, TerminalHost, TerminalViewer, TerminalWindow, ViewerEvents } from "../../terminal/host";
 
+type Result = { ok: boolean; out: string };
+
 export interface TmuxOptions {
   session?: string;
   /** So tests and previews never touch the human's tmux server. */
@@ -34,6 +36,59 @@ function resolved(dir: string): string | undefined {
   }
 }
 
+/** A bare ";" stays unquoted: tmux reads it as the command separator. */
+const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
+
+/** Control mode runs commands from stdin, so a command costs a socket round trip, not a tmux process. */
+function controlClient(argv: string[], env: Record<string, string | undefined>) {
+  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env });
+  const pending: ((result: Result) => void)[] = [];
+  let alive = true;
+  const started = new Promise<Result>((resolve) => pending.push(resolve));
+
+  void (async () => {
+    const decoder = new TextDecoder();
+    let rest = "";
+    let block: string[] | undefined;
+    for await (const chunk of proc.stdout) {
+      const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        if (block === undefined) {
+          if (line.startsWith("%begin ")) block = [];
+        } else if (line.startsWith("%end ") || line.startsWith("%error ")) {
+          pending.shift()?.({ ok: line.startsWith("%end "), out: block.join("\n") });
+          block = undefined;
+        } else block.push(line);
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      alive = false;
+      for (const settle of pending.splice(0)) settle({ ok: false, out: "" });
+    });
+
+  return {
+    started,
+    get alive() {
+      return alive;
+    },
+    run(args: string[]): Promise<Result> {
+      if (!alive) return Promise.resolve({ ok: false, out: "" });
+      try {
+        proc.stdin.write(`${args.map(quote).join(" ")}\n`);
+        proc.stdin.flush();
+      } catch {
+        // The client can die between the check above and the write; its pipe then throws.
+        return Promise.resolve({ ok: false, out: "" });
+      }
+      return new Promise<Result>((resolve) => pending.push(resolve));
+    },
+    kill: () => proc.kill(),
+  };
+}
+
 export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}): TerminalHost {
   // `=` makes the match exact: tmux otherwise falls back to a name prefix and could pick a viewer's `aldea-web-*`.
   const exact = `=${session}`;
@@ -42,7 +97,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   const env = { ...process.env, TERM: "xterm-256color", TMUX: undefined };
   let viewers = 0;
 
-  async function run(args: string[]): Promise<{ ok: boolean; out: string }> {
+  async function run(args: string[]): Promise<Result> {
     const proc = Bun.spawn([...base, ...args], { stdout: "pipe", stderr: "pipe", env });
     const [out, , code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { ok: code === 0, out: out.trim() };
@@ -95,18 +150,28 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
     async attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer> {
       if (!(await windows()).some((w) => w.id === windowId)) throw new Error(`no window ${windowId}`);
       // A grouped session shares the windows of `aldea` but keeps its own current window, so selecting
-      // here never moves the window another terminal is showing; destroy-unattached reaps it on detach.
+      // here never moves the window another terminal is showing. A control client makes the session and
+      // stays attached beside the terminal, so a key's copy-mode check spawns no process.
+      // destroy-unattached reaps the session once both are gone.
       const viewer = `${session}-web-${process.pid}-${++viewers}`;
-      const proc = Bun.spawn(
-        [
-          ...base,
-          "new-session", "-t", exact, "-s", viewer, ";",
-          "set-option", "-t", viewer, "destroy-unattached", "on", ";",
-          "select-window", "-t", `${viewer}:${windowId}`,
-        ],
-        { env, terminal: { cols: 120, rows: 30, data: (_terminal, bytes) => events.onData(bytes) } },
-      );
-      void proc.exited.then(events.onExit);
+      const control = controlClient([...base, "-C", "new-session", "-t", exact, "-s", viewer, "-f", "no-output,ignore-size"], env);
+      const made = await control.started;
+      const ready = made.ok
+        ? await control.run(["set-option", "-t", viewer, "destroy-unattached", "on", ";", "select-window", "-t", `=${viewer}:${windowId}`])
+        : made;
+      if (!ready.ok) {
+        control.kill();
+        throw new Error(`no window ${windowId}`);
+      }
+      const proc = Bun.spawn([...base, "attach-session", "-t", `=${viewer}`], {
+        env,
+        terminal: { cols: 120, rows: 30, data: (_terminal, bytes) => events.onData(bytes) },
+      });
+      void proc.exited.then(() => {
+        control.kill();
+        events.onExit();
+      });
+      const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
       // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. Copy-mode is
       // pane-wide, so another client may have left the pane in it.
       const target = `=${viewer}:${windowId}`;
@@ -131,7 +196,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           if (waiting && "bytes" in waiting) return void waiting.bytes.push(input);
           enqueue({ bytes: [input] }, async ({ bytes }) => {
             // A failed check still sends the bytes: keys lost in silence are worse than keys copy-mode reads.
-            await run(leave(target)).catch(() => {});
+            await command(leave(target)).catch(() => {});
             for (const chunk of bytes) proc.terminal?.write(chunk);
           });
         },
@@ -145,14 +210,17 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
             // `-e` leaves copy-mode on reaching the live bottom, so typing then reaches the program again.
             const up = ["copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
             const down = ["if-shell", "-F", "-t", target, "#{pane_in_mode}", `send-keys -X -t ${target} -N ${count} scroll-down`];
-            return run(lines < 0 ? up : down);
+            return command(lines < 0 ? up : down);
           });
         },
         close() {
           proc.kill();
-          // The viewer session dies with its client, so the window id names the pane; queued so a pending
+          // The viewer session may already be gone, so the window id names the pane; queued so a pending
           // scroll cannot re-enter copy-mode after.
-          queue = queue.then(() => run(leave(windowId))).catch(() => {});
+          queue = queue
+            .then(() => command(leave(windowId)))
+            .catch(() => {})
+            .finally(() => control.kill());
         },
       };
     },
