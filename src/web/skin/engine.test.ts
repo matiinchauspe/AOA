@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { engineOf, layerOf } from "./engine";
+import { engineOf, isStanding, layerOf } from "./engine";
+import type { SceneItem } from "./scenelist";
 
 describe("engineOf", () => {
   test("Canvas unless the page asks for Pixi", () => {
@@ -25,5 +26,23 @@ describe("layerOf", () => {
     expect(layerOf("")).toBeUndefined();
     expect(layerOf("?layer=sky")).toBeUndefined();
     expect(layerOf("?layer=toString")).toBeUndefined();
+  });
+});
+
+describe("isStanding", () => {
+  const item = (fields: object) => fields as SceneItem;
+
+  test("a world item of a village kind stands on the ground", () => {
+    for (const kind of ["building", "smoke", "forge", "lean-to", "prop", "lantern", "signpost", "gate", "owner-yard", "apprentice"]) {
+      expect(isStanding(item({ kind, space: "world" }))).toBe(true);
+    }
+  });
+
+  test("the ground, the shadows and the screen's items do not", () => {
+    for (const kind of ["ground", "shadows", "lake-life", "marks", "board", "rising"]) expect(isStanding(item({ kind }))).toBe(false);
+  });
+
+  test("a sky-slot item is not standing even when its kind is a village one", () => {
+    expect(isStanding(item({ kind: "prop", slot: "air" }))).toBe(false);
   });
 });

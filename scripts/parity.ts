@@ -16,11 +16,15 @@ const option = (name: string, fallback: string) => {
 const LAYER = option("layer", "ground");
 const PORT = Number(option("port", "5194"));
 const URL_BASE = option("url", `http://127.0.0.1:${PORT}`);
-// On the ground the engines' anti-aliasing differs by up to ~24 per channel; past that only the
-// island's silhouette edge is left, at most 0.044% of pixels. A shape fainter than 24, like the
-// dashed trails, can go missing unseen; dropping the Square and the clearing scores 0.55%.
-const TOLERANCE = Number(option("tolerance", "24"));
+// Pixi's 4-sample MSAA gives edge coverage in quarters where Canvas is exact, so an edge pixel
+// differs by up to an eighth of the contrast; hairlines sit on a quantum step and differ by two.
+// Each value is the smallest that leaves its layer well under F, and a shape fainter than T can go missing unseen.
+const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64 };
+const TOLERANCE = Number(option("tolerance", String(TOLERANCES[LAYER] ?? 24)));
 const FRACTION = Number(option("fraction", "0.001"));
+// A frame list like "0,600,1500" lets the page's own clock run, so a walking or swinging dwarf is
+// shot at the same instant on both engines; without it motion is reduced and the clock stands still.
+const FRAMES = option("frames", "").split(",").filter(Boolean).map(Number);
 const root = realpathSync(mkdtempSync(join(tmpdir(), "aldea-parity-")));
 const OUT = resolve(option("out", join(root, "out")));
 mkdirSync(OUT, { recursive: true });
@@ -38,23 +42,42 @@ const sessions = PROJECTS.flatMap((project, i) =>
     lastTool: { name: "Edit", ts: new Date(CLOCK - 2000).toISOString() },
   })),
 );
+const frameOf = (list: typeof sessions) => `data: ${JSON.stringify({ sessions: list, policy: { stallMinutes: 30, contextThresholdTokens: 150_000 } })}\n\n`;
+const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+const push = (list: typeof sessions) => streams.forEach((stream) => stream.enqueue(new TextEncoder().encode(frameOf(list))));
+// With --walk a second frame drops one session and adds another, so one dwarf walks out of the gate
+// and one walks in, which a village at rest never shows.
+const walkers = [...sessions.slice(1), { ...sessions[0]!, id: "parity-new-0", project: "molino" }];
 const tenaza = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   idleTimeout: 0,
   fetch(request) {
     if (new URL(request.url).pathname !== "/events") return new Response("Not found", { status: 404 });
-    const frame = `data: ${JSON.stringify({ sessions, policy: { stallMinutes: 30, contextThresholdTokens: 150_000 } })}\n\n`;
+    let mine: ReadableStreamDefaultController<Uint8Array>;
     return new Response(
       new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode(frame));
+          mine = controller;
+          streams.add(controller);
+          controller.enqueue(new TextEncoder().encode(frameOf(sessions)));
+        },
+        cancel() {
+          streams.delete(mine);
         },
       }),
       { headers: { "content-type": "text/event-stream" } },
     );
   },
 });
+
+// Cabin below 200 commits, House below 1000, Hall from there: every tier stands in the village.
+const TIERS = flag("tiers");
+const STEPS = [50, 400, 1500];
+function writeCommits(all?: number) {
+  const counts = Object.fromEntries(PROJECTS.map((p, i) => [`me/${p}`, all ?? STEPS[i % 3]!]));
+  writeFileSync(join(root, "commits.json"), JSON.stringify(counts));
+}
 
 const socket = `aldea-parity-${process.pid}`;
 const tmux = (...rest: string[]) => Bun.spawnSync(["tmux", "-L", socket, ...rest], { env: { ...process.env, TMUX: undefined } });
@@ -103,14 +126,35 @@ interface Shot {
 const settle = (ms: number) => Bun.sleep(ms);
 
 async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): Promise<Map<string, Shot>> {
-  const context = await browser!.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
+  if (flag("grow")) {
+    writeCommits(150);
+    await settle(1500);
+  }
+  const context = await browser!.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2, reducedMotion: FRAMES.length ? "no-preference" : "reduce" });
   await context.addInitScript(() => localStorage.setItem("aldea.hintsSeen", "1"));
   await context.addInitScript(countContexts);
   const page = await context.newPage();
-  await page.clock.setFixedTime(CLOCK);
+  if (FRAMES.length) await page.clock.install({ time: CLOCK });
+  else await page.clock.setFixedTime(CLOCK);
   await page.goto(`${URL_BASE}/?time=${time}&layer=${LAYER}${engine === "pixi" ? "&engine=pixi" : ""}`);
   await page.waitForSelector(".stage canvas");
   await settle(3000);
+  // An installed clock keeps ticking in real time until paused, which would put the engines a few
+  // frames apart.
+  if (FRAMES.length) await page.clock.pauseAt(CLOCK + 60_000);
+  if (flag("grow")) {
+    // The server re-reads the counts every pollMs; the entry given by --entry polls fast.
+    writeCommits();
+    await settle(1500);
+    await page.clock.runFor(50);
+  }
+  if (flag("walk")) {
+    push(walkers);
+    await settle(800);
+    // The page applies the frame on a timer the paused clock holds back; one flush before the first
+    // shot keeps that from landing in it on one engine and not the other.
+    await page.clock.runFor(50);
+  }
   const shots = new Map<string, Shot>();
   const grab = async (page: Page) => {
     await page.mouse.move(5, 5);
@@ -128,12 +172,19 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
       await settle(60);
     }
   };
-  for (const view of views) {
+  let ran = 0;
+  for (const shown of views) {
+    const [view, at] = shown.split("@");
+    if (at) {
+      await page.clock.runFor(Number(at) - ran);
+      ran = Number(at);
+    }
     if (view === "fit") await page.keyboard.press("0");
     // Eight steps lands near the close zoom a person uses; thirty more hits the camera's ceiling of 3.
     if (view === "close") await wheel(8);
+    if (view === "mid") await wheel(3);
     if (view === "zoom3") await wheel(30);
-    shots.set(view, await grab(page));
+    shots.set(shown, await grab(page));
   }
   await context.close();
   return shots;
@@ -172,8 +223,11 @@ async function compare(page: Page, a: string, b: string, tolerance: number): Pro
       let over = 0;
       let max = 0;
       for (let i = 0; i < da.length; i += 4) {
-        let d = 0;
-        for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(da[i + k]! - db[i + k]!));
+        // A layer sits on transparency, where the canvas stores colour un-premultiplied: at an alpha of
+        // 2 a one-step rounding moves a channel by 100 and shows nothing. Colour is weighed by its alpha.
+        const [wa, wb] = [da[i + 3]! / 255, db[i + 3]! / 255];
+        let d = Math.abs(da[i + 3]! - db[i + 3]!);
+        for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(da[i + k]! * wa - db[i + k]! * wb));
         max = Math.max(max, d);
         if (d > tolerance) {
           over++;
@@ -202,9 +256,12 @@ let failed = false;
 try {
   if (!flag("url")) {
     mkdirSync(join(root, "home"));
-    writeFileSync(join(root, "commits.json"), "{}");
+    if (TIERS || flag("grow")) {
+      writeFileSync(join(root, "home", "talleres.toml"), PROJECTS.map((p) => `[${p}]\nrepo = "me/${p}"\n`).join("\n"));
+      writeCommits(flag("grow") ? 150 : undefined);
+    } else writeFileSync(join(root, "commits.json"), "{}");
     tmux("-f", "/dev/null", "new-session", "-d", "-s", "aldea", "-n", "idle");
-    app = Bun.spawn(["bun", "src/server/main.ts"], {
+    app = Bun.spawn(["bun", option("entry", "src/server/main.ts")], {
       cwd: join(import.meta.dir, ".."),
       env: {
         ...process.env,
@@ -229,8 +286,12 @@ try {
   const software = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-compositing", "--disable-accelerated-2d-canvas"];
   browser = await chromium.launch({ channel: "chrome", headless: !flag("headed"), args: flag("gpu") ? [] : software });
   const blank = await (await browser.newContext()).newPage();
-  const views = ["fit", "close", ...(flag("zoom3") ? ["zoom3"] : [])];
+  const zoomed = ["fit", "close", ...(flag("zoom3") ? ["zoom3"] : [])];
+  const views = FRAMES.length ? FRAMES.map((at) => `fit@${at}`) : zoomed;
   console.log(`layer ${LAYER} · tolerance ${TOLERANCE} per channel · fail above ${(FRACTION * 100).toFixed(2)}% of pixels · ${flag("gpu") ? "GPU" : "SwiftShader"} · ${OUT}`);
+  // The first page after the server starts sees the village while it is still settling, so it is
+  // loaded once and thrown away: two Canvas runs of it differ by 0.1% on their own.
+  await shoot("canvas", "14:00", []);
   for (const time of ["14:00", "22:00"]) {
     const canvas = await shoot("canvas", time, views);
     const pixi = await shoot("pixi", time, views);
