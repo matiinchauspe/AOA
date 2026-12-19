@@ -139,26 +139,43 @@ export function flockAt(flock: Flock, t: number, radius: number): { x: number; y
   return { x, y: flock.baseline + Math.sin(t * 0.2 + flock.seed * 2.3) * 14, alpha };
 }
 
-export function drawBirds(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, seen: (p: Pt) => boolean) {
-  if (night > 0.6) return;
+export interface Bird {
+  x: number;
+  y: number;
+  flap: number;
+}
+
+export interface FlockSeen {
+  alpha: number;
+  birds: Bird[];
+}
+
+export function flocksAt(flocks: readonly Flock[], t: number, radius: number, night: number, seen: (p: Pt) => boolean): FlockSeen[] {
+  if (night > 0.6) return [];
+  return flocks.flatMap((flock) => {
+    const at = flockAt(flock, t, radius);
+    if (!seen([at.x, at.y])) return [];
+    const lead = Math.sign(flock.speed);
+    const birds = Array.from({ length: flock.size }, (_, i): Bird => ({
+      x: at.x - lead * i * 14,
+      y: at.y + (i % 2 ? 8 : -4) * Math.ceil(i / 2) * 0.8,
+      flap: Math.sin(t * 9 + flock.seed * 2 + i) * 3,
+    }));
+    return [{ alpha: at.alpha * (1 - night / 0.6), birds }];
+  });
+}
+
+export function drawFlock(ctx: Ctx, flock: FlockSeen) {
   ctx.strokeStyle = "rgba(35,30,28,.75)";
   ctx.lineWidth = 1.3;
-  for (const flock of plan.flocks) {
-    const at = flockAt(flock, t, radius);
-    if (!seen([at.x, at.y])) continue;
-    const lead = Math.sign(flock.speed);
-    ctx.globalAlpha = at.alpha * (1 - night / 0.6);
-    ctx.beginPath();
-    for (let i = 0; i < flock.size; i++) {
-      const x = at.x - lead * i * 14;
-      const y = at.y + (i % 2 ? 8 : -4) * Math.ceil(i / 2) * 0.8;
-      const flap = Math.sin(t * 9 + flock.seed * 2 + i) * 3;
-      ctx.moveTo(x - 5, y - flap);
-      ctx.quadraticCurveTo(x - 2, y - 2, x, y);
-      ctx.quadraticCurveTo(x + 2, y - 2, x + 5, y - flap);
-    }
-    ctx.stroke();
+  ctx.globalAlpha = flock.alpha;
+  ctx.beginPath();
+  for (const { x, y, flap } of flock.birds) {
+    ctx.moveTo(x - 5, y - flap);
+    ctx.quadraticCurveTo(x - 2, y - 2, x, y);
+    ctx.quadraticCurveTo(x + 2, y - 2, x + 5, y - flap);
   }
+  ctx.stroke();
   ctx.globalAlpha = 1;
 }
 
@@ -315,16 +332,24 @@ export function butterfliesOf(village: Village): Butterfly[] {
     });
 }
 
-export function drawButterflies(ctx: Ctx, bugs: readonly Butterfly[], t: number, night: number, seen: (p: Pt) => boolean) {
-  if (night >= 0.5) return;
-  for (const b of bugs) {
-    const p = iso(b.x + Math.sin(t * 0.7 + b.phase) * 1.2, b.y + Math.cos(t * 0.5 + b.phase * 1.3) * 0.7, 14 + Math.sin(t * 2 + b.phase) * 5);
-    if (!seen(p)) continue;
-    const flap = Math.abs(Math.sin(t * 16 + b.phase)) * 3;
-    ctx.fillStyle = b.color;
-    ctx.beginPath();
-    ctx.ellipse(p[0] - 1.4, p[1], 1.8, flap * 0.6 + 0.4, -0.5, 0, Math.PI * 2);
-    ctx.ellipse(p[0] + 1.4, p[1], 1.8, flap * 0.6 + 0.4, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
+export interface ButterflySeen {
+  at: Pt;
+  flap: number;
+  color: string;
+}
+
+export function butterfliesAt(bugs: readonly Butterfly[], t: number, night: number, seen: (p: Pt) => boolean): ButterflySeen[] {
+  if (night >= 0.5) return [];
+  return bugs.flatMap((b) => {
+    const at = iso(b.x + Math.sin(t * 0.7 + b.phase) * 1.2, b.y + Math.cos(t * 0.5 + b.phase * 1.3) * 0.7, 14 + Math.sin(t * 2 + b.phase) * 5);
+    return seen(at) ? [{ at, flap: Math.abs(Math.sin(t * 16 + b.phase)) * 3, color: b.color }] : [];
+  });
+}
+
+export function drawButterfly(ctx: Ctx, { at: [x, y], flap, color }: ButterflySeen) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x - 1.4, y, 1.8, flap * 0.6 + 0.4, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(x + 1.4, y, 1.8, flap * 0.6 + 0.4, 0.5, 0, Math.PI * 2);
+  ctx.fill();
 }

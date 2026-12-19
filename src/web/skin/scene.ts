@@ -8,17 +8,16 @@ import { campsOf, siteCampProps, withCamps } from "./camps";
 import { carryFor, type Carry } from "./carry";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
-import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, ROOF_LIFT, screenGlows, silhouetteOf, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
-import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
+import type { CloudLayer } from "./clouds";
 import { noise, TRIBELESS } from "./colors";
-import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
+import { lanternsLit, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
 import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
-import { HALO, lamplight } from "./lamplight";
 import {
   footprintOf,
   FORGE_BODY,
@@ -56,6 +55,8 @@ import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround, paintSoil, sceneryOf } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
+import { skyList, type DeskScreen, type LightSource } from "./sky";
+import { paintSky } from "./skypaint";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -130,8 +131,6 @@ const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tie
 const butterflies = new WeakMap<Village, ReturnType<typeof butterfliesOf>>();
 
 let scenery: { key: string; plan: Scenery[]; ambient: Ambient; keepOff: ReturnType<typeof keepOffOf>; yards: Map<string, Prop[]>; taken: Foot[]; forge?: Prop[] } | undefined;
-
-const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
 function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", lw = 1) {
   ctx.beginPath();
@@ -391,34 +390,6 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
   drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target, pit, glows: lamps });
 }
 
-function drawNight(ctx: Ctx, size: Size, light: Light) {
-  ctx.fillStyle = "#0e130c";
-  ctx.fillRect(0, 0, size.width, size.height);
-  if (light.night < 0.25) return;
-  const alpha = Math.min(1, (light.night - 0.25) / 0.5);
-  ctx.fillStyle = "#fffbe8";
-  for (const [x, y, r] of STARS) {
-    ctx.globalAlpha = alpha * 0.8;
-    ctx.fillRect(x * size.width, y * size.height, r, r);
-  }
-  ctx.globalAlpha = alpha;
-  const mx = size.width * 0.86;
-  const my = size.height * 0.16;
-  ctx.beginPath();
-  ctx.arc(mx, my, 17, 0, Math.PI * 2);
-  ctx.fillStyle = "#efecdf";
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-function grade(ctx: Ctx, size: Size, { top, bottom }: Grade) {
-  const g = ctx.createLinearGradient(0, 0, 0, size.height);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size.width, size.height);
-}
-
 export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view: View): Picks {
   const { size, dpr, camera, light } = view;
   const zoom = camera.zoom;
@@ -426,11 +397,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const radius = islandRadius(village);
   const bounds = islandBounds(radius);
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawNight(ctx, size, light);
-
   const world = { dpr: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
-  ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
   const view0 = {
     x0: camera.x - size.width / 2 / zoom - 100,
     y0: camera.y - size.height / 2 / zoom - 100,
@@ -480,38 +447,20 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village, scenery!.plan.filter((s) => s.kind === "field")));
   const drawn = Math.min(radius, view.shown ?? radius);
-  if (surface) {
-    ctx.imageSmoothingQuality = "high";
-    if (drawn < radius) {
-      paintSoil(ctx, drawn);
-      ctx.save();
-      ctx.beginPath();
-      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.closePath();
-      ctx.clip();
-    }
-    ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
-  } else {
-    polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
-  }
-  drawFlatGround(ctx, village, view0, lod);
-  if (surface && drawn < radius) ctx.restore();
   // What stands on the ground not yet grown in would float over the dark; a field's fence reaches 1.5 past its middle.
   const onGrown = (p: Pt) => {
     const [a, b] = [(p[0] * 2) / TW, (p[1] * 2) / TH];
     return drawn >= radius || Math.max(Math.abs(a + b), Math.abs(b - a)) / 2 <= drawn - 1.5;
   };
   const grounded = (p: Pt) => visible(p) && onGrown(p);
-  drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
   const worked = sitesOf(village);
-  if (!lod) drawLakeLife(ctx, worked.values(), seconds, light.night, visible);
 
   const lit = lanternsLit(light);
   const gate = gateOf(village);
   const casters: Caster[] = [];
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
 
-  type Item = { depth: number; draw: () => void; plate?: () => Tagged | undefined };
+  type Item = { depth: number; draw: () => void; plate?: () => Tagged | undefined; lights?: LightSource[]; desks?: DeskScreen[] };
   const items: Item[] = [];
   for (const post of postsOf(village)) {
     if (!grounded(iso(post.x, post.y))) continue;
@@ -525,8 +474,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const buildings: BuildingHit[] = [];
   const forgeCrew = forgeMembers(village.workshops);
-  const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
-  const screens: { at: Pt; rgb: string; k: number }[] = [];
+  // Lights not positioned by item draw order.
+  const early: LightSource[] = [];
   const lamps: number[] = [];
   const marks: Mark[] = [];
   const occluders: Occluder[] = [];
@@ -550,20 +499,20 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const grownAt = state.grown?.get(workshop.project);
     if (grownAt !== undefined) rising.push({ text: view.labels.tiers[workshop.tier], at: iso(f.x + f.w / 2, f.y + f.d / 2, f.H + f.rh + 16), age: (now - grownAt) / 1000 });
     casters.push({ kind: "box", x: f.x, y: f.y, w: f.w, d: f.d, reach: (f.H + f.rh * 0.7) / 40 });
+    const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
     items.push({
       depth: buildingDepth(workshop),
+      lights: windowGlows(workshop).map((at) => ({ kind: "window", at, radius: 34 })),
+      desks: inside && screenGlows(workshop, inside.desks).map(({ at, rgb }) => ({ at, rgb, k: open })),
       draw: () => {
-        const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
         const depth = buildingDepth(workshop);
         occluders.push({ depth, shapes: silhouetteOf(f, styleFor(workshop), open).map((shape) => shape.map(asScreen)) });
         // Lifts, fades and vanishes with the roof it stands on.
         const [px, py] = iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh);
         if (open < 0.98) marks.push({ kind: "flag", at: asScreen([px, py - open * ROOF_LIFT]), color: colorOf(workshop), depth, alpha: 1 - open });
-        if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
-        if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
         if (grownAt !== undefined) drawScaffold(ctx, f, (now - grownAt) / 1000);
       },
       plate: () => {
@@ -609,7 +558,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   if (!lod) {
     const mouth = ovenMouth();
     items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
-    if (lit) glows.push({ at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
+    early.push({ kind: "oven", at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
   }
   if (forgeCrew.length > 0) {
     const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));
@@ -626,18 +575,20 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       const today = new Date(now);
       const working = new Set(village.apprentices.filter((a) => a.place === "workshop" && stateOf(a, village, today) === "working").map((a) => a.project));
+      // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
+      const lights: LightSource[] =
+        open < 0.01
+          ? forgeGlows(forgeCrew).map((at) => ({ kind: "forge", at, radius: 40 }))
+          : open > 0.01
+            ? [...hearthGlows.map((glow) => ({ ...glow, kind: "hearth" as const, haze: false as const })), ...stationGlows(forgeCrew, working).map((at) => ({ kind: "station" as const, at, radius: 36, haze: false as const }))]
+            : [];
       items.push({
         depth: forgeDepth,
+        lights,
         draw: () => {
           drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds, hover: state.hover, selected: state.selected });
           occluders.push({ depth: forgeDepth, shapes: forgeSilhouette(open).map((shape) => shape.map(asScreen)) });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
-          // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
-          if (lit && open < 0.01) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
-          if (lit && open > 0.01) {
-            for (const glow of hearthGlows) glows.push({ ...glow, haze: false });
-            for (const at of stationGlows(forgeCrew, working)) glows.push({ at, radius: 36, haze: false });
-          }
         },
       });
       const leanTo = leanToAt(forgeCrew.length);
@@ -669,7 +620,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   siteProps(worked.values(), visible, seconds).forEach(stand);
   siteCampProps(campsOf(village).values(), visible).forEach(stand);
-  if (lit) for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) glows.push({ at: mineMouth(site), radius: 34 });
+  for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
@@ -714,7 +665,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({
       depth,
       draw: () => {
-        drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
+        drawApprentice(ctx, standing, zoom, now, still, lampsLit ? lamps : undefined);
         const [sx, sy] = asScreen(p);
         occluders.push({ depth, shapes: [FIGURE.map(([dx, dy]): Pt => [sx + dx * zoom, sy + dy * zoom])] });
         // Up close the figure and its plate already say whose it is; the banner is for the zoomed-out village.
@@ -764,104 +715,53 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     }
   }
 
-  drawShadows(ctx, light.sun, casters);
   items.sort((a, b) => a.depth - b.depth);
-  for (const item of items) item.draw();
-  if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
-  if (!lod) {
-    if (!butterflies.has(village)) butterflies.set(village, butterfliesOf(village));
-    drawButterflies(ctx, butterflies.get(village)!, seconds, light.night, visible);
-  }
+  if (!butterflies.has(village)) butterflies.set(village, butterfliesOf(village));
+  const sky = skyList({
+    light,
+    size,
+    camera,
+    seconds,
+    radius,
+    lod,
+    visible,
+    ambient: scenery.ambient,
+    butterflies: butterflies.get(village)!,
+    posts: postsOf(village),
+    lights: [...early, ...items.flatMap((item) => item.lights ?? [])],
+    desks: items.flatMap((item) => item.desks ?? []),
+  });
+  const lampsLit = sky.some((item) => item.kind === "lamps");
+  const paint = { size, dpr, lamps, clouds: { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const } };
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (light.tint !== "#ffffff") {
-    ctx.globalCompositeOperation = "multiply";
-    ctx.fillStyle = light.tint;
-    ctx.fillRect(0, 0, size.width, size.height);
-    ctx.globalCompositeOperation = "source-over";
-  }
-  const day = dayGrade(light.night);
-  // Under the clouds: they were tuned against an ungraded day.
-  if (day) grade(ctx, size, day);
-  // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
-  const sky = { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const };
-  drawCloudBodies(ctx, sky, scenery.ambient.clouds, seconds, radius, light, zoom, visible);
-  const finish = nightFinish(light.night);
-  if (finish) grade(ctx, size, finish);
-  if (lit) {
-    const n = light.night;
-    const bugs = lod ? [] : scenery.ambient.fireflies.map((f) => fireflyAt(f, seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
-    for (const f of bugs) {
-      const [sx, sy] = asScreen(iso(f.x, f.y, f.z));
-      ctx.fillStyle = `rgba(230,255,150,${f.k})`;
+  paintSky(ctx, sky, "sky", paint);
+  ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
+  if (surface) {
+    ctx.imageSmoothingQuality = "high";
+    if (drawn < radius) {
+      paintSoil(ctx, drawn);
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(1, 1.4 * zoom), 0, Math.PI * 2);
-      ctx.fill();
+      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip();
     }
-    ctx.globalCompositeOperation = "screen";
-    const fill = (rr: number, alpha: number, rgb: string) => {
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
-      g.addColorStop(0, `rgba(${rgb},${alpha})`);
-      g.addColorStop(1, `rgba(${rgb},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
-    };
-    const spot = (at: Pt, r: number, alpha: number, rgb: string, squash = 1, hazes = false) => {
-      const [sx, sy] = asScreen(at);
-      const haze = finish && hazes ? alpha * finish.halo : 0;
-      const rr = r * zoom;
-      const reach = haze > 0 ? rr * HALO : rr;
-      if (sx < -reach || sy < -reach * squash || sx > size.width + reach || sy > size.height + reach * squash) return;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.scale(1, squash);
-      if (haze > 0) fill(reach, haze, rgb);
-      fill(rr, alpha, rgb);
-      ctx.restore();
-    };
-    // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
-    for (const { at, radius: r, haze, alpha, rgb, squash } of glows) spot(at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
-    for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
-    for (let i = 0; i < lamps.length; i += 2) {
-      const sx = lamps[i]! / dpr;
-      const sy = lamps[i + 1]! / dpr;
-      const rr = 14 * zoom;
-      if (sx < -rr || sy < -rr || sx > size.width + rr || sy > size.height + rr) continue;
-      ctx.save();
-      ctx.translate(sx, sy);
-      fill(rr, 0.55 * n, "255,205,120");
-      ctx.restore();
-    }
-    const { pool, head } = lamplight(n);
-    for (const post of postsOf(village)) {
-      spot(iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
-      spot(iso(post.x, post.y, head.z), head.radius, head.alpha, "255,190,110");
-    }
-    spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
-    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
+  } else {
+    polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
-  if (screens.length > 0) {
-    const strength = 0.35 * (0.5 + light.night * 0.6);
-    const rr = 24 * zoom;
-    ctx.globalCompositeOperation = "screen";
-    for (const { at, rgb, k } of screens) {
-      const [sx, sy] = asScreen(at);
-      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr);
-      g.addColorStop(0, `rgba(${rgb},${Math.min(1, strength * k)})`);
-      g.addColorStop(1, `rgba(${rgb},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
-    }
-    ctx.globalCompositeOperation = "source-over";
-  }
-  {
-    const { width, height } = size;
-    const rim = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.78);
-    rim.addColorStop(0, "rgba(10,6,3,0)");
-    rim.addColorStop(1, `rgba(10,6,3,${vignetteAt(light.night)})`);
-    ctx.fillStyle = rim;
-    ctx.fillRect(0, 0, width, height);
-  }
+  drawFlatGround(ctx, village, view0, lod);
+  if (surface && drawn < radius) ctx.restore();
+  paintSky(ctx, sky, "ground", paint);
+  if (!lod) drawLakeLife(ctx, worked.values(), seconds, light.night, visible);
+
+  drawShadows(ctx, light.sun, casters);
+  for (const item of items) item.draw();
+  paintSky(ctx, sky, "air", paint);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paintSky(ctx, sky, "screen", paint);
 
   drawMarks(ctx, marks, occluders, markScale(zoom));
 

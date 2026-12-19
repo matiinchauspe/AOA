@@ -6,6 +6,7 @@ import * as buildings from "./buildings";
 import * as clouds from "./clouds";
 import * as marks from "./marks";
 import * as plaza from "./plaza";
+import * as sky from "./sky";
 import * as smoke from "./smoke";
 import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
@@ -202,21 +203,22 @@ describe("ambient life allocates nothing per frame", () => {
 describe("under reduced motion ambient life holds one frozen time", () => {
   const clocks = (now: number) => {
     const spies = {
-      shadows: [spyOn(clouds, "drawCloudShadows"), 2],
-      bodies: [spyOn(clouds, "drawCloudBodies"), 3],
-      birds: [spyOn(ambient, "drawBirds"), 2],
       critters: [spyOn(ambient, "critterProps"), 1],
-      butterflies: [spyOn(ambient, "drawButterflies"), 2],
       smoke: [spyOn(smoke, "drawSmoke"), 2],
       plaza: [spyOn(plaza, "plazaProps"), 0],
     } as const;
+    const list = spyOn(sky, "skyList");
     const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
     const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
     try {
       drawVillage(recorder().ctx, village, { open: new Map(), now, still: true }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1.6 }, light: skyAt(12), bake, clouds: layer, labels });
-      return Object.fromEntries(Object.entries(spies).map(([name, [spy, arg]]) => [name, spy.mock.calls.map((call) => (call as unknown[])[arg])]));
+      return {
+        ...Object.fromEntries(Object.entries(spies).map(([name, [spy, arg]]) => [name, spy.mock.calls.map((call) => (call as unknown[])[arg])])),
+        sky: list.mock.results.map((result) => result.value),
+      };
     } finally {
       for (const [spy] of Object.values(spies)) spy.mockRestore();
+      list.mockRestore();
     }
   };
 
@@ -229,15 +231,15 @@ describe("under reduced motion ambient life holds one frozen time", () => {
 
 describe("ambient life thins out at far zoom", () => {
   const calls = (zoom: number) => {
-    const spies = (["drawBirds", "critterProps", "pierProps"] as const).map((name) => spyOn(ambient, name));
+    const spies = (["critterProps", "pierProps"] as const).map((name) => spyOn(ambient, name));
     draw(zoom);
     const counts = spies.map((spy) => spy.mock.calls.length);
     spies.forEach((spy) => spy.mockRestore());
     return counts;
   };
 
-  test("birds, critters and piers are skipped when zoomed out", () => {
-    expect(calls(0.2)).toEqual([0, 0, 0]);
+  test("critters and piers are skipped when zoomed out", () => {
+    expect(calls(0.2)).toEqual([0, 0]);
   });
 
   test("they are all drawn when zoomed in", () => {

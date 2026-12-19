@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, butterfliesOf, drawButterflies, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
@@ -188,11 +188,7 @@ describe("butterflies", () => {
 
   test("they fly by day only", () => {
     const bugs = butterfliesOf(city(3, 500));
-    let calls = 0;
-    const ctx = new Proxy({}, { get: (_, key) => (typeof key === "string" && /^[a-z]/.test(key) && !["fillStyle"].includes(key) ? () => calls++ : undefined), set: () => true }) as unknown as CanvasRenderingContext2D;
-    drawButterflies(ctx, bugs, 10, 0.8, () => true);
-    expect(calls).toBe(0);
-    drawButterflies(ctx, bugs, 10, 0, () => true);
-    expect(calls).toBeGreaterThan(0);
+    expect(butterfliesAt(bugs, 10, 0.8, () => true)).toHaveLength(0);
+    expect(butterfliesAt(bugs, 10, 0, () => true).length).toBeGreaterThan(0);
   });
 });

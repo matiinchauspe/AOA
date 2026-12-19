@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CLOUD_MARGIN, CloudLayer, cloudAt, cloudsFor, cloudTone, cloudVeil, drawCloudBodies, drawCloudShadows, shadowOf, type Cloud } from "./clouds";
+import { CLOUD_MARGIN, CloudLayer, cloudAt, cloudsFor, cloudTone, cloudBodiesAt, cloudShadowsAt, cloudVeil, drawCloudBodies, shadowOf, type Cloud } from "./clouds";
 import { parseHex, type Rgb } from "./colors";
 import { skyAt } from "./daylight";
 import { TW } from "./iso";
@@ -9,14 +9,6 @@ const RADIUS = 20;
 /** The middle of the island's grass ramp. */
 const GRASS = "#70a046";
 const clouds = cloudsFor(RADIUS);
-
-function counting() {
-  let gradients = 0;
-  const alphas: number[] = [];
-  const gradient = { addColorStop: (_: number, color: string) => void alphas.push(Number(/,([\d.]+)\)$/.exec(color)?.[1] ?? 1)) };
-  const ctx = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => (gradients++, gradient) : () => {}), set: () => true });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, gradients: () => gradients, peak: () => Math.max(0, ...alphas) };
-}
 
 type Matrix = [number, number, number, number, number, number];
 type Rgba = [number, number, number, number];
@@ -137,7 +129,8 @@ function drawn(cloudsDrawn: readonly Cloud[], hour: number, zoom: number) {
   const p = painter();
   const s = screen();
   const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => p.ctx, addEventListener() {} }) as unknown as HTMLCanvasElement);
-  drawCloudBodies(s.ctx, { layer, width: 1440, height: 900, world: [1, 0, 0, 1, 0, 0] }, cloudsDrawn, 0, RADIUS, skyAt(hour), zoom, () => true);
+  const bodies = cloudBodiesAt(cloudsDrawn, 0, RADIUS, skyAt(hour), zoom, () => true);
+  if (bodies) drawCloudBodies(s.ctx, { layer, width: 1440, height: 900, world: [1, 0, 0, 1, 0, 0] }, bodies);
   return { ...p, passes: s.passes, cover: () => s.passes.find((pass) => pass.mode === "source-over")?.alpha ?? 0 };
 }
 
@@ -284,16 +277,12 @@ describe("a cloud's shadow", () => {
   });
 
   test("is as soft as the prototype's, and gone at night and at far zoom", () => {
-    const draw = (hour: number, lod: boolean) => {
-      const c = counting();
-      drawCloudShadows(c.ctx, clouds, 500, RADIUS, skyAt(hour), lod, () => true);
-      return c;
-    };
-    const noon = draw(12, false);
-    expect(noon.gradients()).toBeGreaterThan(0);
-    expect(noon.peak()).toBeLessThanOrEqual(0.11);
-    expect(draw(12, true).gradients()).toBe(0);
-    expect(draw(23, false).gradients()).toBe(0);
+    const plan = (hour: number, lod: boolean) => cloudShadowsAt(clouds, 500, RADIUS, skyAt(hour), lod, () => true);
+    const noon = plan(12, false);
+    expect(noon.length).toBeGreaterThan(0);
+    for (const puff of noon) expect(puff.a).toBeLessThanOrEqual(0.11);
+    expect(plan(12, true)).toHaveLength(0);
+    expect(plan(23, false)).toHaveLength(0);
   });
 });
 
