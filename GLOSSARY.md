@@ -1,5 +1,25 @@
 # Glossary
 
+## Village
+
+**Village**:
+The whole map of your agent sessions: one workshop per project, its agents as villagers working, waiting or stalled.
+_Avoid_: map, world
+
+**Rail**:
+The resizable side column that overlays the village and holds the workshop panel, the Forge panel and the terminal panel.
+_Avoid_: sidebar, drawer
+
+## Drawing
+
+**Information**:
+What the village draws to tell you something: agents, plates, alerts, workshop colours and lights that show an agent's state. It is never turned off.
+_Avoid_: content, essentials
+
+**Decoration**:
+What the village draws only for atmosphere: particles, water glints, clouds, the vignette, ambient lights and shadows. It may be turned off, in that order, to keep frames on a slower machine.
+_Avoid_: effects, eye candy
+
 ## Terminals
 
 **Agent window**:
