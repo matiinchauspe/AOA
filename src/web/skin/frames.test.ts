@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALERT_MS, AMBIENT_FPS, gapOf, paceOf, TYPING_FPS, UNATTENDED_MS, type Liveliness } from "./frames";
+import { ALERT_MS, AMBIENT_FPS, FULL, gapOf, levelsOf, metered, paceOf, qualityOf, TYPING_FPS, UNATTENDED_MS, WARM_UP_FRAMES, WINDOW_FRAMES, type Liveliness, type Meter } from "./frames";
 
 const idleDay: Liveliness = {
   reduced: false,
@@ -98,5 +98,129 @@ describe("the gap the loop leaves before its next frame", () => {
     expect(gapOf("ambient")).toBe(1000 / AMBIENT_FPS);
     expect(gapOf("typing")).toBe(1000 / TYPING_FPS);
     expect(gapOf("rest")).toBeUndefined();
+  });
+});
+
+const REFRESH = 1000 / 120;
+const ON_TIME = { ms: REFRESH, busy: REFRESH / 2 };
+const GPU_SLOW = { ms: REFRESH * 2, busy: REFRESH / 2 };
+const JS_SLOW = { ms: REFRESH * 2, busy: REFRESH * 1.8 };
+
+const READY: Meter = { ...FULL, warm: 0 };
+
+function windowOf(meter: Meter, slow: number, dpr = 2, missed = GPU_SLOW): Meter {
+  let m = meter;
+  for (let i = 0; i < WINDOW_FRAMES; i++) m = metered(m, i < slow ? missed : ON_TIME, REFRESH, dpr);
+  return m;
+}
+
+const slowWindow = (m: Meter, dpr = 2) => windowOf(m, WINDOW_FRAMES / 2, dpr);
+const jsWindow = (m: Meter, dpr = 2) => windowOf(m, WINDOW_FRAMES / 2, dpr, JS_SLOW);
+const calmWindow = (m: Meter, dpr = 2) => windowOf(m, 0, dpr);
+
+function calmUntilRestored(meter: Meter): { meter: Meter; windows: number } {
+  let m = meter;
+  for (let windows = 1; windows < 1000; windows++) {
+    m = calmWindow(m);
+    if (m.level < meter.level) return { meter: m, windows };
+  }
+  throw new Error("never restored");
+}
+
+describe("the step controller", () => {
+  test("starts with every decoration on, at the device's own resolution", () => {
+    expect(qualityOf(FULL.level, 2)).toEqual({ step: 0, dpr: 2 });
+  });
+
+  test("a window of slow frames takes the next drop step, one at a time", () => {
+    let m = READY;
+    for (const step of [1, 2, 3, 4, 5] as const) {
+      m = slowWindow(m);
+      expect(qualityOf(m.level, 2)).toEqual({ step, dpr: 2 });
+    }
+  });
+
+  test("a frame on time, or a rare missed one, takes no step", () => {
+    expect(calmWindow(READY).level).toBe(0);
+    expect(windowOf(READY, 3).level).toBe(0);
+  });
+
+  test("nothing changes before a whole window is measured", () => {
+    let m = READY;
+    for (let i = 0; i < WINDOW_FRAMES - 1; i++) m = metered(m, GPU_SLOW, REFRESH, 2);
+    expect(m.level).toBe(0);
+  });
+
+  test("headroom gives back the last step taken", () => {
+    const deep = slowWindow(slowWindow(READY));
+    const { meter } = calmUntilRestored(deep);
+    expect(meter.level).toBe(1);
+    expect(calmUntilRestored(meter).meter.level).toBe(0);
+  });
+
+  test("a step given back that brings the slow frames back waits longer before it is tried again", () => {
+    const deep = slowWindow(slowWindow(READY));
+    const first = calmUntilRestored(deep);
+    const again = calmUntilRestored(slowWindow(first.meter));
+    expect(again.windows).toBeGreaterThan(first.windows);
+  });
+
+  test("the internal resolution drops only after all five steps are off", () => {
+    let m = READY;
+    for (let i = 0; i < 5; i++) {
+      m = slowWindow(m);
+      expect(qualityOf(m.level, 2).dpr).toBe(2);
+    }
+    m = slowWindow(m);
+    expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 1.75 });
+  });
+
+  test("the resolution never goes below DPR 1", () => {
+    let m = READY;
+    for (let i = 0; i < 40; i++) m = slowWindow(m);
+    expect(m.level).toBe(levelsOf(2));
+    expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 1 });
+    for (const dpr of [1, 1.5, 3]) expect(qualityOf(levelsOf(dpr), dpr).dpr).toBe(1);
+    expect(levelsOf(1)).toBe(5);
+  });
+
+  test("a screen already below DPR 1 is never raised, and loses no resolution either", () => {
+    expect(levelsOf(0.9)).toBe(5);
+    expect(qualityOf(levelsOf(0.9), 0.9).dpr).toBe(0.9);
+  });
+
+  test("a level past what a lower-DPR screen offers settles at that screen's floor", () => {
+    let m = READY;
+    for (let i = 0; i < 40; i++) m = slowWindow(m, 2);
+    expect(qualityOf(m.level, 1).dpr).toBe(1);
+    expect(slowWindow(m, 1).level).toBe(levelsOf(1));
+  });
+
+  test("the frames right after the engine starts are ignored, however slow", () => {
+    let m = FULL;
+    for (let i = 0; i < WARM_UP_FRAMES; i++) m = metered(m, GPU_SLOW, REFRESH, 2);
+    expect(m.level).toBe(0);
+    expect(slowWindow(m).level).toBe(1);
+  });
+
+  test("slow frames whose own script overran a refresh still take the drop steps", () => {
+    let m = READY;
+    for (let i = 0; i < 5; i++) m = jsWindow(m);
+    expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 2 });
+  });
+
+  test("past the drop steps, frames slowed by their script never lower the resolution", () => {
+    let m = READY;
+    for (let i = 0; i < 5; i++) m = slowWindow(m);
+    for (let i = 0; i < 20; i++) m = jsWindow(m);
+    expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 2 });
+    expect(qualityOf(slowWindow(m).level, 2)).toEqual({ step: 5, dpr: 1.75 });
+  });
+
+  test("script-bound frames hold a lowered resolution rather than give it back", () => {
+    let m = READY;
+    for (let i = 0; i < 6; i++) m = slowWindow(m);
+    for (let i = 0; i < 20; i++) m = jsWindow(m);
+    expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 1.75 });
   });
 });
