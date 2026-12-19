@@ -35,6 +35,12 @@ interface Held {
   frame: number;
 }
 
+interface Run {
+  group: Container;
+  roots: Container[];
+  frame: number;
+}
+
 class StopGradient implements CanvasGradient {
   readonly stops: { offset: number; color: string }[] = [];
   constructor(
@@ -127,6 +133,8 @@ export class PixiDraw implements Draw2D {
   private frame = 0;
   private readonly holders = { free: [] as Container[], used: [] as Container[] };
   private readonly held = new Map<number, Held[]>();
+  private kept: Container[] = [];
+  private readonly runs = new Map<Container, Run>();
   private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
   private measurer: CanvasRenderingContext2D | undefined;
@@ -139,10 +147,13 @@ export class PixiDraw implements Draw2D {
     }
     this.holders.free.push(...this.holders.used.splice(0));
     this.segment = undefined;
+    this.kept = [];
   }
 
   /** A kept item re-asked for its gradients and words when its painter ran, so sweeping here can't drop one it holds. */
   end() {
+    this.place();
+    for (const [first, run] of this.runs) if (run.frame !== this.frame) run.group.destroy(), this.runs.delete(first);
     for (const [hash, list] of this.held) {
       const kept = list.filter((h) => h.frame === this.frame || (h.root.destroy({ children: true }), false));
       if (kept.length === 0) this.held.delete(hash);
@@ -158,6 +169,7 @@ export class PixiDraw implements Draw2D {
 
   /** `base` is the segment's device-pixel transform, which painters reading `getTransform` see. */
   open(base: { scale: number; e: number; f: number }): Container {
+    this.place();
     const holder = this.take(this.holders, () => new Container());
     holder.scale.set(base.scale);
     holder.position.set(base.e, base.f);
@@ -199,7 +211,7 @@ export class PixiDraw implements Draw2D {
     let held = list?.find((h) => h.frame !== this.frame && same(h.nodes, nodes));
     if (held) {
       held.frame = this.frame;
-      segment.addChild(held.root);
+      this.kept.push(held.root);
       return;
     }
     const root = new Container();
@@ -207,10 +219,39 @@ export class PixiDraw implements Draw2D {
     held = { nodes, root, frame: this.frame };
     if (list) list.push(held);
     else this.held.set(hash, [held]);
+    this.place();
     segment.addChild(root);
   }
 
+  /**
+   * Pixi re-batches a whole render group whenever one `Graphics` in it changes, and some item moves
+   * nearly every frame. Kept items between two changing ones go in a render group of their own, which
+   * Pixi leaves batched for as long as the same items, in the same order, fill it.
+   */
+  private place() {
+    const roots = this.kept;
+    if (roots.length === 0) return;
+    this.kept = [];
+    const segment = this.into();
+    if (roots.length === 1) {
+      segment.addChild(roots[0]!);
+      return;
+    }
+    let run = this.runs.get(roots[0]!);
+    if (!run || !sameList(run.roots, roots)) {
+      run?.group.destroy();
+      const group = new Container({ isRenderGroup: true });
+      group.addChild(...roots);
+      run = { group, roots, frame: this.frame };
+      this.runs.set(roots[0]!, run);
+    }
+    run.frame = this.frame;
+    segment.addChild(run.group);
+  }
+
   destroy() {
+    for (const { group } of this.runs.values()) group.destroy();
+    this.runs.clear();
     for (const list of this.held.values()) for (const h of list) h.root.destroy({ children: true });
     for (const h of [...this.holders.free, ...this.holders.used]) h.destroy();
     for (const { texture } of this.words.values()) texture.destroy(true);
@@ -715,6 +756,8 @@ const sameNumbers = (a: readonly number[], b: readonly number[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 };
+
+const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const samePolys = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]) => a.length === b.length && a.every((pts, i) => sameNumbers(pts, b[i]!));
 

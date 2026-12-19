@@ -30,7 +30,7 @@ function frame(ctx: PixiDraw, world: typeof WORLD, ...painters: ((ctx: PixiDraw)
   const segment = ctx.open(world);
   for (const painter of painters) ctx.paint(painter);
   ctx.end();
-  const items = [...segment.children];
+  const items = segment.children.flatMap((child) => (child.isRenderGroup ? child.children : [child]));
   return { segment, items };
 }
 
@@ -215,6 +215,20 @@ describe("PixiDraw", () => {
     expect(first[0]).not.toBe(first[1]!);
     const again = frame(ctx, WORLD, square("#c33"), square("#c33")).items;
     expect(new Set([...again, ...first]).size).toBe(2);
+  });
+
+  test("a run of kept items keeps one render group while the run stays the same", () => {
+    const ctx = new PixiDraw();
+    const [a, b, moving] = [square("#c33"), square("#3c3"), (n: number) => square(`#33${n}`)];
+    frame(ctx, WORLD, a, b, moving(1));
+    const second = frame(ctx, WORLD, a, b, moving(2));
+    const [group, fresh] = second.segment.children;
+    expect(group!.isRenderGroup).toBe(true);
+    expect(group!.children.length).toBe(2);
+    expect(fresh!.isRenderGroup).toBe(false);
+    const third = frame(ctx, WORLD, a, b, moving(3));
+    expect(third.segment.children[0]).toBe(group!);
+    expect(third.items.slice(0, 2)).toEqual(second.items.slice(0, 2));
   });
 
   test("a fresh item between kept ones keeps the painting order", () => {
