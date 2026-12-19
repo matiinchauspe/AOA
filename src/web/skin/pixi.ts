@@ -5,7 +5,7 @@ import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
 import { PixiDraw } from "./pixidraw";
 import { PixiSky } from "./pixisky";
-import { spaceOf, type Space } from "./scenelist";
+import { spaceOf, type SceneItem, type Space } from "./scenelist";
 import { NIGHT } from "./skypaint";
 import { plotCorners, surfaceOps, trace, type SurfaceOp } from "./surface";
 import { soilOf, STRATA } from "./terrain";
@@ -75,6 +75,12 @@ export function clearOf(night: boolean, tint: Color): [number, number, number, n
   const [tr, tg, tb] = tint.toArray();
   return [r! * tr!, g! * tg!, b! * tb!, 1];
 }
+
+/**
+ * The `color` blend reads the frame under it. The back buffer that allows that renders the whole frame
+ * offscreen and presents it in one more full-screen pass.
+ */
+export const readsBack = (items: readonly SceneItem[]) => items.some((item) => item.kind === "clouds" && item.bodies.hue !== undefined);
 
 /**
  * Pixi composites the whole frame and the 2D canvas only copies it. The night tint is the tint of
@@ -160,6 +166,7 @@ class PixiEngine implements WorldEngine {
           break;
       }
     }
+    renderer.backBuffer.useBackBuffer = readsBack(frame.items);
     renderer.render({ container: this.frame, clearColor: clearOf(night, tint) });
     return renderer.canvas;
   }

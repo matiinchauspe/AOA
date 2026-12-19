@@ -1,10 +1,12 @@
-import { CanvasSource, Container, Matrix, RenderTexture, Sprite, Texture, type BLEND_MODES, type WebGLRenderer } from "pixi.js";
+import { CanvasSource, ColorBlend, Container, extensions, Matrix, RenderTexture, Sprite, Texture, type BLEND_MODES, type WebGLRenderer } from "pixi.js";
 import type { Size } from "./camera";
 import { CAP_FROM, CAP_REACH, featherStops, SHADOW_INK, SHADOW_SQUASH, SHADOW_STOPS, type CloudBodies } from "./clouds";
 import type { Rgb } from "./colors";
 import type { WorldTransform } from "./engine";
 import type { SkyItem } from "./sky";
 import { VIGNETTE_INK, vignetteRing } from "./skypaint";
+
+extensions.add(ColorBlend);
 
 type Item<K extends SkyItem["kind"]> = Extract<SkyItem, { kind: K }>;
 type Stops = readonly (readonly [at: number, k: number])[];
@@ -161,7 +163,7 @@ export class PixiSky {
     this.cover(this.sprites.take(into, this.vignette.texture), width, height).alpha = item.alpha;
   }
 
-  /** Rendered here, before the frame, so the frame stays one pass. */
+  /** Rendered here, before the frame, so the layer's own pass stays out of the frame's. */
   clouds(into: Container, bodies: CloudBodies, world: readonly [number, number, number, number, number, number], size: Size, renderer: WebGLRenderer, width: number, height: number) {
     const { layer, root } = this.veil;
     const [w, h] = [Math.ceil(size.width), Math.ceil(size.height)];
@@ -182,8 +184,7 @@ export class PixiSky {
       cap.setSize(2 * puff.r * CAP_REACH, 2 * puff.r * CAP_REACH * puff.flat);
     }
     renderer.render({ container: root, target: layer, clear: true, clearColor: [0, 0, 0, 0] });
-    // Fixed-function blending has no `color` composite; multiply comes near.
-    if (bodies.hue !== undefined) this.cover(this.sprites.take(into, layer, "multiply"), width, height).alpha = bodies.hue;
+    if (bodies.hue !== undefined) this.cover(this.sprites.take(into, layer, "color"), width, height).alpha = bodies.hue;
     this.cover(this.sprites.take(into, layer), width, height).alpha = bodies.cover;
   }
 
