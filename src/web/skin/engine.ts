@@ -1,3 +1,4 @@
+import type { Size } from "./camera";
 import type { Draw2D } from "./draw2d";
 import { isLayer, LAYERS, onLayer, type Layer } from "./layers";
 import type { SceneItem, WorldItem } from "./scenelist";
@@ -32,11 +33,34 @@ export type Label = Extract<WorldItem, { kind: (typeof LAYERS.labels)[number] }>
 
 export const isLabel = (item: SceneItem): item is Label => !("slot" in item) && onLayer(item, "labels");
 
-/** A paint returns undefined when the engine cannot, and the caller falls back to Canvas. */
+export const NATIVE = ["ground", "cloud-shadows", "tint", "grade", "clouds", "glow", "lamps", "desk", "vignette"] as const;
+
+export type Native = Extract<SceneItem, { kind: (typeof NATIVE)[number] }>;
+export type Drawn = Exclude<SceneItem, Native>;
+
+export const isNative = (item: SceneItem): item is Native => (NATIVE as readonly string[]).includes(item.kind);
+
+export interface PaintFrame {
+  /** The scene list, already filtered to a layer where one is asked for. */
+  items: readonly SceneItem[];
+  world: WorldTransform;
+  dpr: number;
+  /** In CSS pixels; `width` and `height` are the canvas's device pixels. */
+  size: Size;
+  width: number;
+  height: number;
+  /** Undefined while the bake's context is lost. */
+  terrain: { canvas: HTMLCanvasElement; version: number } | undefined;
+  /** World to CSS pixels, which the cloud bodies are placed in. */
+  clouds: readonly [number, number, number, number, number, number];
+  /** Device-pixel x, y pairs the figures push while `draw` paints them, before the lamps item reads them. */
+  lamps: readonly number[];
+  /** The same painter Canvas runs, handed this engine's stand-in for a 2D context. */
+  draw: (ctx: Draw2D, item: Drawn) => void;
+}
+
 export interface WorldEngine {
-  /** `terrain` is undefined while the bake's context is lost. */
-  paintGround(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number): CanvasImageSource | undefined;
-  /** `draw` is the same painter Canvas runs, handed this engine's stand-in for a 2D context. */
-  paintItems<T extends Standing | Label>(items: readonly T[], draw: (ctx: Draw2D, item: T) => void, world: WorldTransform, width: number, height: number): CanvasImageSource | undefined;
+  /** Undefined when the engine cannot paint the frame; the caller falls back to Canvas. */
+  paintFrame(frame: PaintFrame): CanvasImageSource | undefined;
   destroy(): void;
 }

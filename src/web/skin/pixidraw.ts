@@ -40,7 +40,7 @@ interface Snapshot {
   font: string;
   textAlign: CanvasTextAlign;
   textBaseline: CanvasTextBaseline;
-  target: Container;
+  target: Container | undefined;
 }
 
 const colors = new Map<string, { color: number; alpha: number }>();
@@ -91,7 +91,6 @@ export class PixiDraw implements Draw2D {
   textAlign: CanvasTextAlign = "start";
   textBaseline: CanvasTextBaseline = "alphabetic";
 
-  readonly root = new Container();
   private base: Mat = IDENTITY;
   private detail = 1;
   private m: Mat = IDENTITY;
@@ -100,7 +99,7 @@ export class PixiDraw implements Draw2D {
   private subs: Sub[] = [];
   private cur: Sub | undefined;
   private at: [number, number] | undefined;
-  private target: Container = this.root;
+  private target: Container | undefined;
   private g: Graphics | undefined;
   private readonly graphics = { free: [] as Graphics[], used: [] as Graphics[] };
   private readonly holders = { free: [] as Container[], used: [] as Container[] };
@@ -109,12 +108,12 @@ export class PixiDraw implements Draw2D {
   private readonly words = new Map<string, Texture>();
   private measurer: CanvasRenderingContext2D | undefined;
 
-  /** `base` is the stage's own transform in device pixels, for painters that read `getTransform`. */
-  begin(base: { scale: number; e: number; f: number }) {
+  begin() {
     for (const g of this.graphics.used) g.clear();
     this.graphics.free.push(...this.graphics.used.splice(0));
     for (const h of this.holders.used) {
       h.mask = null;
+      h.removeFromParent();
       h.removeChildren();
     }
     this.holders.free.push(...this.holders.used.splice(0));
@@ -124,8 +123,15 @@ export class PixiDraw implements Draw2D {
       for (const t of this.words.values()) t.destroy(true);
       this.words.clear();
     }
-    this.root.removeChildren();
-    this.target = this.root;
+    this.target = undefined;
+  }
+
+  /** `base` is the segment's device-pixel transform, which painters reading `getTransform` see. */
+  open(base: { scale: number; e: number; f: number }): Container {
+    const holder = this.holder();
+    holder.scale.set(base.scale);
+    holder.position.set(base.e, base.f);
+    this.target = holder;
     this.g = undefined;
     this.base = [base.scale, 0, 0, base.scale, base.e, base.f];
     this.detail = base.scale;
@@ -141,10 +147,10 @@ export class PixiDraw implements Draw2D {
     this.textAlign = "start";
     this.textBaseline = "alphabetic";
     this.beginPath();
+    return holder;
   }
 
   destroy() {
-    this.root.destroy({ children: true });
     for (const g of [...this.graphics.free, ...this.graphics.used]) g.destroy();
     for (const h of [...this.holders.free, ...this.holders.used]) h.destroy({ children: true });
     for (const t of this.words.values()) t.destroy(true);
@@ -325,12 +331,34 @@ export class PixiDraw implements Draw2D {
     this.closePath();
   }
 
-  fill() {
+  /**
+   * Pixi fills each subpath on its own, so translucent ones that overlap darken twice. A painter that
+   * names a rule is asking for Canvas's single fill of the whole path: the path becomes a stencil
+   * over one rect.
+   */
+  fill(rule?: CanvasFillRule) {
     const shapes = this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite));
     if (shapes.length === 0) return;
-    const g = this.gfx();
-    for (const s of shapes) g.poly(s.pts, true);
-    g.fill(this.styleOf(this.fillStyle));
+    if (rule === undefined) {
+      const g = this.gfx();
+      for (const s of shapes) g.poly(s.pts, true);
+      g.fill(this.styleOf(this.fillStyle));
+      return;
+    }
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const { pts } of shapes) {
+      for (let i = 0; i < pts.length; i += 2) {
+        x0 = Math.min(x0, pts[i]!);
+        x1 = Math.max(x1, pts[i]!);
+        y0 = Math.min(y0, pts[i + 1]!);
+        y1 = Math.max(y1, pts[i + 1]!);
+      }
+    }
+    const holder = this.masked(shapes, rule);
+    const g = this.take(this.graphics, () => new Graphics());
+    g.rect(x0, y0, x1 - x0, y1 - y0).fill(this.styleOf(this.fillStyle));
+    holder.addChild(g);
+    this.g = undefined;
   }
 
   stroke() {
@@ -350,20 +378,38 @@ export class PixiDraw implements Draw2D {
   }
 
   clip(rule?: CanvasFillRule) {
+    this.target = this.masked(
+      this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite)),
+      rule,
+    );
+    this.g = undefined;
+  }
+
+  private masked(shapes: readonly Sub[], rule: CanvasFillRule | undefined): Container {
     const mask = this.take(this.graphics, () => new Graphics());
-    const shapes = this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite));
     for (const [i, s] of shapes.entries()) {
       mask.poly(s.pts, true);
       // A Canvas even-odd clip over a rect with a shape inside it is the rect with that shape cut out.
       if (rule === "evenodd" && i > 0) mask.cut();
     }
     mask.fill(0xffffff);
-    const holder = this.take(this.holders, () => new Container());
+    const holder = this.holder();
     holder.addChild(mask);
     holder.mask = mask;
-    this.target.addChild(holder);
-    this.target = holder;
-    this.g = undefined;
+    this.into().addChild(holder);
+    return holder;
+  }
+
+  private holder(): Container {
+    const holder = this.take(this.holders, () => new Container());
+    holder.scale.set(1);
+    holder.position.set(0, 0);
+    return holder;
+  }
+
+  private into(): Container {
+    if (!this.target) throw new Error("PixiDraw painted outside a segment: open() one first");
+    return this.target;
   }
 
   fillRect(x: number, y: number, w: number, h: number) {
@@ -455,7 +501,7 @@ export class PixiDraw implements Draw2D {
       sprite.setFromMatrix(new Matrix(at[0], at[1], at[2], at[3], at[4], at[5]));
     }
     this.sprites.push(sprite);
-    this.target.addChild(sprite);
+    this.into().addChild(sprite);
     this.g = undefined;
   }
 
@@ -509,7 +555,7 @@ export class PixiDraw implements Draw2D {
   private gfx() {
     if (!this.g) {
       this.g = this.take(this.graphics, () => new Graphics());
-      this.target.addChild(this.g);
+      this.into().addChild(this.g);
     }
     return this.g;
   }

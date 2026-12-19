@@ -13,13 +13,13 @@ import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import type { Draw2D } from "./draw2d";
-import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine, type WorldTransform } from "./engine";
+import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine } from "./engine";
 import { drawClearing } from "./props";
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, spaceOf, type Labels, type SceneList, type Space, type WorldItem } from "./scenelist";
 import { drawShadows } from "./shadows";
 import { drawLakeLife } from "./siteprops";
-import { paintSkyItem, type SkyPaint } from "./skypaint";
+import { drawSkyItem, paintSkyItem, type SkyPaint } from "./skypaint";
 import { drawSmoke } from "./smoke";
 import { drawSurface } from "./surface";
 import { paintGround, paintSoil } from "./terrain";
@@ -153,7 +153,7 @@ function drawGate(ctx: Draw2D, gate: Gate) {
   ctx.stroke();
 }
 
-function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover: boolean) {
+function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, hover: boolean) {
   ctx.save();
   ctx.translate(at[0], at[1]);
   ctx.scale(scale, scale);
@@ -227,11 +227,35 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
   const lamps: number[] = [];
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
   const sky: SkyPaint = { size, dpr, lamps, clouds: { layer: clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const } };
-  const toPixels = engine && { engine, world: { scale: world.dpr, e: world.e, f: world.f } };
   const { items } = list;
+  if (engine) {
+    const ground = items.find((item): item is GroundItem => item.kind === "ground");
+    const surface = ground && bakeGround(ground, bake);
+    const painted = engine.paintFrame({
+      items,
+      lamps,
+      world: { scale: world.dpr, e: world.e, f: world.f },
+      dpr,
+      size,
+      width: ctx.canvas.width,
+      height: ctx.canvas.height,
+      terrain: surface ? { canvas: surface, version: bake.version } : undefined,
+      clouds: sky.clouds.world,
+      draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
+    });
+    if (painted) {
+      // A copy, not a blend: the 2D canvas only carries Pixi's frame for hit-testing and readback.
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "copy";
+      ctx.drawImage(painted, 0, 0);
+      ctx.restore();
+      return;
+    }
+    lamps.length = 0;
+  }
   let space: Space | undefined;
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
+  for (const item of items) {
     const want = spaceOf(item);
     if (want !== space) {
       if (want === "world") ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
@@ -239,48 +263,18 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
       space = want;
     }
     if ("slot" in item) paintSkyItem(ctx, item, sky);
-    else if (item.kind === "ground") paintGroundItem(ctx, item, bake, toPixels);
-    else if (toPixels && isStanding(item)) {
-      let end = i + 1;
-      while (end < items.length && isStanding(items[end]!)) end++;
-      const before = glows?.length;
-      if (paintRun(ctx, items.slice(i, end) as Standing[], (c, one) => paintStanding(c, one, glows), toPixels.engine, toPixels.world)) i = end - 1;
-      else {
-        glows?.splice(before ?? 0);
-        paintItem(ctx, item, glows);
-      }
-    } else if (toPixels && isLabel(item)) {
-      let end = i + 1;
-      while (end < items.length && isLabel(items[end]!)) end++;
-      if (paintRun(ctx, items.slice(i, end) as Label[], paintLabel, toPixels.engine, { scale: dpr, e: 0, f: 0 })) i = end - 1;
-      else paintItem(ctx, item, glows);
-    } else paintItem(ctx, item, glows);
+    else if (item.kind === "ground") paintGroundItem(ctx, item, bake);
+    else paintItem(ctx, item, glows);
   }
 }
 
-function paintRun<T extends Standing | Label>(ctx: Ctx, run: T[], draw: (ctx: Draw2D, item: T) => void, engine: WorldEngine, world: WorldTransform): boolean {
-  const painted = engine.paintItems(run, draw, world, ctx.canvas.width, ctx.canvas.height);
-  if (!painted) return false;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(painted, 0, 0);
-  ctx.restore();
-  return true;
-}
+const bakeGround = ({ key, frame, radius, village, fields }: GroundItem, bake: GroundBake) => bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
 
-function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake, other: { engine: WorldEngine; world: WorldTransform } | undefined) {
-  const { key, frame, radius, drawn, village, fields } = item;
-  const surface = bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
-  const painted = other?.engine.paintGround(item, surface && { canvas: surface, version: bake.version }, other.world, ctx.canvas.width, ctx.canvas.height);
-  if (surface) ctx.imageSmoothingQuality = "high";
-  if (painted) {
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(painted, 0, 0);
-    ctx.restore();
-    return;
-  }
+function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake) {
+  const { frame, radius, drawn, village } = item;
+  const surface = bakeGround(item, bake);
   if (surface) {
+    ctx.imageSmoothingQuality = "high";
     if (drawn < radius) {
       paintSoil(ctx, drawn);
       ctx.save();
@@ -354,7 +348,7 @@ function paintLabel(ctx: Draw2D, item: Label) {
   }
 }
 
-function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
+function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
   if (isStanding(item)) return paintStanding(ctx, item, glows);
   if (isLabel(item)) return paintLabel(ctx, item);
   switch (item.kind) {

@@ -1,10 +1,12 @@
-import { CanvasSource, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
-import type { Draw2D } from "./draw2d";
-import type { GroundItem, Label, Standing, WorldEngine, WorldTransform } from "./engine";
+import { CanvasSource, Color, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
+import { isNative, type GroundItem, type PaintFrame, type WorldEngine, type WorldTransform } from "./engine";
 import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
 import { PixiDraw } from "./pixidraw";
+import { PixiSky } from "./pixisky";
+import { spaceOf, type Space } from "./scenelist";
+import { NIGHT } from "./skypaint";
 import { plotCorners, surfaceOps, trace, type SurfaceOp } from "./surface";
 import { soilOf, STRATA } from "./terrain";
 
@@ -66,11 +68,22 @@ function paintOps(g: Graphics, ops: readonly SurfaceOp[]) {
   }
 }
 
+/** The tint never reaches the clear, so the night colour is tinted here. */
+export function clearOf(night: boolean, tint: Color): [number, number, number, number] {
+  if (!night) return [0, 0, 0, 0];
+  const [r, g, b] = new Color(NIGHT).toArray();
+  const [tr, tg, tb] = tint.toArray();
+  return [r! * tr!, g! * tg!, b! * tb!, 1];
+}
+
 /**
- * The 2D canvas stays the compositor: its night tint, grade and glows must blend over the ground,
- * and a WebGL canvas stacked under it would not take them.
+ * Pixi composites the whole frame and the 2D canvas only copies it. The night tint is the tint of
+ * the container holding everything painted before it, which is Canvas's multiply over an opaque frame.
  */
 class PixiEngine implements WorldEngine {
+  private readonly frame = new Container();
+  private readonly tinted = new Container();
+  private readonly sky = new PixiSky();
   private readonly stage = new Container();
   private readonly draw = new PixiDraw();
   private readonly soil = new Graphics();
@@ -88,27 +101,70 @@ class PixiEngine implements WorldEngine {
     this.stage.addChild(this.soil, this.island, this.mask);
   }
 
-  private fit(width: number, height: number) {
-    const { renderer } = this;
-    if (renderer.context.isLost) return false;
+  paintFrame(frame: PaintFrame) {
+    const { renderer, sky } = this;
+    const { width, height, dpr, size, world } = frame;
+    if (renderer.context.isLost) return undefined;
     if (renderer.width !== width || renderer.height !== height) renderer.resize(width, height, 1);
-    return true;
+    this.draw.begin();
+    sky.begin();
+    this.frame.removeChildren();
+    this.tinted.removeChildren();
+    this.tinted.tint = 0xffffff;
+    this.frame.addChild(this.tinted);
+    let into = this.tinted;
+    let segment: Space | undefined;
+    let night = false;
+    let tint = new Color(0xffffff);
+    const screen = { scale: dpr, e: 0, f: 0 };
+    for (const item of frame.items) {
+      if (!isNative(item)) {
+        const space = spaceOf(item);
+        if (space !== segment) into.addChild(this.draw.open(space === "world" ? world : screen));
+        segment = space;
+        night ||= item.kind === "night";
+        frame.draw(this.draw, item);
+        continue;
+      }
+      segment = undefined;
+      switch (item.kind) {
+        case "ground":
+          this.ground(item, frame.terrain, world);
+          into.addChild(this.stage);
+          break;
+        case "tint":
+          tint = new Color(item.color);
+          this.tinted.tint = tint;
+          into = this.frame;
+          break;
+        case "cloud-shadows":
+          sky.cloudShadows(into, item, world);
+          break;
+        case "glow":
+          sky.glowOf(into, item, dpr);
+          break;
+        case "lamps":
+          sky.lamps(into, item, frame.lamps, size, dpr);
+          break;
+        case "desk":
+          sky.desk(into, item, dpr);
+          break;
+        case "grade":
+          sky.gradeOf(into, item, width, height);
+          break;
+        case "vignette":
+          sky.vignetteOf(into, item, size, width, height);
+          break;
+        case "clouds":
+          sky.clouds(into, item.bodies, frame.clouds, size, renderer, width, height);
+          break;
+      }
+    }
+    renderer.render({ container: this.frame, clearColor: clearOf(night, tint) });
+    return renderer.canvas;
   }
 
-  paintItems<T extends Standing | Label>(items: readonly T[], paint: (ctx: Draw2D, item: T) => void, world: WorldTransform, width: number, height: number) {
-    if (!this.fit(width, height)) return undefined;
-    const { root } = this.draw;
-    root.scale.set(world.scale);
-    root.position.set(world.e, world.f);
-    this.draw.begin(world);
-    for (const item of items) paint(this.draw, item);
-    this.renderer.render({ container: root });
-    return this.renderer.canvas;
-  }
-
-  paintGround(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number) {
-    const { renderer } = this;
-    if (!this.fit(width, height)) return undefined;
+  private ground(item: GroundItem, terrain: PaintFrame["terrain"], world: WorldTransform) {
     this.stage.scale.set(world.scale);
     this.stage.position.set(world.e, world.f);
 
@@ -144,9 +200,6 @@ class PixiEngine implements WorldEngine {
       for (const { pts, fill } of clearingOf(village.outskirts, OUTSKIRTS_HALF)) this.clearing.poly(flat(pts)).fill(fill);
       this.shapes.clearing = at;
     }
-
-    renderer.render({ container: this.stage });
-    return renderer.canvas;
   }
 
   /** Stays a Canvas 2D bake: tens of thousands of static shapes and a blur. */
@@ -167,6 +220,9 @@ class PixiEngine implements WorldEngine {
 
   destroy() {
     this.draw.destroy();
+    this.sky.destroy();
+    this.frame.destroy();
+    this.tinted.destroy();
     this.stage.destroy({ children: true, texture: true, textureSource: true, context: true });
     this.renderer.destroy({ removeView: true });
   }

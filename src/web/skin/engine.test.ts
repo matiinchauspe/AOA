@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { engineOf, isLabel, isStanding, layerOf } from "./engine";
+import { engineOf, isLabel, isNative, isStanding, layerOf, NATIVE } from "./engine";
+import { LAYERS } from "./layers";
 import type { SceneItem } from "./scenelist";
 
 describe("engineOf", () => {
@@ -20,11 +21,12 @@ describe("layerOf", () => {
   test("names a known layer", () => {
     expect(layerOf("?layer=ground")).toBe("ground");
     expect(layerOf("?engine=pixi&layer=ground&time=14:00")).toBe("ground");
+    expect(layerOf("?layer=sky&time=22:00")).toBe("sky");
   });
 
   test("no layer, or an unknown one, paints the whole village", () => {
     expect(layerOf("")).toBeUndefined();
-    expect(layerOf("?layer=sky")).toBeUndefined();
+    expect(layerOf("?layer=weather")).toBeUndefined();
     expect(layerOf("?layer=toString")).toBeUndefined();
   });
 });
@@ -62,5 +64,18 @@ describe("isLabel", () => {
 
   test("a sky-slot item is not a label even when its kind is one", () => {
     expect(isLabel(item({ kind: "tag", slot: "air" }))).toBe(false);
+  });
+});
+
+describe("isNative", () => {
+  const item = (fields: object) => fields as SceneItem;
+
+  test("the ground and the full-screen light passes are the engine's own; vector items are drawn", () => {
+    for (const kind of NATIVE) expect(isNative(item({ kind }))).toBe(true);
+    for (const kind of ["night", "flock", "firefly", "building", "shadows", "tag", "board"]) expect(isNative(item({ kind }))).toBe(false);
+  });
+
+  test("every native kind but the ground sits on the sky layer, so parity isolates it", () => {
+    for (const kind of NATIVE.filter((kind) => kind !== "ground")) expect(LAYERS.sky as readonly string[]).toContain(kind);
   });
 });
