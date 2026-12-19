@@ -1,8 +1,10 @@
 import { CanvasSource, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
-import type { GroundEngine, GroundItem, WorldTransform } from "./engine";
+import type { Draw2D } from "./draw2d";
+import type { GroundItem, Standing, WorldEngine, WorldTransform } from "./engine";
 import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
+import { PixiDraw } from "./pixidraw";
 import { plotCorners, surfaceOps, trace, type SurfaceOp } from "./surface";
 import { soilOf, STRATA } from "./terrain";
 
@@ -68,8 +70,9 @@ function paintOps(g: Graphics, ops: readonly SurfaceOp[]) {
  * The 2D canvas stays the compositor: its night tint, grade and glows must blend over the ground,
  * and a WebGL canvas stacked under it would not take them.
  */
-class PixiGround implements GroundEngine {
+class PixiEngine implements WorldEngine {
   private readonly stage = new Container();
+  private readonly draw = new PixiDraw();
   private readonly soil = new Graphics();
   private readonly island = new Container();
   private readonly mask = new Graphics();
@@ -85,10 +88,27 @@ class PixiGround implements GroundEngine {
     this.stage.addChild(this.soil, this.island, this.mask);
   }
 
-  paint(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number) {
+  private fit(width: number, height: number) {
     const { renderer } = this;
-    if (renderer.context.isLost) return undefined;
+    if (renderer.context.isLost) return false;
     if (renderer.width !== width || renderer.height !== height) renderer.resize(width, height, 1);
+    return true;
+  }
+
+  paintItems(items: readonly Standing[], paint: (ctx: Draw2D, item: Standing) => void, world: WorldTransform, width: number, height: number) {
+    if (!this.fit(width, height)) return undefined;
+    const { root } = this.draw;
+    root.scale.set(world.scale);
+    root.position.set(world.e, world.f);
+    this.draw.begin(world);
+    for (const item of items) paint(this.draw, item);
+    this.renderer.render({ container: root });
+    return this.renderer.canvas;
+  }
+
+  paintGround(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number) {
+    const { renderer } = this;
+    if (!this.fit(width, height)) return undefined;
     this.stage.scale.set(world.scale);
     this.stage.position.set(world.e, world.f);
 
@@ -146,16 +166,17 @@ class PixiGround implements GroundEngine {
   }
 
   destroy() {
+    this.draw.destroy();
     this.stage.destroy({ children: true, texture: true, textureSource: true, context: true });
     this.renderer.destroy({ removeView: true });
   }
 }
 
-export async function createGroundEngine(): Promise<GroundEngine> {
+export async function createEngine(): Promise<WorldEngine> {
   const renderer = new WebGLRenderer();
   await renderer.init({ width: 1, height: 1, resolution: 1, autoDensity: false, antialias: true, backgroundAlpha: 0 });
   // Pixi keeps the context it probed shader precision with alive for good; the answer is cached, so
   // losing it leaves the village one WebGL context, out of the browser's small per-page budget.
   getTestContext().getExtension("WEBGL_lose_context")?.loseContext();
-  return new PixiGround(renderer);
+  return new PixiEngine(renderer);
 }

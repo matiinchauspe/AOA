@@ -1,5 +1,6 @@
-import { isLayer, type Layer } from "./layers";
-import type { WorldItem } from "./scenelist";
+import type { Draw2D } from "./draw2d";
+import { isLayer, LAYERS, onLayer, type Layer } from "./layers";
+import type { SceneItem, WorldItem } from "./scenelist";
 
 export type Engine = "canvas" | "pixi";
 
@@ -21,11 +22,16 @@ export interface WorldTransform {
   f: number;
 }
 
-export interface GroundEngine {
-  /**
-   * `terrain` is undefined while the bake's context is lost. Returns undefined when this engine
-   * cannot paint the frame, so the caller paints the ground with Canvas instead.
-   */
-  paint(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number): CanvasImageSource | undefined;
+/** What stands on the ground, depth-sorted: Pixi paints it as one run, since its order is what makes a wall hide a dwarf. */
+export type Standing = Extract<WorldItem, { kind: (typeof LAYERS.village)[number] }>;
+
+export const isStanding = (item: SceneItem): item is Standing => !("slot" in item) && onLayer(item, "village");
+
+/** A paint returns undefined when the engine cannot, and the caller falls back to Canvas. */
+export interface WorldEngine {
+  /** `terrain` is undefined while the bake's context is lost. */
+  paintGround(item: GroundItem, terrain: { canvas: HTMLCanvasElement; version: number } | undefined, world: WorldTransform, width: number, height: number): CanvasImageSource | undefined;
+  /** `draw` is the same painter Canvas runs, handed this engine's stand-in for a 2D context. */
+  paintItems(items: readonly Standing[], draw: (ctx: Draw2D, item: Standing) => void, world: WorldTransform, width: number, height: number): CanvasImageSource | undefined;
   destroy(): void;
 }

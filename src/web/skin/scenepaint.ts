@@ -12,7 +12,8 @@ import { OUTSKIRTS_HALF } from "./layout";
 import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
-import type { GroundEngine, GroundItem, WorldTransform } from "./engine";
+import type { Draw2D } from "./draw2d";
+import { isStanding, type GroundItem, type Standing, type WorldEngine, type WorldTransform } from "./engine";
 import { drawClearing } from "./props";
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, spaceOf, type Labels, type SceneList, type Space, type WorldItem } from "./scenelist";
@@ -31,7 +32,7 @@ export interface Painter {
   camera: Camera;
   bake: GroundBake;
   clouds: CloudLayer;
-  ground?: GroundEngine;
+  engine?: WorldEngine;
 }
 
 export const SIGN_INK = {
@@ -56,14 +57,14 @@ function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", 
   ctx.stroke();
 }
 
-function blot(ctx: Ctx, x: number, y: number, rx: number, ry: number, fill: string) {
+function blot(ctx: Draw2D, x: number, y: number, rx: number, ry: number, fill: string) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function drawSignpost(ctx: Ctx, at: Spot) {
+function drawSignpost(ctx: Draw2D, at: Spot) {
   const [px, py] = iso(at.x, at.y);
   ctx.beginPath();
   ctx.ellipse(px + 1, py, 5, 2, 0, 0, Math.PI * 2);
@@ -90,7 +91,7 @@ function drawSignpost(ctx: Ctx, at: Spot) {
   }
 }
 
-function drawLantern(ctx: Ctx, at: Spot, lit: boolean) {
+function drawLantern(ctx: Draw2D, at: Spot, lit: boolean) {
   const [px, py] = iso(at.x, at.y);
   ctx.beginPath();
   ctx.ellipse(px + 1, py, 5, 2, 0, 0, Math.PI * 2);
@@ -105,7 +106,7 @@ function drawLantern(ctx: Ctx, at: Spot, lit: boolean) {
   ctx.strokeRect(px - 3.5, py - 42, 7, 9);
 }
 
-function drawGate(ctx: Ctx, gate: Gate) {
+function drawGate(ctx: Draw2D, gate: Gate) {
   const lerp = (a: Spot, b: Spot, u: number) => ({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
   for (const [a, b] of gate.walls) {
     const n = 7;
@@ -220,14 +221,17 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.restore();
 }
 
-export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, clouds, ground }: Painter) {
+export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, clouds, engine }: Painter) {
   const zoom = camera.zoom;
   const world = { dpr: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
   const lamps: number[] = [];
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
   const sky: SkyPaint = { size, dpr, lamps, clouds: { layer: clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const } };
+  const toPixels = engine && { engine, world: { scale: world.dpr, e: world.e, f: world.f } };
+  const { items } = list;
   let space: Space | undefined;
-  for (const item of list.items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
     const want = spaceOf(item);
     if (want !== space) {
       if (want === "world") ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
@@ -235,15 +239,34 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
       space = want;
     }
     if ("slot" in item) paintSkyItem(ctx, item, sky);
-    else if (item.kind === "ground") paintGroundItem(ctx, item, bake, ground && { engine: ground, world: { scale: world.dpr, e: world.e, f: world.f } });
-    else paintItem(ctx, item, glows);
+    else if (item.kind === "ground") paintGroundItem(ctx, item, bake, toPixels);
+    else if (toPixels && isStanding(item)) {
+      let end = i + 1;
+      while (end < items.length && isStanding(items[end]!)) end++;
+      const before = glows?.length;
+      if (paintRun(ctx, items.slice(i, end) as Standing[], (c, one) => paintStanding(c, one, glows), toPixels)) i = end - 1;
+      else {
+        glows?.splice(before ?? 0);
+        paintItem(ctx, item, glows);
+      }
+    } else paintItem(ctx, item, glows);
   }
 }
 
-function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake, other: { engine: GroundEngine; world: WorldTransform } | undefined) {
+function paintRun(ctx: Ctx, run: Standing[], draw: (ctx: Draw2D, item: Standing) => void, other: { engine: WorldEngine; world: WorldTransform }): boolean {
+  const painted = other.engine.paintItems(run, draw, other.world, ctx.canvas.width, ctx.canvas.height);
+  if (!painted) return false;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(painted, 0, 0);
+  ctx.restore();
+  return true;
+}
+
+function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake, other: { engine: WorldEngine; world: WorldTransform } | undefined) {
   const { key, frame, radius, drawn, village, fields } = item;
   const surface = bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
-  const painted = other?.engine.paint(item, surface && { canvas: surface, version: bake.version }, other.world, ctx.canvas.width, ctx.canvas.height);
+  const painted = other?.engine.paintGround(item, surface && { canvas: surface, version: bake.version }, other.world, ctx.canvas.width, ctx.canvas.height);
   if (surface) ctx.imageSmoothingQuality = "high";
   if (painted) {
     ctx.save();
@@ -270,12 +293,8 @@ function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake, other: { 
   if (surface && drawn < radius) ctx.restore();
 }
 
-function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
+function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined) {
   switch (item.kind) {
-    case "lake-life":
-      return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
-    case "shadows":
-      return drawShadows(ctx, item.sun, item.casters);
     case "lantern":
       return drawLantern(ctx, item.at, item.lit);
     case "signpost":
@@ -310,6 +329,16 @@ function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number
       }
       return drawFigure(ctx, at, { ...figure, glows });
     }
+  }
+}
+
+function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
+  if (isStanding(item)) return paintStanding(ctx, item, glows);
+  switch (item.kind) {
+    case "lake-life":
+      return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
+    case "shadows":
+      return drawShadows(ctx, item.sun, item.casters);
     case "marks":
       return drawMarks(ctx, item.marks, item.occluders, item.scale);
     case "owner-line":

@@ -1,0 +1,561 @@
+import { Color, Container, FillGradient, Graphics, Matrix, Sprite, Texture } from "pixi.js";
+import type { Draw2D } from "./draw2d";
+
+type Mat = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
+type Paint = string | CanvasGradient | CanvasPattern;
+
+const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
+const TAU = Math.PI * 2;
+
+/** How far, in device pixels, a flattened curve may stray from the true one. */
+const FLAT = 0.1;
+
+interface Sub {
+  pts: number[];
+  closed: boolean;
+}
+
+class StopGradient implements CanvasGradient {
+  readonly stops: { offset: number; color: string }[] = [];
+  constructor(
+    readonly kind: "linear" | "radial",
+    readonly args: readonly number[],
+  ) {}
+
+  addColorStop(offset: number, color: string) {
+    this.stops.push({ offset, color });
+  }
+}
+
+interface Snapshot {
+  m: Mat;
+  fillStyle: Paint;
+  strokeStyle: Paint;
+  lineWidth: number;
+  lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
+  lineDashOffset: number;
+  dash: number[];
+  globalAlpha: number;
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  target: Container;
+}
+
+const colors = new Map<string, { color: number; alpha: number }>();
+function colorOf(css: string) {
+  let held = colors.get(css);
+  if (!held) {
+    try {
+      const c = new Color(css);
+      held = { color: c.toNumber(), alpha: c.alpha };
+    } catch {
+      console.warn(`Pixi painter: unreadable colour ${css}`);
+      held = { color: 0, alpha: 1 };
+    }
+    colors.set(css, held);
+  }
+  return held;
+}
+
+const apply = (m: Mat, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+const times = (m: Mat, n: Mat): Mat => [
+  m[0] * n[0] + m[2] * n[1],
+  m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3],
+  m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4],
+  m[1] * n[4] + m[3] * n[5] + m[5],
+];
+const scaleOf = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+
+function sizeOf(font: string) {
+  return Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 10);
+}
+
+/**
+ * Stands in for a 2D context and draws what a painter asks into Pixi `Graphics`, so one painter
+ * serves both engines. Paths are flattened here, in stage coordinates, which keeps every transform,
+ * dash and gradient in one place instead of leaning on Pixi's own path transforms.
+ */
+export class PixiDraw implements Draw2D {
+  fillStyle: Paint = "#000";
+  strokeStyle: Paint = "#000";
+  lineWidth = 1;
+  lineCap: CanvasLineCap = "butt";
+  lineJoin: CanvasLineJoin = "miter";
+  lineDashOffset = 0;
+  globalAlpha = 1;
+  font = "10px sans-serif";
+  textAlign: CanvasTextAlign = "start";
+  textBaseline: CanvasTextBaseline = "alphabetic";
+
+  readonly root = new Container();
+  private base: Mat = IDENTITY;
+  private detail = 1;
+  private m: Mat = IDENTITY;
+  private dash: number[] = [];
+  private stack: Snapshot[] = [];
+  private subs: Sub[] = [];
+  private cur: Sub | undefined;
+  private at: [number, number] | undefined;
+  private target: Container = this.root;
+  private g: Graphics | undefined;
+  private readonly graphics = { free: [] as Graphics[], used: [] as Graphics[] };
+  private readonly holders = { free: [] as Container[], used: [] as Container[] };
+  private readonly sprites: Sprite[] = [];
+  private readonly gradients = new Map<string, FillGradient>();
+  private readonly words = new Map<string, Texture>();
+  private measurer: CanvasRenderingContext2D | undefined;
+
+  /** `base` is the stage's own transform in device pixels, for painters that read `getTransform`. */
+  begin(base: { scale: number; e: number; f: number }) {
+    for (const g of this.graphics.used) g.clear();
+    this.graphics.free.push(...this.graphics.used.splice(0));
+    for (const h of this.holders.used) {
+      h.mask = null;
+      h.removeChildren();
+    }
+    this.holders.free.push(...this.holders.used.splice(0));
+    for (const s of this.sprites.splice(0)) s.destroy();
+    this.root.removeChildren();
+    this.target = this.root;
+    this.g = undefined;
+    this.base = [base.scale, 0, 0, base.scale, base.e, base.f];
+    this.detail = base.scale;
+    this.m = IDENTITY;
+    this.stack = [];
+    this.dash = [];
+    this.fillStyle = this.strokeStyle = "#000";
+    this.lineWidth = 1;
+    this.lineCap = "butt";
+    this.lineJoin = "miter";
+    this.lineDashOffset = 0;
+    this.globalAlpha = 1;
+    this.textAlign = "start";
+    this.textBaseline = "alphabetic";
+    this.beginPath();
+  }
+
+  destroy() {
+    this.root.destroy({ children: true });
+    for (const g of [...this.graphics.free, ...this.graphics.used]) g.destroy();
+    for (const h of [...this.holders.free, ...this.holders.used]) h.destroy({ children: true });
+    for (const t of this.words.values()) t.destroy(true);
+    for (const g of this.gradients.values()) g.destroy();
+    this.words.clear();
+    this.gradients.clear();
+  }
+
+  save() {
+    this.stack.push({
+      m: this.m,
+      fillStyle: this.fillStyle,
+      strokeStyle: this.strokeStyle,
+      lineWidth: this.lineWidth,
+      lineCap: this.lineCap,
+      lineJoin: this.lineJoin,
+      lineDashOffset: this.lineDashOffset,
+      dash: this.dash,
+      globalAlpha: this.globalAlpha,
+      font: this.font,
+      textAlign: this.textAlign,
+      textBaseline: this.textBaseline,
+      target: this.target,
+    });
+  }
+
+  restore() {
+    const s = this.stack.pop();
+    if (!s) return;
+    this.m = s.m;
+    this.fillStyle = s.fillStyle;
+    this.strokeStyle = s.strokeStyle;
+    this.lineWidth = s.lineWidth;
+    this.lineCap = s.lineCap;
+    this.lineJoin = s.lineJoin;
+    this.lineDashOffset = s.lineDashOffset;
+    this.dash = s.dash;
+    this.globalAlpha = s.globalAlpha;
+    this.font = s.font;
+    this.textAlign = s.textAlign;
+    this.textBaseline = s.textBaseline;
+    if (s.target !== this.target) {
+      this.target = s.target;
+      // What follows the clipped group paints above it, so it cannot go on into an earlier Graphics.
+      this.g = undefined;
+    }
+  }
+
+  translate(x: number, y: number) {
+    this.m = times(this.m, [1, 0, 0, 1, x, y]);
+  }
+
+  rotate(angle: number) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    this.m = times(this.m, [c, s, -s, c, 0, 0]);
+  }
+
+  scale(x: number, y: number) {
+    this.m = times(this.m, [x, 0, 0, y, 0, 0]);
+  }
+
+  getTransform() {
+    const [a, b, c, d, e, f] = times(this.base, this.m);
+    return new DOMMatrix([a, b, c, d, e, f]);
+  }
+
+  setLineDash(segments: Iterable<number>) {
+    const dash = [...segments];
+    this.dash = dash.length % 2 ? [...dash, ...dash] : dash;
+  }
+
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
+    return new StopGradient("linear", [x0, y0, x1, y1]);
+  }
+
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): CanvasGradient {
+    return new StopGradient("radial", [x0, y0, r0, x1, y1, r1]);
+  }
+
+  beginPath() {
+    this.subs = [];
+    this.cur = undefined;
+    this.at = undefined;
+  }
+
+  moveTo(x: number, y: number) {
+    const [px, py] = apply(this.m, x, y);
+    this.start(px, py);
+  }
+
+  lineTo(x: number, y: number) {
+    const [px, py] = apply(this.m, x, y);
+    if (!this.cur) {
+      this.start(...(this.at ?? [px, py]));
+      if (!this.at) return;
+    }
+    this.cur!.pts.push(px, py);
+    this.at = [px, py];
+  }
+
+  closePath() {
+    if (!this.cur) return;
+    this.cur.closed = true;
+    const [x, y] = [this.cur.pts[0]!, this.cur.pts[1]!];
+    this.cur = undefined;
+    this.at = [x, y];
+  }
+
+  quadraticCurveTo(cx: number, cy: number, x: number, y: number) {
+    const [qx, qy] = apply(this.m, cx, cy);
+    const [px, py] = apply(this.m, x, y);
+    const from = this.begun(qx, qy);
+    const n = this.steps(Math.hypot(qx - from[0], qy - from[1]) + Math.hypot(px - qx, py - qy));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      const u = 1 - t;
+      this.cur!.pts.push(u * u * from[0] + 2 * u * t * qx + t * t * px, u * u * from[1] + 2 * u * t * qy + t * t * py);
+    }
+    this.at = [px, py];
+  }
+
+  bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number) {
+    const [ax, ay] = apply(this.m, c1x, c1y);
+    const [bx, by] = apply(this.m, c2x, c2y);
+    const [px, py] = apply(this.m, x, y);
+    const from = this.begun(ax, ay);
+    const n = this.steps(Math.hypot(ax - from[0], ay - from[1]) + Math.hypot(bx - ax, by - ay) + Math.hypot(px - bx, py - by));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      const u = 1 - t;
+      this.cur!.pts.push(
+        u * u * u * from[0] + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * px,
+        u * u * u * from[1] + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * py,
+      );
+    }
+    this.at = [px, py];
+  }
+
+  arc(x: number, y: number, radius: number, from: number, to: number, ccw = false) {
+    this.ellipse(x, y, radius, radius, 0, from, to, ccw);
+  }
+
+  ellipse(x: number, y: number, rx: number, ry: number, rotation: number, from: number, to: number, ccw = false) {
+    let sweep = to - from;
+    if (!ccw) sweep = sweep >= TAU ? TAU : ((sweep % TAU) + TAU) % TAU;
+    else sweep = sweep <= -TAU ? -TAU : -((((from - to) % TAU) + TAU) % TAU);
+    const fresh = !this.cur;
+    this.run(x, y, rx, ry, rotation, from, sweep, fresh && Math.abs(sweep) >= TAU);
+  }
+
+  rect(x: number, y: number, w: number, h: number) {
+    this.moveTo(x, y);
+    this.lineTo(x + w, y);
+    this.lineTo(x + w, y + h);
+    this.lineTo(x, y + h);
+    this.closePath();
+  }
+
+  roundRect(x: number, y: number, w: number, h: number, radii?: number | DOMPointInit | Iterable<number | DOMPointInit>) {
+    if (w < 0) [x, w] = [x + w, -w];
+    if (h < 0) [y, h] = [y + h, -h];
+    const given = typeof radii === "number" ? [radii] : radii && Symbol.iterator in Object(radii) ? [...(radii as Iterable<number | DOMPointInit>)] : [0];
+    const corner = (i: number) => {
+      const r = given[given.length === 4 ? i : given.length === 3 ? [0, 1, 2, 1][i]! : given.length === 2 ? i % 2 : 0] ?? 0;
+      return Math.min(typeof r === "number" ? r : (r.x ?? 0), w / 2, h / 2);
+    };
+    const [tl, tr, br, bl] = [corner(0), corner(1), corner(2), corner(3)] as const;
+    this.moveTo(x + tl, y);
+    this.lineTo(x + w - tr, y);
+    this.cornerTo(x + w - tr, y + tr, tr, -Math.PI / 2);
+    this.lineTo(x + w, y + h - br);
+    this.cornerTo(x + w - br, y + h - br, br, 0);
+    this.lineTo(x + bl, y + h);
+    this.cornerTo(x + bl, y + h - bl, bl, Math.PI / 2);
+    this.lineTo(x, y + tl);
+    this.cornerTo(x + tl, y + tl, tl, Math.PI);
+    this.closePath();
+  }
+
+  fill() {
+    const shapes = this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite));
+    if (shapes.length === 0) return;
+    const g = this.gfx();
+    for (const s of shapes) g.poly(s.pts, true);
+    g.fill(this.styleOf(this.fillStyle));
+  }
+
+  stroke() {
+    const scale = scaleOf(this.m);
+    const width = this.lineWidth * scale;
+    if (!(width > 0)) return;
+    const shapes = this.subs.filter((s) => s.pts.length >= 4 && s.pts.every(Number.isFinite));
+    if (shapes.length === 0) return;
+    const g = this.gfx();
+    const dash = this.dash.map((d) => d * scale);
+    const total = dash.reduce((sum, d) => sum + d, 0);
+    for (const s of shapes) {
+      if (total > 0) for (const run of dashRuns(s, dash, total, this.lineDashOffset * scale)) g.poly(run, false);
+      else g.poly(s.pts, s.closed);
+    }
+    g.stroke({ ...this.styleOf(this.strokeStyle), width, cap: this.lineCap, join: this.lineJoin, miterLimit: 10 });
+  }
+
+  clip() {
+    const mask = this.take(this.graphics, () => new Graphics());
+    for (const s of this.subs) if (s.pts.length >= 6 && s.pts.every(Number.isFinite)) mask.poly(s.pts, true);
+    mask.fill(0xffffff);
+    const holder = this.take(this.holders, () => new Container());
+    holder.addChild(mask);
+    holder.mask = mask;
+    this.target.addChild(holder);
+    this.target = holder;
+    this.g = undefined;
+  }
+
+  fillRect(x: number, y: number, w: number, h: number) {
+    this.aside(() => {
+      this.rect(x, y, w, h);
+      this.fill();
+    });
+  }
+
+  strokeRect(x: number, y: number, w: number, h: number) {
+    this.aside(() => {
+      this.rect(x, y, w, h);
+      this.stroke();
+    });
+  }
+
+  measureText(text: string) {
+    this.measurer ??= document.createElement("canvas").getContext("2d")!;
+    this.measurer.font = this.font;
+    return this.measurer.measureText(text);
+  }
+
+  /** Words are rasterized by a real 2D canvas, so their glyphs and spacing are the Canvas ones. */
+  fillText(text: string, x: number, y: number) {
+    const paint = this.fillStyle;
+    if (typeof paint !== "string" || text === "") return;
+    const { color, alpha } = colorOf(paint);
+    const scale = scaleOf(this.m) * this.detail;
+    const size = sizeOf(this.font);
+    const pad = Math.ceil(size * 0.6) + 2;
+    const width = this.measureText(text).width;
+    const w = Math.ceil(width + pad * 2);
+    const h = Math.ceil(size * 2.4) + 4;
+    const ax = pad + (this.textAlign === "center" ? width / 2 : this.textAlign === "right" || this.textAlign === "end" ? width : 0);
+    const ay = h / 2;
+    const res = Math.round(scale * 100) / 100;
+    const key = `${this.font}|${this.textAlign}|${this.textBaseline}|${res}|${text}`;
+    let texture = this.words.get(key);
+    if (!texture) {
+      if (this.words.size > 160) {
+        for (const t of this.words.values()) t.destroy(true);
+        this.words.clear();
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.ceil(w * res));
+      canvas.height = Math.max(1, Math.ceil(h * res));
+      const g = canvas.getContext("2d")!;
+      g.scale(res, res);
+      g.font = this.font;
+      g.textAlign = this.textAlign;
+      g.textBaseline = this.textBaseline;
+      g.fillStyle = "#fff";
+      g.fillText(text, ax, ay);
+      texture = Texture.from(canvas);
+      this.words.set(key, texture);
+    }
+    const sprite = new Sprite(texture);
+    sprite.tint = color;
+    sprite.alpha = alpha * this.globalAlpha;
+    // The texture's pixels are device pixels, and its text sits at (ax, ay) of the canvas.
+    const at = times(times(this.m, [1, 0, 0, 1, x - ax, y - ay]), [1 / res, 0, 0, 1 / res, 0, 0]);
+    sprite.setFromMatrix(new Matrix(at[0], at[1], at[2], at[3], at[4], at[5]));
+    this.sprites.push(sprite);
+    this.target.addChild(sprite);
+    this.g = undefined;
+  }
+
+  private start(x: number, y: number) {
+    this.cur = { pts: [x, y], closed: false };
+    this.subs.push(this.cur);
+    this.at = [x, y];
+  }
+
+  /** Canvas opens a subpath at a curve's first point when none is begun. */
+  private begun(x: number, y: number): [number, number] {
+    if (!this.cur) this.start(this.at?.[0] ?? x, this.at?.[1] ?? y);
+    return [this.cur!.pts.at(-2)!, this.cur!.pts.at(-1)!];
+  }
+
+  private steps(length: number) {
+    return Math.max(4, Math.min(48, Math.ceil((length * this.detail) / 3)));
+  }
+
+  private cornerTo(cx: number, cy: number, r: number, from: number) {
+    if (r > 0) this.run(cx, cy, r, r, 0, from, Math.PI / 2, false);
+  }
+
+  private run(x: number, y: number, rx: number, ry: number, rotation: number, from: number, sweep: number, whole: boolean) {
+    const device = Math.max(rx, ry) * scaleOf(this.m) * this.detail;
+    const step = 2 * Math.acos(Math.max(0, 1 - FLAT / Math.max(device, FLAT)));
+    const n = Math.max(4, Math.min(160, Math.ceil(Math.abs(sweep) / Math.max(step, 0.02))));
+    const c = Math.cos(rotation);
+    const s = Math.sin(rotation);
+    const last = whole ? n - 1 : n;
+    for (let i = 0; i <= last; i++) {
+      const t = from + (sweep * i) / n;
+      const lx = rx * Math.cos(t);
+      const ly = ry * Math.sin(t);
+      const [px, py] = apply(this.m, x + lx * c - ly * s, y + lx * s + ly * c);
+      if (i === 0 && !this.cur) this.start(px, py);
+      else this.cur!.pts.push(px, py);
+    }
+    const [lx, ly] = [this.cur!.pts.at(-2)!, this.cur!.pts.at(-1)!];
+    if (whole) this.cur!.closed = true;
+    this.at = [lx, ly];
+  }
+
+  private aside(draw: () => void) {
+    const held = [this.subs, this.cur, this.at] as const;
+    this.beginPath();
+    draw();
+    [this.subs, this.cur, this.at] = held;
+  }
+
+  private gfx() {
+    if (!this.g) {
+      this.g = this.take(this.graphics, () => new Graphics());
+      this.target.addChild(this.g);
+    }
+    return this.g;
+  }
+
+  private take<T>(pool: { free: T[]; used: T[] }, make: () => T): T {
+    const item = pool.free.pop() ?? make();
+    pool.used.push(item);
+    return item;
+  }
+
+  private styleOf(paint: Paint) {
+    if (typeof paint === "string") {
+      const { color, alpha } = colorOf(paint);
+      return { color, alpha: alpha * this.globalAlpha };
+    }
+    return { fill: this.gradientOf(paint as StopGradient), alpha: this.globalAlpha };
+  }
+
+  /** A gradient is a texture, so one that keeps its place from frame to frame is built once. */
+  private gradientOf({ kind, args, stops }: StopGradient): FillGradient {
+    const m = this.m;
+    const key = `${kind}|${args.join(",")}|${m.map((v) => v.toFixed(3)).join(",")}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
+    let held = this.gradients.get(key);
+    if (!held) {
+      if (this.gradients.size > 96) {
+        for (const g of this.gradients.values()) g.destroy();
+        this.gradients.clear();
+      }
+      const colorStops = stops.map(({ offset, color }) => ({ offset, color }));
+      if (kind === "linear") {
+        const [start, end] = [apply(m, args[0]!, args[1]!), apply(m, args[2]!, args[3]!)];
+        held = new FillGradient({ type: "linear", start: { x: start[0], y: start[1] }, end: { x: end[0], y: end[1] }, colorStops, textureSpace: "global" });
+      } else {
+        const [center, outer] = [apply(m, args[0]!, args[1]!), apply(m, args[3]!, args[4]!)];
+        const s = scaleOf(m);
+        held = new FillGradient({
+          type: "radial",
+          center: { x: center[0], y: center[1] },
+          innerRadius: args[2]! * s,
+          outerCenter: { x: outer[0], y: outer[1] },
+          outerRadius: args[5]! * s,
+          colorStops,
+          textureSpace: "global",
+        });
+      }
+      this.gradients.set(key, held);
+    }
+    return held;
+  }
+}
+
+/** The pattern starts over on every subpath, as Canvas's does, and a dash that crosses a corner stays one stroke. */
+function dashRuns({ pts, closed }: Sub, dash: readonly number[], total: number, offset: number): number[][] {
+  const runs: number[][] = [];
+  const path = closed ? [...pts, pts[0]!, pts[1]!] : pts;
+  let index = 0;
+  let phase = ((offset % total) + total) % total;
+  while (phase >= dash[index]!) {
+    phase -= dash[index]!;
+    index = (index + 1) % dash.length;
+  }
+  let left = dash[index]! - phase;
+  let run: number[] = [];
+  for (let i = 0; i + 3 < path.length; i += 2) {
+    const [ax, ay, bx, by] = [path[i]!, path[i + 1]!, path[i + 2]!, path[i + 3]!];
+    const len = Math.hypot(bx - ax, by - ay);
+    let at = 0;
+    while (at < len) {
+      const step = Math.min(left, len - at);
+      const on = index % 2 === 0;
+      if (on) {
+        if (run.length === 0) run.push(ax + ((bx - ax) * at) / len, ay + ((by - ay) * at) / len);
+        run.push(ax + ((bx - ax) * (at + step)) / len, ay + ((by - ay) * (at + step)) / len);
+      }
+      at += step;
+      left -= step;
+      if (left <= 1e-9) {
+        if (on && run.length) runs.push(run), (run = []);
+        index = (index + 1) % dash.length;
+        left = dash[index]!;
+        if (left <= 0) left = 1e-6;
+      }
+    }
+  }
+  if (run.length) runs.push(run);
+  return runs;
+}

@@ -4,7 +4,7 @@ import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, type Camera, type Cover, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
-import { engineOf, layerOf, type GroundEngine } from "./engine";
+import { engineOf, layerOf, type WorldEngine } from "./engine";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, footprintOf, FORGE_BODY, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
@@ -265,14 +265,14 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     bake.current ??= new GroundBake(() => document.createElement("canvas"));
     clouds.current ??= new CloudLayer(() => document.createElement("canvas"));
     const layer = layerOf(location.search);
-    let ground: GroundEngine | undefined;
+    let engine: WorldEngine | undefined;
     let unmounted = false;
     if (engineOf(location.search) === "pixi") {
       import("./pixi")
-        .then(({ createGroundEngine }) => createGroundEngine())
+        .then(({ createEngine }) => createEngine())
         .then((made) => {
           if (unmounted) return made.destroy();
-          ground = made;
+          engine = made;
           schedule();
         })
         .catch((error: unknown) => console.warn("Pixi did not start; the village stays on Canvas.", error));
@@ -351,7 +351,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           light,
           bake: bake.current!,
           clouds: clouds.current!,
-          ground,
+          engine,
           layer,
           shown,
           insets: insetsFor(size, chromeOver(canvas)),
@@ -452,7 +452,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       cancelAnimationFrame(state.frame);
       state.frame = 0;
       unmounted = true;
-      ground?.destroy();
+      engine?.destroy();
     };
   }, []);
 

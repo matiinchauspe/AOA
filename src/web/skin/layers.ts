@@ -1,5 +1,14 @@
+const BUILDINGS = ["building", "smoke", "forge", "lean-to"] as const;
+const PROPS = ["prop", "lantern", "signpost", "gate", "owner-yard"] as const;
+const AGENTS = ["apprentice"] as const;
+
+/** The kinds each layer holds are the ones Pixi paints; a kind in none of them is Canvas's. */
 export const LAYERS = {
   ground: ["ground"],
+  buildings: BUILDINGS,
+  props: PROPS,
+  agents: AGENTS,
+  village: [...BUILDINGS, ...PROPS, ...AGENTS],
 } as const satisfies Record<string, readonly string[]>;
 
 export type Layer = keyof typeof LAYERS;

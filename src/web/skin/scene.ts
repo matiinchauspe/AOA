@@ -1,5 +1,5 @@
 import type { CloudLayer } from "./clouds";
-import type { GroundEngine } from "./engine";
+import type { WorldEngine } from "./engine";
 import type { GroundBake } from "./ground";
 import { onLayer, type Layer } from "./layers";
 import { sceneList, type Frame, type Picks, type SceneState } from "./scenelist";
@@ -12,7 +12,7 @@ export interface View extends Frame {
   dpr: number;
   bake: GroundBake;
   clouds: CloudLayer;
-  ground?: GroundEngine;
+  engine?: WorldEngine;
   layer?: Layer;
 }
 
