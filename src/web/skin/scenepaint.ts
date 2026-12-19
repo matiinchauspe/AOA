@@ -12,6 +12,7 @@ import { OUTSKIRTS_HALF } from "./layout";
 import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
+import type { GroundEngine, GroundItem, WorldTransform } from "./engine";
 import { drawClearing } from "./props";
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, spaceOf, type Labels, type SceneList, type Space, type WorldItem } from "./scenelist";
@@ -30,6 +31,7 @@ export interface Painter {
   camera: Camera;
   bake: GroundBake;
   clouds: CloudLayer;
+  ground?: GroundEngine;
 }
 
 export const SIGN_INK = {
@@ -218,7 +220,7 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.restore();
 }
 
-export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, clouds }: Painter) {
+export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, clouds, ground }: Painter) {
   const zoom = camera.zoom;
   const world = { dpr: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
   const lamps: number[] = [];
@@ -233,34 +235,43 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
       space = want;
     }
     if ("slot" in item) paintSkyItem(ctx, item, sky);
-    else paintItem(ctx, item, bake, glows);
+    else if (item.kind === "ground") paintGroundItem(ctx, item, bake, ground && { engine: ground, world: { scale: world.dpr, e: world.e, f: world.f } });
+    else paintItem(ctx, item, glows);
   }
 }
 
-function paintItem(ctx: Ctx, item: WorldItem, bake: GroundBake, glows: number[] | undefined) {
-  switch (item.kind) {
-    case "ground": {
-      const { key, frame, radius, drawn, village, fields } = item;
-      const surface = bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
-      if (surface) {
-        ctx.imageSmoothingQuality = "high";
-        if (drawn < radius) {
-          paintSoil(ctx, drawn);
-          ctx.save();
-          ctx.beginPath();
-          [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-          ctx.closePath();
-          ctx.clip();
-        }
-        ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
-      } else {
-        polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
-      }
-      drawSurface(ctx, village, item.viewport, item.lod);
-      drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
-      if (surface && drawn < radius) ctx.restore();
-      return;
+function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake, other: { engine: GroundEngine; world: WorldTransform } | undefined) {
+  const { key, frame, radius, drawn, village, fields } = item;
+  const surface = bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
+  const painted = other?.engine.paint(item, surface && { canvas: surface, version: bake.version }, other.world, ctx.canvas.width, ctx.canvas.height);
+  if (surface) ctx.imageSmoothingQuality = "high";
+  if (painted) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(painted, 0, 0);
+    ctx.restore();
+    return;
+  }
+  if (surface) {
+    if (drawn < radius) {
+      paintSoil(ctx, drawn);
+      ctx.save();
+      ctx.beginPath();
+      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip();
     }
+    ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
+  } else {
+    polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
+  }
+  drawSurface(ctx, village, item.viewport, item.lod);
+  drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
+  if (surface && drawn < radius) ctx.restore();
+}
+
+function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
+  switch (item.kind) {
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
     case "shadows":

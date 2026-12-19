@@ -4,6 +4,7 @@ import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, type Camera, type Cover, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
+import { engineOf, layerOf, type GroundEngine } from "./engine";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, footprintOf, FORGE_BODY, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
@@ -263,6 +264,19 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     const state = live.current;
     bake.current ??= new GroundBake(() => document.createElement("canvas"));
     clouds.current ??= new CloudLayer(() => document.createElement("canvas"));
+    const layer = layerOf(location.search);
+    let ground: GroundEngine | undefined;
+    let unmounted = false;
+    if (engineOf(location.search) === "pixi") {
+      import("./pixi")
+        .then(({ createGroundEngine }) => createGroundEngine())
+        .then((made) => {
+          if (unmounted) return made.destroy();
+          ground = made;
+          schedule();
+        })
+        .catch((error: unknown) => console.warn("Pixi did not start; the village stays on Canvas.", error));
+    }
 
     const render = () => {
       state.frame = 0;
@@ -337,6 +351,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           light,
           bake: bake.current!,
           clouds: clouds.current!,
+          ground,
+          layer,
           shown,
           insets: insetsFor(size, chromeOver(canvas)),
           cover: coverOf(canvas, stageFlag(canvas, "data-rail")),
@@ -435,6 +451,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       clearTimeout(state.ambient);
       cancelAnimationFrame(state.frame);
       state.frame = 0;
+      unmounted = true;
+      ground?.destroy();
     };
   }, []);
 
