@@ -6,8 +6,9 @@ import { OVEN, SELLER_AT, STALL, WELL_AT } from "./layout";
 import { lookOf } from "./look";
 import { poseOf } from "./pose";
 import type { Prop } from "./props";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export const FOUNTAIN_REACH = 1.1;
 export { OVEN, SELLER_AT, STALL, WELL_AT };

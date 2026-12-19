@@ -3,8 +3,9 @@ import { drawHandCart, ell, limb, loadAcross, loadBehind, loadSide, OUTLINE, rea
 import type { Pt } from "./iso";
 import { IRON, tone, type Look, type Tone } from "./look";
 import type { Dir, Pose } from "./pose";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 type View = "front" | "side" | "back";
 
 const BOOT_SHADE = "#1a130d";

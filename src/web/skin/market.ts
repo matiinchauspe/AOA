@@ -6,8 +6,9 @@ import { iso, type Pt } from "./iso";
 import { lookOf } from "./look";
 import { poseOf } from "./pose";
 import { cart, crate, type Foot, type Prop } from "./props";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 const STRIPES = ["#c0392b", "#2f6fa8", "#d9a23a"];
 const STALL_W = 1.0;

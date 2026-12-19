@@ -1,7 +1,8 @@
 import { iso, type Pt } from "./iso";
 import type { Footprint } from "./layout";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 const RISE = 96;
 const CYCLE_MS = 6200;

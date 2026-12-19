@@ -3,8 +3,9 @@ import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { Prop } from "./props";
 import { shoreAt, type Block, type Game, type Quarry, type Site } from "./sites";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 const CHUNK = ["#8c8880", "#99948a", "#85817a"];
 const GOLD_CHUNK = ["#c9a227", "#d9b43a", "#b8921f"];

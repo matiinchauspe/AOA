@@ -5,8 +5,9 @@ import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf } from "./layout";
 import type { Prop } from "./props";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Road = readonly [Pt, Pt];
 

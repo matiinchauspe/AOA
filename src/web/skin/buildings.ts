@@ -4,8 +4,9 @@ import { BOARD_CARDS, cardFill, DESKS, screenFill, screenGlow, type Screen } fro
 import { iso, type Pt } from "./iso";
 import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
 import type { BuildingHit } from "./pick";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 export type Face = (u: number, v: number) => Pt;
 
 export const STUB = 9;

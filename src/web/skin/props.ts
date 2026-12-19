@@ -5,8 +5,9 @@ import { iso, type Pt } from "./iso";
 import { bale, bench, chopBlock, flowerbed, haystack, ladderRack, millstone, sacks, sapling, stall, stonePile, trough, washLine } from "./goods";
 import { FORGE_BODY, footprintOf, styleFor } from "./layout";
 import type { BlobCaster } from "./shadows";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export interface Prop {
   depth: number;

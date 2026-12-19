@@ -7,8 +7,9 @@ import type { BuildingHit } from "./pick";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
 import { BADGE_COLORS, PLAQUE_INK, type Measure } from "./plates";
 import type { Badge } from "../../model/plates";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 const STYLE: Style = { ...STYLES.forge, w: FORGE_BODY.w, d: FORGE_BODY.d, H: FORGE_BODY.H, rh: FORGE_BODY.rh };
 const ROOF = "#5e3d2b";

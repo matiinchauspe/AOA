@@ -2,6 +2,7 @@ import type { Tier, Workshop } from "../../model/village";
 import { seg, solid } from "./buildings";
 import { iso } from "./iso";
 import type { Footprint } from "./layout";
+import type { Draw2D } from "./draw2d";
 
 export const LEVEL_UP_MS = 2800;
 
@@ -39,7 +40,7 @@ const unit = (i: number, salt: number) => {
   return s - Math.floor(s);
 };
 
-export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
+export function drawScaffold(ctx: Draw2D, f: Footprint, age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const { x, y, w, d } = f;
   const top = f.H + f.rh * 0.7;

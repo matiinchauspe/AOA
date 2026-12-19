@@ -3,8 +3,9 @@ import { colorOf } from "./buildings";
 import { rgba } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf, FORGE_BODY, FORGE_DOOR, forgeBay, forgeMembers, OUTSKIRTS_HALF } from "./layout";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export interface Owner {
   /** In tiles. */

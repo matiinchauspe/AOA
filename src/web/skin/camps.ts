@@ -8,8 +8,9 @@ import { FORGE_BODY, FORGE_YARD, keepClear } from "./layout";
 import { barrel, cart, crate, woodpile, type Keep, type Prop } from "./props";
 import { strokesOf, type Spot } from "./roads";
 import { allPockets, sitesOf } from "./sites";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export interface Box {
   x0: number;
