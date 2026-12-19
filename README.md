@@ -6,13 +6,13 @@ Age of Agents draws your live coding-agent sessions as a village: each project i
 each agent is a villager working at it, waiting on you, or stalled. It is a local web app for
 one person running many agents at once, and it reads its sessions from the Tenaza daemon.
 
-The repo is the whole app: a Bun server and a React page with a canvas renderer. Its internal
-name is still `aldea`.
+The repo is the whole app: a Bun server and a React page whose village is drawn with PixiJS.
+Its internal name is still `aldea`.
 
 ## Stack
 
 - [Bun](https://bun.sh) serves the page, bundles it, and runs the tests.
-- React 19 for the panels; the village itself is drawn on a 2D canvas.
+- React 19 for the panels; the village itself is drawn with [PixiJS](https://pixijs.com) v8 on WebGL.
 - xterm.js for the in-page terminal, attached to tmux windows.
 - The `gh` CLI for commit counts, issues and pull requests.
 
