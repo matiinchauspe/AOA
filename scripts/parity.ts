@@ -19,12 +19,18 @@ const URL_BASE = option("url", `http://127.0.0.1:${PORT}`);
 // Pixi's 4-sample MSAA gives edge coverage in quarters where Canvas is exact, so an edge pixel
 // differs by up to an eighth of the contrast; hairlines sit on a quantum step and differ by two.
 // Each value is the smallest that leaves its layer well under F, and a shape fainter than T can go missing unseen.
-const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64 };
+const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64, labels: 40 };
 const TOLERANCE = Number(option("tolerance", String(TOLERANCES[LAYER] ?? 24)));
 const FRACTION = Number(option("fraction", "0.001"));
 // A frame list like "0,600,1500" lets the page's own clock run, so a walking or swinging dwarf is
 // shot at the same instant on both engines; without it motion is reduced and the clock stands still.
 const FRAMES = option("frames", "").split(",").filter(Boolean).map(Number);
+// The "needs you" badge only shows while a session waits on a turn, so --waiting gives two workshops one.
+const WAITING = flag("waiting");
+const LANG = option("lang", "en");
+// The camera's floor keeps fit zoom at 0.356 in 1600x1000; 1100x690 reaches 0.245.
+const [vw, vh] = option("viewport", "1600x1000").split("x").map(Number);
+const VIEWPORT = { width: vw!, height: vh! };
 const root = realpathSync(mkdtempSync(join(tmpdir(), "aldea-parity-")));
 const OUT = resolve(option("out", join(root, "out")));
 mkdirSync(OUT, { recursive: true });
@@ -40,6 +46,7 @@ const sessions = PROJECTS.flatMap((project, i) =>
     lastEventTs: new Date(CLOCK - 2000).toISOString(),
     contextTokens: 40_000 + i * 7_000,
     lastTool: { name: "Edit", ts: new Date(CLOCK - 2000).toISOString() },
+    ...(WAITING && i < 2 ? { turnWait: { since: new Date(CLOCK - 7 * 60_000).toISOString() } } : {}),
   })),
 );
 const frameOf = (list: typeof sessions) => `data: ${JSON.stringify({ sessions: list, policy: { stallMinutes: 30, contextThresholdTokens: 150_000 } })}\n\n`;
@@ -130,10 +137,12 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
     writeCommits(150);
     await settle(1500);
   }
-  const context = await browser!.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2, reducedMotion: FRAMES.length ? "no-preference" : "reduce" });
+  const context = await browser!.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, reducedMotion: FRAMES.length ? "no-preference" : "reduce" });
   await context.addInitScript(() => localStorage.setItem("aldea.hintsSeen", "1"));
+  await context.addInitScript((lang) => localStorage.setItem("aldea.lang", lang), LANG);
   await context.addInitScript(countContexts);
   const page = await context.newPage();
+  page.on("pageerror", (error) => console.log(`page error (${engine}): ${error.message}`));
   if (FRAMES.length) await page.clock.install({ time: CLOCK });
   else await page.clock.setFixedTime(CLOCK);
   await page.goto(`${URL_BASE}/?time=${time}&layer=${LAYER}${engine === "pixi" ? "&engine=pixi" : ""}`);
@@ -184,6 +193,11 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
     if (view === "close") await wheel(8);
     if (view === "mid") await wheel(3);
     if (view === "zoom3") await wheel(30);
+    // wheelN is N wheel steps from fit, on a page that has no zoom control a script can set.
+    if (view?.startsWith("wheel")) {
+      await page.keyboard.press("0");
+      await wheel(Number(view.slice(5)));
+    }
     shots.set(shown, await grab(page));
   }
   await context.close();
@@ -286,7 +300,8 @@ try {
   const software = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-compositing", "--disable-accelerated-2d-canvas"];
   browser = await chromium.launch({ channel: "chrome", headless: !flag("headed"), args: flag("gpu") ? [] : software });
   const blank = await (await browser.newContext()).newPage();
-  const zoomed = ["fit", "close", ...(flag("zoom3") ? ["zoom3"] : [])];
+  const named = option("views", "").split(",").filter(Boolean);
+  const zoomed = named.length ? named : ["fit", "close", ...(flag("zoom3") ? ["zoom3"] : [])];
   const views = FRAMES.length ? FRAMES.map((at) => `fit@${at}`) : zoomed;
   console.log(`layer ${LAYER} · tolerance ${TOLERANCE} per channel · fail above ${(FRACTION * 100).toFixed(2)}% of pixels · ${flag("gpu") ? "GPU" : "SwiftShader"} · ${OUT}`);
   // The first page after the server starts sees the village while it is still settling, so it is

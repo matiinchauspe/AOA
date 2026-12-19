@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { engineOf, isStanding, layerOf } from "./engine";
+import { engineOf, isLabel, isStanding, layerOf } from "./engine";
 import type { SceneItem } from "./scenelist";
 
 describe("engineOf", () => {
@@ -44,5 +44,23 @@ describe("isStanding", () => {
 
   test("a sky-slot item is not standing even when its kind is a village one", () => {
     expect(isStanding(item({ kind: "prop", slot: "air" }))).toBe(false);
+  });
+});
+
+describe("isLabel", () => {
+  const item = (fields: object) => fields as SceneItem;
+
+  test("a world item of a label kind is painted on the screen", () => {
+    for (const kind of ["marks", "workshop-plate", "plaque", "tag", "cluster", "caption"]) {
+      expect(isLabel(item({ kind, space: "screen" }))).toBe(true);
+    }
+  });
+
+  test("a screen arrow, the village and the ground are not labels", () => {
+    for (const kind of ["arrow", "building", "apprentice", "ground", "board"]) expect(isLabel(item({ kind }))).toBe(false);
+  });
+
+  test("a sky-slot item is not a label even when its kind is one", () => {
+    expect(isLabel(item({ kind: "tag", slot: "air" }))).toBe(false);
   });
 });

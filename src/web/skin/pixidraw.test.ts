@@ -116,6 +116,33 @@ describe("PixiDraw", () => {
     expect(ctx.root.children[0]!.children.length).toBe(2);
   });
 
+  test("an even-odd clip cuts the inner shape out of the mask; a plain one does not", () => {
+    const masked = (rule?: CanvasFillRule) => {
+      const ctx = drawn((c) => {
+        c.beginPath();
+        c.rect(0, 0, 40, 40);
+        c.rect(10, 10, 20, 20);
+        c.clip(rule);
+        c.fillRect(0, 0, 40, 40);
+      }, { scale: 1, e: 0, f: 0 });
+      return ctx.root.children[0]!.mask as Graphics;
+    };
+    expect(masked("evenodd").containsPoint({ x: 20, y: 20 })).toBe(false);
+    expect(masked().containsPoint({ x: 20, y: 20 })).toBe(true);
+  });
+
+  test("text with nothing to draw, or a gradient for ink, adds no sprite", () => {
+    const ctx = drawn((c) => {
+      c.fillStyle = "#fff";
+      c.strokeStyle = "#000";
+      c.fillText("", 0, 0);
+      c.strokeText("", 0, 0);
+      c.strokeStyle = c.createLinearGradient(0, 0, 1, 1);
+      c.strokeText("Market", 0, 0);
+    });
+    expect(ctx.root.children.length).toBe(0);
+  });
+
   test("begin clears the last frame", () => {
     const ctx = drawn((c) => c.fillRect(0, 0, 4, 4));
     ctx.begin(WORLD);
