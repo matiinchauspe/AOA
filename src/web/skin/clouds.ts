@@ -166,15 +166,21 @@ export function cloudShadowsAt(clouds: readonly Cloud[], t: number, radius: numb
   return puffs;
 }
 
+export const SHADOW_INK = "18,28,24";
+export const SHADOW_SQUASH = 0.55;
+export const SHADOW_STOPS = [
+  [0, 1],
+  [0.55, 0.75],
+  [1, 0],
+] as const;
+
 export function drawCloudShadows(ctx: Ctx, puffs: readonly ShadowPuff[]) {
   for (const { x, y, r, a } of puffs) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(1, 0.55);
+    ctx.scale(1, SHADOW_SQUASH);
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    g.addColorStop(0, `rgba(18,28,24,${a})`);
-    g.addColorStop(0.55, `rgba(18,28,24,${a * 0.75})`);
-    g.addColorStop(1, "rgba(18,28,24,0)");
+    for (const [at, k] of SHADOW_STOPS) g.addColorStop(at, `rgba(${SHADOW_INK},${a * k})`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -223,12 +229,17 @@ function towardSun(sun: Sun, warm: number): Pt {
 const css = (c: Rgb, a: number) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a.toFixed(3)})`;
 
 /** A linear ramp to zero leaves a bright ring where it starts, which reads as a coin at close zoom; a smoothstep does not. */
-function feather(g: CanvasGradient, color: Rgb, alpha: number, from: number) {
-  g.addColorStop(0, css(color, alpha));
+export function featherStops(from: number): [at: number, k: number][] {
+  const stops: [number, number][] = [[0, 1]];
   for (let i = 0; i <= 6; i++) {
     const u = i / 6;
-    g.addColorStop(from + (1 - from) * u, css(color, alpha * (1 - u * u * (3 - 2 * u))));
+    stops.push([from + (1 - from) * u, 1 - u * u * (3 - 2 * u)]);
   }
+  return stops;
+}
+
+function feather(g: CanvasGradient, color: Rgb, alpha: number, from: number) {
+  for (const [at, k] of featherStops(from)) g.addColorStop(at, css(color, alpha * k));
 }
 
 /** The camera passes down through the cloud layer between these zooms, so a person looked at up close is never under one. */
@@ -279,6 +290,8 @@ export class CloudLayer<S extends Surface = HTMLCanvasElement> {
 
 /** Within the layer the puffs are nearly opaque, which is what keeps a lit top crisp; the layer's own alpha makes the veil. */
 const PUFF_ALPHA = 0.6;
+export const CAP_REACH = 0.86;
+export const CAP_FROM = 0.2;
 const HUE_UNDER_LOW_SUN = 3;
 
 export interface Sky {
@@ -370,11 +383,11 @@ export function drawCloudBodies(ctx: Ctx, sky: Sky, bodies: CloudBodies) {
     layer.beginPath();
     layer.arc(0, 0, puff.r, 0, Math.PI * 2);
     layer.fill();
-    const cap = layer.createRadialGradient(puff.ox, puff.oy, 0, puff.ox, puff.oy, puff.r * 0.86);
-    feather(cap, bodies.lit, puff.cap, 0.2);
+    const cap = layer.createRadialGradient(puff.ox, puff.oy, 0, puff.ox, puff.oy, puff.r * CAP_REACH);
+    feather(cap, bodies.lit, puff.cap, CAP_FROM);
     layer.fillStyle = cap;
     layer.beginPath();
-    layer.arc(puff.ox, puff.oy, puff.r * 0.86, 0, Math.PI * 2);
+    layer.arc(puff.ox, puff.oy, puff.r * CAP_REACH, 0, Math.PI * 2);
     layer.fill();
     layer.restore();
   }

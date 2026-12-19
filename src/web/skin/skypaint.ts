@@ -3,6 +3,7 @@ import type { Size } from "./camera";
 import { drawCloudBodies, drawCloudShadows, type Sky } from "./clouds";
 import { noise } from "./colors";
 import type { Grade } from "./daylight";
+import type { Draw2D } from "./draw2d";
 import type { SkyItem } from "./sky";
 
 type Ctx = CanvasRenderingContext2D;
@@ -14,6 +15,11 @@ export interface SkyPaint {
   lamps: readonly number[];
   clouds: Sky;
 }
+
+export const NIGHT = "#0e130c";
+export const VIGNETTE_INK = "10,6,3";
+
+export const vignetteRing = ({ width, height }: Size): [inner: number, outer: number] => [Math.min(width, height) * 0.45, Math.max(width, height) * 0.78];
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
@@ -33,12 +39,12 @@ function fill(ctx: Ctx, rr: number, alpha: number, rgb: string) {
   ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
 }
 
-/** The caller sets the transform the item's slot paints in. */
-export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds }: SkyPaint) {
+export type DrawnSky = Extract<SkyItem, { kind: "night" | "flock" | "butterfly" | "firefly" }>;
+
+/** The sky's vector parts, which both engines paint through a 2D context; the night's fill is not one of them. */
+export function drawSkyItem(ctx: Draw2D, item: DrawnSky, size: Size) {
   switch (item.kind) {
-    case "night": {
-      ctx.fillStyle = "#0e130c";
-      ctx.fillRect(0, 0, size.width, size.height);
+    case "night":
       if (item.stars === undefined) return;
       ctx.fillStyle = "#fffbe8";
       for (const [x, y, r] of STARS) {
@@ -52,13 +58,32 @@ export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds
       ctx.fill();
       ctx.globalAlpha = 1;
       return;
-    }
-    case "cloud-shadows":
-      return drawCloudShadows(ctx, item.puffs);
     case "flock":
       return drawFlock(ctx, item.flock);
     case "butterfly":
       return drawButterfly(ctx, item.butterfly);
+    case "firefly":
+      ctx.fillStyle = `rgba(230,255,150,${item.k})`;
+      ctx.beginPath();
+      ctx.arc(item.at[0], item.at[1], item.radius, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+  }
+}
+
+/** The caller sets the transform the item's slot paints in. */
+export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds }: SkyPaint) {
+  switch (item.kind) {
+    case "night":
+      ctx.fillStyle = NIGHT;
+      ctx.fillRect(0, 0, size.width, size.height);
+      return drawSkyItem(ctx, item, size);
+    case "cloud-shadows":
+      return drawCloudShadows(ctx, item.puffs);
+    case "flock":
+    case "butterfly":
+    case "firefly":
+      return drawSkyItem(ctx, item, size);
     case "tint":
       ctx.globalCompositeOperation = "multiply";
       ctx.fillStyle = item.color;
@@ -69,12 +94,6 @@ export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds
       return grade(ctx, size, item.grade);
     case "clouds":
       return drawCloudBodies(ctx, clouds, item.bodies);
-    case "firefly":
-      ctx.fillStyle = `rgba(230,255,150,${item.k})`;
-      ctx.beginPath();
-      ctx.arc(item.at[0], item.at[1], item.radius, 0, Math.PI * 2);
-      ctx.fill();
-      return;
     case "glow":
       ctx.globalCompositeOperation = "screen";
       ctx.save();
@@ -114,9 +133,10 @@ export function paintSkyItem(ctx: Ctx, item: SkyItem, { size, dpr, lamps, clouds
     }
     case "vignette": {
       const { width, height } = size;
-      const rim = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.78);
-      rim.addColorStop(0, "rgba(10,6,3,0)");
-      rim.addColorStop(1, `rgba(10,6,3,${item.alpha})`);
+      const [inner, outer] = vignetteRing(size);
+      const rim = ctx.createRadialGradient(width / 2, height / 2, inner, width / 2, height / 2, outer);
+      rim.addColorStop(0, `rgba(${VIGNETTE_INK},0)`);
+      rim.addColorStop(1, `rgba(${VIGNETTE_INK},${item.alpha})`);
       ctx.fillStyle = rim;
       ctx.fillRect(0, 0, width, height);
       return;

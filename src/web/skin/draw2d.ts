@@ -27,7 +27,6 @@ export type Draw2D = Pick<
   | "ellipse"
   | "rect"
   | "roundRect"
-  | "fill"
   | "stroke"
   | "fillRect"
   | "strokeRect"
@@ -38,5 +37,6 @@ export type Draw2D = Pick<
   | "strokeText"
   | "measureText"
 > & {
+  fill(rule?: CanvasFillRule): void;
   clip(rule?: CanvasFillRule): void;
 };

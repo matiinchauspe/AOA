@@ -6,8 +6,6 @@ import type { Draw2D } from "./draw2d";
 
 export const LEVEL_UP_MS = 2800;
 
-type Ctx = CanvasRenderingContext2D;
-
 const RANK: Record<Tier, number> = { cabin: 0, house: 1, hall: 2 };
 
 /** A workshop with no count is left out: its Cabin may be a count not yet in, as after a server restart. */
@@ -69,7 +67,7 @@ export function drawScaffold(ctx: Draw2D, f: Footprint, age: number) {
 }
 
 /** The rise is in screen pixels, so it reads at any zoom. */
-export function drawLevelUpLabel(ctx: Ctx, text: string, at: [number, number], age: number) {
+export function drawLevelUpLabel(ctx: Draw2D, text: string, at: [number, number], age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const k = 1 - left / (LEVEL_UP_MS / 1000);
   ctx.save();

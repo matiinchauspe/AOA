@@ -1,7 +1,8 @@
 import type { Sun } from "./daylight";
+import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export interface BoxCaster {
   kind: "box";
