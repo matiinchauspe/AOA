@@ -3,7 +3,7 @@ import type { Badge } from "../../model/plates";
 import { board } from "../../model/fixtures";
 import { buildVillage, forgePlot, type Village, type Workshop } from "../../model/village";
 import * as ambient from "./ambient";
-import { buildingDepth } from "./buildings";
+import { buildingDepth, doorGlow, windowGlows } from "./buildings";
 import * as plaza from "./plaza";
 import { skyAt } from "./daylight";
 import type { Draw2D } from "./draw2d";
@@ -16,10 +16,12 @@ import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
 import { iso, type Pt } from "./iso";
-import { footprintOf } from "./layout";
+import { footprintOf, forgeMembers } from "./layout";
+import { forgeGlows } from "./forge";
 import { drawCaption, type Measure } from "./plates";
 import { pick, type PlateHit } from "./pick";
 import { kindOfSite } from "../../model/pockets";
+import type { Sheet } from "../../model/sheet";
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -484,5 +486,87 @@ describe("a quality step turns decoration off, never information", () => {
   test("the full village still carries decoration of every step somewhere, so the drops above are real", () => {
     const steps = new Set(views.flatMap(({ hour, zoom }) => at(hour, zoom, 0).flatMap((item) => (item.role === "decoration" ? [item.step] : []))));
     expect([...steps].sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("night lights", () => {
+  const sheet: Sheet = new Map([
+    ["busy", { forge: false, repo: "o/busy" }],
+    ["empty", { forge: false, repo: "o/empty" }],
+  ]);
+  const sources = { sheet, slots: {}, commits: { "o/busy": 40, "o/empty": 40 }, outside: new Set<string>() };
+  const staffed = buildVillage({ sessions: [{ id: "s1", project: "busy" }] }, sources);
+  const deserted = buildVillage({ sessions: [] }, sources);
+  const camera = { x: 0, y: 0, zoom: 1 };
+  const shop = (from: Village, project: string) => from.workshops.find((w) => w.project === project)!;
+  const building = (items: SceneItem[], project: string) => {
+    const item = items.find((i) => i.kind === "building" && i.workshop.project === project);
+    if (item?.kind !== "building") throw new Error(`no building for ${project}`);
+    return item;
+  };
+  const glowsAt = (items: SceneItem[], of: string, points: Pt[]) =>
+    items.filter((i) => i.kind === "glow" && i.of === of && points.some(([x, y]) => Math.hypot(i.at[0] - x, i.at[1] - y) < 0.5));
+  const windowsOf = (from: Village, project: string) => windowGlows(shop(from, project)).map((p) => toScreen(camera, p, SIZE));
+  const doorOf = (from: Village, project: string) => [toScreen(camera, doorGlow(shop(from, project)), SIZE)];
+
+  test("at night a workshop with an agent has lit windows and a lit door, and one without stays dark", () => {
+    const { items } = listAt(camera, 22, staffed);
+    expect(building(items, "busy").look.lit).toBe(true);
+    expect(building(items, "empty").look.lit).toBe(false);
+    expect(glowsAt(items, "window", windowsOf(staffed, "busy"))).toHaveLength(2);
+    expect(glowsAt(items, "door", doorOf(staffed, "busy"))).toHaveLength(1);
+    expect(glowsAt(items, "window", windowsOf(staffed, "empty"))).toHaveLength(0);
+    expect(glowsAt(items, "door", doorOf(staffed, "empty"))).toHaveLength(0);
+  });
+
+  test("the windows go dark when the last agent leaves", () => {
+    const { items } = listAt(camera, 22, deserted);
+    expect(building(items, "busy").look.lit).toBe(false);
+    expect(glowsAt(items, "window", windowsOf(deserted, "busy"))).toHaveLength(0);
+    expect(glowsAt(items, "door", doorOf(deserted, "busy"))).toHaveLength(0);
+  });
+
+  test("by day no window is lit, agent or not", () => {
+    const { items } = listAt(camera, 12, staffed);
+    expect(building(items, "busy").look.lit).toBe(false);
+    expect(items.some((i) => i.kind === "glow")).toBe(false);
+  });
+
+  test("in the Forge only the bays of members with an agent light their window", () => {
+    const smiths: Sheet = new Map(["a", "b", "c", "d", "e", "f"].map((p) => [p, { forge: true, repo: `o/${p}` }]));
+    const forge = buildVillage({ sessions: [{ id: "s1", project: "a" }] }, { sheet: smiths, slots: {}, commits: {}, outside: new Set<string>() });
+    const crew = forgeMembers(forge.workshops);
+    const all = new Set(crew.map((w) => w.project));
+    const lit = forgeGlows(crew, new Set(["a"])).windows;
+    const dark = forgeGlows(crew, all).windows.filter((p) => !lit.some((q) => q[0] === p[0] && q[1] === p[1]));
+    expect(lit.length).toBeGreaterThan(0);
+    expect(dark.length).toBeGreaterThan(0);
+    const { items } = listAt(camera, 22, forge);
+    const screen = (points: Pt[]) => points.map((p) => toScreen(camera, p, SIZE));
+    expect(glowsAt(items, "window", screen(lit))).toHaveLength(lit.length);
+    expect(glowsAt(items, "window", screen(dark))).toHaveLength(0);
+  });
+
+  test("a lit window or door is information, and the lamp posts and lanterns are ambient light, dropped at step 4", () => {
+    const { items } = listAt(camera, 22, staffed);
+    const roles = new Map<string, unknown>();
+    for (const item of items) {
+      if (item.kind === "glow") roles.set(item.of, item.role === "information" ? "information" : item.step);
+      if (item.kind === "lamps") roles.set("lamps", item.role === "information" ? "information" : item.step);
+    }
+    expect(Object.fromEntries(["window", "door", "pool", "head", "lamps"].map((of) => [of, roles.get(of)]))).toEqual({
+      window: "information",
+      door: "information",
+      pool: 4,
+      head: 4,
+      lamps: 4,
+    });
+  });
+
+  test("at the last quality step the lit window and door are still drawn and the ambient light is gone", () => {
+    const { items } = sceneList(staffed, { open: new Map(), now: NOON }, { size: SIZE, camera, light: skyAt(22), labels, step: 5 }, measure);
+    expect(glowsAt(items, "window", windowsOf(staffed, "busy"))).toHaveLength(2);
+    expect(glowsAt(items, "door", doorOf(staffed, "busy"))).toHaveLength(1);
+    expect(items.some((i) => (i.kind === "glow" && (i.of === "pool" || i.of === "head")) || i.kind === "lamps")).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { skyAt } from "./daylight";
 import { iso } from "./iso";
 import { skyList, type LightSource, type SkyInput, type SkyItem } from "./sky";
 
-const KINDS: LightSource["kind"][] = ["window", "oven", "mine", "forge", "hearth", "station"];
+const KINDS: LightSource["kind"][] = ["window", "door", "oven", "mine", "forge", "hearth", "station"];
 
 function input(hour: number, over: Partial<SkyInput> = {}): SkyInput {
   return {
@@ -40,7 +40,6 @@ const STEPS: Record<string, number> = {
   clouds: 3,
   "cloud-shadows": 3,
   vignette: 3,
-  "glow:window": 4,
   "glow:oven": 4,
   "glow:mine": 4,
   "glow:forge": 4,
@@ -52,13 +51,14 @@ const STEPS: Record<string, number> = {
 };
 
 describe("the sky-and-light draw list", () => {
-  test("every light that shows an agent's state is information", () => {
-    let stations = 0;
+  test("every light that shows an agent's state or presence is information", () => {
+    const telling = new Set(["station", "window", "door"]);
+    let lights = 0;
     let desks = 0;
     for (const list of everyList()) {
       for (const item of list) {
-        if (item.kind === "glow" && item.of === "station") {
-          stations++;
+        if (item.kind === "glow" && telling.has(item.of)) {
+          lights++;
           expect(item.role).toBe("information");
         }
         if (item.kind === "desk") {
@@ -67,7 +67,7 @@ describe("the sky-and-light draw list", () => {
         }
       }
     }
-    expect(stations).toBeGreaterThan(0);
+    expect(lights).toBeGreaterThan(0);
     expect(desks).toBeGreaterThan(0);
   });
 

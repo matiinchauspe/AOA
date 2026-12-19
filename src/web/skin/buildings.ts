@@ -622,3 +622,9 @@ export function windowGlows(workshop: Workshop): Pt[] {
   const f = footprintOf(workshop);
   return [iso(f.x + 0.7, f.y + f.d, f.H * 0.57), iso(f.x + f.w - 0.68, f.y + f.d, f.H * 0.57)];
 }
+
+/** Every style keeps its door in the middle of the front wall. */
+export function doorGlow(workshop: Workshop): Pt {
+  const f = footprintOf(workshop);
+  return iso(f.x + f.w / 2, f.y + f.d + 0.4);
+}

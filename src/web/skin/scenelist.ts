@@ -11,7 +11,7 @@ import { carryFor, type Carry } from "./carry";
 import { mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, doorGlow, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { TRIBELESS } from "./colors";
 import { lanternsLit, type Light, type Sun } from "./daylight";
@@ -321,6 +321,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const worked = sitesOf(village);
 
   const lit = lanternsLit(light);
+  const staffed = new Set(village.apprentices.flatMap((a) => (a.place === "workshop" ? [a.project] : [])));
   const gate = gateOf(village);
   const casters: Caster[] = [];
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
@@ -363,11 +364,12 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     const depth = buildingDepth(workshop);
     const [px, py] = iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh);
     const hit = buildingHit(workshop, f, open);
+    const windows = lit && staffed.has(workshop.project);
     entries.push({
       depth,
-      lights: windowGlows(workshop).map((at) => ({ kind: "window", at, radius: 34 })),
+      lights: windows ? [...windowGlows(workshop).map((at): LightSource => ({ kind: "window", at, radius: 34 })), { kind: "door", at: doorGlow(workshop), radius: 46, squash: 0.45, alpha: 0.3 }] : undefined,
       desks: inside && screenGlows(workshop, inside.desks).map(({ at, rgb }) => ({ at, rgb, k: open })),
-      item: world({ kind: "building", space: "world", workshop, look: { open, lit, lod, highlight, inside }, scaffold: grownAt === undefined ? undefined : { f, age: (now - grownAt) / 1000 } }),
+      item: world({ kind: "building", space: "world", workshop, look: { open, lit: windows, lod, highlight, inside }, scaffold: grownAt === undefined ? undefined : { f, age: (now - grownAt) / 1000 } }),
       occluder: { depth, shapes: silhouetteOf(f, styleFor(workshop), open).map((shape) => shape.map(asScreen)) },
       mark: open < 0.98 ? { kind: "flag", at: asScreen([px, py - open * ROOF_LIFT]), color: colorOf(workshop), depth, alpha: 1 - open } : undefined,
       buildings: [{ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) }],
@@ -426,16 +428,17 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       const today = new Date(now);
       const working = new Set(village.apprentices.filter((a) => a.place === "workshop" && stateOf(a, village, today) === "working").map((a) => a.project));
       // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
+      const glows = forgeGlows(forgeCrew, staffed);
       const lights: LightSource[] =
         open < 0.01
-          ? forgeGlows(forgeCrew).map((at) => ({ kind: "forge", at, radius: 40 }))
+          ? [{ kind: "forge", at: glows.door, radius: 40 }, ...(lit ? glows.windows.map((at): LightSource => ({ kind: "window", at, radius: 40 })) : [])]
           : open > 0.01
             ? [...hearthGlows.map((glow) => ({ ...glow, kind: "hearth" as const, haze: false as const })), ...stationGlows(forgeCrew, working).map((at) => ({ kind: "station" as const, at, radius: 36, haze: false as const }))]
             : [];
       entries.push({
         depth: forgeDepth,
         lights,
-        item: world({ kind: "forge", space: "world", crew: forgeCrew, look: { open, lit, lod, working, seconds, hover: state.hover, selected: state.selected } }),
+        item: world({ kind: "forge", space: "world", crew: forgeCrew, look: { open, lit, lod, working, staffed, seconds, hover: state.hover, selected: state.selected } }),
         occluder: { depth: forgeDepth, shapes: forgeSilhouette(open).map((shape) => shape.map(asScreen)) },
         buildings: forgeHits(forgeCrew, open).map((hit) => ({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) })),
       });

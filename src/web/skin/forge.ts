@@ -25,6 +25,7 @@ export interface ForgeLook {
   lit: boolean;
   lod: boolean;
   working: ReadonlySet<string>;
+  staffed: ReadonlySet<string>;
   seconds: number;
   hover?: string;
   selected?: string;
@@ -48,14 +49,14 @@ export function forgeHits(members: readonly Workshop[], open: number): BuildingH
   });
 }
 
-export function forgeGlows(members: readonly Workshop[]): Pt[] {
+export function forgeGlows(members: readonly Workshop[], staffed: ReadonlySet<string>): { door: Pt; windows: Pt[] } {
   const { x, y, w, d, H } = FORGE_BODY;
-  const glows: Pt[] = [iso(x + w, y + d / 2, 16)];
-  members.forEach((_, i) => {
+  const windows: Pt[] = [];
+  members.forEach((member, i) => {
     const v = bayMiddle(i, members.length);
-    if (Math.abs(v - (y + d / 2)) > DOOR_HALF + 0.9) glows.push(iso(x + w, v, H * 0.6));
+    if (staffed.has(member.project) && Math.abs(v - (y + d / 2)) > DOOR_HALF + 0.9) windows.push(iso(x + w, v, H * 0.6));
   });
-  return glows;
+  return { door: iso(x + w, y + d / 2, 16), windows };
 }
 
 function pennant(ctx: Ctx, at: Pt, color: string) {
@@ -105,10 +106,11 @@ function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
     ctx.strokeStyle = "#2b1a10";
     ctx.lineWidth = 1;
     ctx.stroke();
-    if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit);
+    if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit && look.staffed.has(member.project));
   });
   const gable = faceY(x, y + d);
-  for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, look.lit);
+  const anyone = look.lit && members.some((member) => look.staffed.has(member.project));
+  for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, anyone);
 }
 
 export type Instrument = "anvil" | "vise" | "crucible" | "engraver";

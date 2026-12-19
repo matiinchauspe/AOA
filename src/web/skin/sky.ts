@@ -15,7 +15,10 @@ export const drawnAt = (item: Role, taken: number): boolean => item.role === "in
 /** `air` paints in world coordinates, `screen` in CSS pixels. */
 export type Slot = "sky" | "ground" | "air" | "screen";
 
-export type LightKind = "window" | "oven" | "mine" | "forge" | "hearth" | "station";
+export type LightKind = "window" | "door" | "oven" | "mine" | "forge" | "hearth" | "station";
+
+/** Lit only while an agent is there, so they tell where the agents are. */
+const TELLING: ReadonlySet<GlowOf> = new Set<GlowOf>(["window", "door", "station"]);
 
 /** In world pixels; whether it shows tonight is the list's call. */
 export interface LightSource {
@@ -64,7 +67,6 @@ export interface SkyInput {
   ambient: Pick<Ambient, "clouds" | "flocks" | "fireflies">;
   butterflies: readonly Butterfly[];
   posts: readonly { x: number; y: number }[];
-  /** In the order they screen over each other. */
   lights: readonly LightSource[];
   desks: readonly DeskScreen[];
 }
@@ -108,7 +110,7 @@ export function skyList(input: SkyInput): SkyItem[] {
       const rr = r * zoom;
       const reach = haze > 0 ? rr * HALO : rr;
       if (sx < -reach || sy < -reach * squash || sx > size.width + reach || sy > size.height + reach * squash) return;
-      const role = of === "station" ? INFORMATION : drop(of === "firefly" ? 1 : 4);
+      const role = TELLING.has(of) ? INFORMATION : drop(of === "firefly" ? 1 : 4);
       items.push({ kind: "glow", slot: "screen", of, at: [sx, sy], radius: rr, alpha, rgb, squash, haze: haze > 0 ? { radius: reach, alpha: haze } : undefined, ...role });
     };
     for (const { kind, at, radius: r, haze, alpha, rgb, squash } of input.lights) spot(kind, at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
