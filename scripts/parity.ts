@@ -13,13 +13,14 @@ const option = (name: string, fallback: string) => {
   const at = args.indexOf(`--${name}`);
   return at >= 0 ? args[at + 1]! : fallback;
 };
+// "all" shoots the whole scene, with no layer asked for.
 const LAYER = option("layer", "ground");
 const PORT = Number(option("port", "5194"));
 const URL_BASE = option("url", `http://127.0.0.1:${PORT}`);
 // Pixi's 4-sample MSAA gives edge coverage in quarters where Canvas is exact, so an edge pixel
 // differs by up to an eighth of the contrast; hairlines sit on a quantum step and differ by two.
 // Each value is the smallest that leaves its layer well under F, and a shape fainter than T can go missing unseen.
-const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64, labels: 40 };
+const TOLERANCES: Record<string, number> = { ground: 24, agents: 24, buildings: 40, props: 64, village: 64, labels: 40, sky: 24, all: 40 };
 const TOLERANCE = Number(option("tolerance", String(TOLERANCES[LAYER] ?? 24)));
 const FRACTION = Number(option("fraction", "0.001"));
 // A frame list like "0,600,1500" lets the page's own clock run, so a walking or swinging dwarf is
@@ -145,7 +146,7 @@ async function shoot(engine: "canvas" | "pixi", time: string, views: string[]): 
   page.on("pageerror", (error) => console.log(`page error (${engine}): ${error.message}`));
   if (FRAMES.length) await page.clock.install({ time: CLOCK });
   else await page.clock.setFixedTime(CLOCK);
-  await page.goto(`${URL_BASE}/?time=${time}&layer=${LAYER}${engine === "pixi" ? "&engine=pixi" : ""}`);
+  await page.goto(`${URL_BASE}/?time=${time}${LAYER === "all" ? "" : `&layer=${LAYER}`}${engine === "pixi" ? "&engine=pixi" : ""}`);
   await page.waitForSelector(".stage canvas");
   await settle(3000);
   // An installed clock keeps ticking in real time until paused, which would put the engines a few
@@ -307,7 +308,7 @@ try {
   // The first page after the server starts sees the village while it is still settling, so it is
   // loaded once and thrown away: two Canvas runs of it differ by 0.1% on their own.
   await shoot("canvas", "14:00", []);
-  for (const time of ["14:00", "22:00"]) {
+  for (const time of option("times", "14:00,22:00").split(",")) {
     const canvas = await shoot("canvas", time, views);
     const pixi = await shoot("pixi", time, views);
     for (const view of views) {
