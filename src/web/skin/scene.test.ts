@@ -453,3 +453,36 @@ describe("what the pointer hits comes from the list", () => {
     for (const pill of pills) expect(pick(...middle(pill), picks)).toEqual(pill.target);
   });
 });
+
+describe("a quality step turns decoration off, never information", () => {
+  const at = (hour: number, zoom: number, step: number) =>
+    sceneList(village, { open: new Map(), now: NOON }, { size: SIZE, camera: { x: 0, y: 0, zoom }, light: skyAt(hour), labels, step }, measure).items;
+  const views = [12, 18.6, 23].flatMap((hour) => [0.78, 1.6].map((zoom) => ({ hour, zoom })));
+  const DAY_NIGHT = new Set<SceneItem["kind"]>(["night", "tint", "grade"]);
+
+  test("every information item, day/dusk/night included, is drawn at every step", () => {
+    for (const { hour, zoom } of views) {
+      const full = at(hour, zoom, 0);
+      const information = kinds(full.filter((item) => item.role === "information"));
+      expect(information.some((kind) => DAY_NIGHT.has(kind))).toBe(true);
+      for (const step of [1, 2, 3, 4, 5]) expect(kinds(at(hour, zoom, step).filter((item) => item.role === "information"))).toEqual(information);
+    }
+  });
+
+  test("each step drops its own decoration and every earlier step's, in the spec's order", () => {
+    for (const { hour, zoom } of views) {
+      const full = at(hour, zoom, 0);
+      for (const step of [1, 2, 3, 4, 5]) {
+        const kept = at(hour, zoom, step).filter((item) => item.role === "decoration");
+        expect(kept.every((item) => item.role === "decoration" && item.step > step)).toBe(true);
+        expect(kept.length).toBe(full.filter((item) => item.role === "decoration" && item.step > step).length);
+      }
+      expect(at(hour, zoom, 5).some((item) => item.role === "decoration")).toBe(false);
+    }
+  });
+
+  test("the full village still carries decoration of every step somewhere, so the drops above are real", () => {
+    const steps = new Set(views.flatMap(({ hour, zoom }) => at(hour, zoom, 0).flatMap((item) => (item.role === "decoration" ? [item.step] : []))));
+    expect([...steps].sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});

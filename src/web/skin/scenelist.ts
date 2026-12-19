@@ -55,7 +55,7 @@ import { markScale, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
 import { sceneryOf } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
-import { skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
+import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
 
 export interface Labels {
   square: string;
@@ -99,6 +99,8 @@ export interface Frame {
   /** In px from each screen edge. */
   insets?: Insets;
   cover?: Cover;
+  /** Drop steps the frame rate has turned off. */
+  step?: number;
 }
 
 export interface Picks {
@@ -652,7 +654,8 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     ...(plate.parts ?? []).map((part) => ({ ...part.box, top: part.box.top + dy, target: part.target })),
   ]);
   const camp = visible(iso(village.outskirts.x, village.outskirts.y)) ? campOutline(village.outskirts).map(asScreen) : undefined;
-  return { items, picks: { people, buildings, arrows, plates: hits, entrance, camp } };
+  const taken = view.step ?? 0;
+  return { items: taken > 0 ? items.filter((item) => drawnAt(item, taken)) : items, picks: { people, buildings, arrows, plates: hits, entrance, camp } };
 }
 
 /** Seats go in id order, so a newcomer never takes a desk someone is already at. */

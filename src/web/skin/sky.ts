@@ -10,6 +10,8 @@ export type Step = 1 | 2 | 3 | 4 | 5;
 
 export type Role = { role: "information" } | { role: "decoration"; step: Step };
 
+export const drawnAt = (item: Role, taken: number): boolean => item.role === "information" || item.step > taken;
+
 /** `air` paints in world coordinates, `screen` in CSS pixels. */
 export type Slot = "sky" | "ground" | "air" | "screen";
 
