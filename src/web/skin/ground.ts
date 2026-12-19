@@ -32,6 +32,7 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
   private surface: S | undefined;
   private key: string | undefined;
   private stale = false;
+  version = 0;
 
   constructor(private readonly create: () => S) {}
 
@@ -49,6 +50,7 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
       paint(ctx);
       this.key = key;
       this.stale = false;
+      this.version++;
     }
     return surface;
   }

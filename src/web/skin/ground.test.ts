@@ -72,6 +72,20 @@ describe("ground bake", () => {
     expect(created).toBe(1);
   });
 
+  test("its version moves on each repaint and only then", () => {
+    const fake = fakeSurface();
+    const bake = new GroundBake(() => fake.surface);
+    bake.ensure("a", () => {});
+    const first = bake.version;
+    bake.ensure("a", () => {});
+    expect(bake.version).toBe(first);
+    bake.ensure("b", () => {});
+    expect(bake.version).toBe(first + 1);
+    fake.fire("contextrestored");
+    bake.ensure("b", () => {});
+    expect(bake.version).toBe(first + 2);
+  });
+
   test("while the context is lost it hands back nothing so the caller can fall back", () => {
     const fake = fakeSurface();
     const bake = new GroundBake(() => fake.surface);

@@ -362,10 +362,8 @@ export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   return plan;
 }
 
-function disc(ctx: Ctx, cx: number, cy: number, r: number, fill: string) {
-  const pts: Pt[] = Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
-  fp(ctx, pts, fill);
-}
+const discPoints = (cx: number, cy: number, r: number): Pt[] =>
+  Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
 
 function field(ctx: Ctx, x: number, y: number, w: number, d: number, ripe: boolean) {
   fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], "#7d5e36");
@@ -471,9 +469,15 @@ export function sceneryProp(item: Scenery, index: number): Prop {
   return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
 }
 
+export function clearingOf(at: { x: number; y: number }, half: number): { pts: Pt[]; fill: string }[] {
+  return [
+    { pts: discPoints(at.x, at.y, half), fill: "#a08c62" },
+    { pts: discPoints(at.x, at.y, half * 0.66), fill: "#b09b6e" },
+  ];
+}
+
 export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: number) {
-  disc(ctx, at.x, at.y, half, "#a08c62");
-  disc(ctx, at.x, at.y, half * 0.66, "#b09b6e");
+  for (const { pts, fill } of clearingOf(at, half)) fp(ctx, pts, fill);
 }
 
 const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });

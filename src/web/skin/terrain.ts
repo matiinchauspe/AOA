@@ -66,22 +66,32 @@ function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
   }
 }
 
-export function paintSoil(ctx: Ctx, R: number): void {
+export function soilOf(R: number): { faces: { pts: Pt[]; fill: string }[]; strata: Pt[][] } {
   const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
-  polygon(ctx, [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], "#6a4a2e");
-  polygon(ctx, [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], "#4f361f");
-  ctx.strokeStyle = "rgba(0,0,0,.18)";
-  ctx.lineWidth = 2;
+  const strata: Pt[][] = [];
+  for (let s = 10; s < SOIL_DEPTH; s += 9) strata.push([[a[0], a[1] + s], [b[0], b[1] + s], [c[0], c[1] + s]]);
+  return {
+    faces: [
+      { pts: [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], fill: "#6a4a2e" },
+      { pts: [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], fill: "#4f361f" },
+    ],
+    strata,
+  };
+}
+
+export const STRATA = { color: "rgba(0,0,0,.18)", width: 2 };
+
+export function paintSoil(ctx: Ctx, R: number): void {
+  const { faces, strata } = soilOf(R);
+  for (const face of faces) polygon(ctx, face.pts, face.fill);
+  ctx.strokeStyle = STRATA.color;
+  ctx.lineWidth = STRATA.width;
   ctx.beginPath();
-  for (let s = 10; s < SOIL_DEPTH; s += 9) {
-    ctx.moveTo(a[0], a[1] + s);
-    ctx.lineTo(b[0], b[1] + s);
-    ctx.lineTo(c[0], c[1] + s);
-  }
+  for (const line of strata) line.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.stroke();
 }
 
- /**
+/**
   * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
   */
 export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
