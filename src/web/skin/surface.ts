@@ -5,16 +5,6 @@ import { FORGE_YARD, SQUARE_HALF } from "./layout";
 import { roadsOf, type Roads, type Spot } from "./roads";
 import { sitesOf, trailStart, type Site } from "./sites";
 
-type Ctx = CanvasRenderingContext2D;
-
-/** World pixels: what the camera can see, plus a margin so a stone on the edge is not clipped. */
-export interface Viewport {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
 type Class = "trail" | "path" | "lane" | "avenue";
 
 const LOOK: Record<Class, { width: number; fill: string; verge: number }> = {
@@ -34,7 +24,6 @@ const ORDER: readonly Class[] = ["trail", "path", "lane", "avenue"];
 export interface Road {
   kind: Class;
   pts: Pt[];
-  box: Viewport;
 }
 
 /** Flat [x, y, rx, ry] runs, one set per road class so a smaller road's wear sits under a larger road. */
@@ -117,13 +106,7 @@ export function cobble(line: readonly Pt[], half: number): number[][] {
   return runs;
 }
 
-const boxOf = (pts: readonly Pt[], pad: number): Viewport => {
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
-  return { x0: Math.min(...xs) - pad, y0: Math.min(...ys) - pad, x1: Math.max(...xs) + pad, y1: Math.max(...ys) + pad };
-};
-
-const road = (kind: Class, pts: Pt[]): Road => ({ kind, pts, box: boxOf(pts, LOOK[kind].width + LOOK[kind].verge) });
+const road = (kind: Class, pts: Pt[]): Road => ({ kind, pts });
 
 function build(roads: Roads, sites: Map<string, Site>): Net {
   const lines: Road[] = [];
@@ -297,47 +280,4 @@ export function trace(path: { moveTo(x: number, y: number): unknown; quadraticCu
   }
   const last = pts[pts.length - 1]!;
   path.lineTo(last[0], last[1]);
-}
-
-const seen = (box: Viewport, at: Viewport) => box.x1 > at.x0 && box.x0 < at.x1 && box.y1 > at.y0 && box.y0 < at.y1;
-
-function paintOp(ctx: Ctx, op: SurfaceOp, at: Viewport) {
-  ctx.beginPath();
-  if (op.op === "stroke") {
-    for (const { pts, box } of op.roads) if (seen(box, at)) trace(ctx, pts);
-    ctx.setLineDash(op.dash as number[]);
-    ctx.strokeStyle = op.color;
-    ctx.lineWidth = op.width;
-    ctx.stroke();
-    if (op.dash.length > 0) ctx.setLineDash([]);
-    return;
-  }
-  if (op.op === "plot") {
-    plotCorners(op).forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    ctx.closePath();
-    ctx.fillStyle = op.fill;
-    ctx.fill();
-    return;
-  }
-  const { stride, rx, ry, dx, dy } = op;
-  for (const run of op.runs) {
-    for (let i = 0; i < run.length; i += stride) {
-      const x = run[i]!;
-      const y = run[i + 1]!;
-      if (x < at.x0 || x > at.x1 || y < at.y0 || y > at.y1) continue;
-      const w = stride === 2 ? rx : run[i + 2]!;
-      const h = stride === 4 ? run[i + 3]! : stride === 3 ? w * 0.42 : ry;
-      ctx.moveTo(x + dx + w, y + dy);
-      ctx.ellipse(x + dx, y + dy, w, h, 0, 0, Math.PI * 2);
-    }
-  }
-  ctx.fillStyle = op.fill;
-  ctx.fill();
-}
-
-/** Roads, the cobbled Square and the Forge's yard, drawn live so they stay sharp at any zoom. */
-export function drawSurface(ctx: Ctx, village: Village, at: Viewport, lod: boolean): void {
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  for (const op of surfaceOps(village, lod)) paintOp(ctx, op, at);
 }

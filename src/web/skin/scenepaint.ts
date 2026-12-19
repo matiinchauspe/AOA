@@ -1,28 +1,24 @@
 import { BRAND } from "../../i18n";
 import { drawBuilding, fp, solid } from "./buildings";
 import type { Camera, Size } from "./camera";
-import type { CloudLayer } from "./clouds";
 import { drawFarFigure, drawFigure } from "./figure";
 import { drawForge, drawLeanTo, drawPlaque } from "./forge";
 import type { GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import { drawScaffold, drawLevelUpLabel } from "./levelup";
 import type { Gate } from "./layout";
-import { OUTSKIRTS_HALF } from "./layout";
 import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import type { Draw2D } from "./draw2d";
 import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine } from "./engine";
-import { drawClearing } from "./props";
 import type { Spot } from "./roads";
-import { BOARD_FONTS, boardSize, spaceOf, type Labels, type SceneList, type Space, type WorldItem } from "./scenelist";
+import { BOARD_FONTS, boardSize, type Labels, type SceneList, type WorldItem } from "./scenelist";
 import { drawShadows } from "./shadows";
 import { drawLakeLife } from "./siteprops";
-import { drawSkyItem, paintSkyItem, type SkyPaint } from "./skypaint";
+import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
-import { drawSurface } from "./surface";
-import { paintGround, paintSoil } from "./terrain";
+import { paintGround } from "./terrain";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -31,7 +27,7 @@ export interface Painter {
   dpr: number;
   camera: Camera;
   bake: GroundBake;
-  clouds: CloudLayer;
+  /** Absent until Pixi has started. */
   engine?: WorldEngine;
 }
 
@@ -45,17 +41,6 @@ export const SIGN_INK = {
 };
 
 const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
-
-function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", lw = 1) {
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = lw;
-  ctx.stroke();
-}
 
 function blot(ctx: Draw2D, x: number, y: number, rx: number, ry: number, fill: string) {
   ctx.beginPath();
@@ -221,75 +206,34 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
   ctx.restore();
 }
 
-export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, clouds, engine }: Painter) {
+export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, engine }: Painter) {
+  if (!engine) return;
   const zoom = camera.zoom;
-  const world = { dpr: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
+  const world = { scale: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
   const lamps: number[] = [];
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
-  const sky: SkyPaint = { size, dpr, lamps, clouds: { layer: clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const } };
   const { items } = list;
-  if (engine) {
-    const ground = items.find((item): item is GroundItem => item.kind === "ground");
-    const surface = ground && bakeGround(ground, bake);
-    const painted = engine.paintFrame({
-      items,
-      lamps,
-      world: { scale: world.dpr, e: world.e, f: world.f },
-      dpr,
-      size,
-      width: ctx.canvas.width,
-      height: ctx.canvas.height,
-      terrain: surface ? { canvas: surface, version: bake.version } : undefined,
-      clouds: sky.clouds.world,
-      draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
-    });
-    if (painted) {
-      // A copy, not a blend: the 2D canvas only carries Pixi's frame for hit-testing and readback.
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = "copy";
-      ctx.drawImage(painted, 0, 0);
-      ctx.restore();
-      return;
-    }
-    lamps.length = 0;
-  }
-  let space: Space | undefined;
-  for (const item of items) {
-    const want = spaceOf(item);
-    if (want !== space) {
-      if (want === "world") ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
-      else ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      space = want;
-    }
-    if ("slot" in item) paintSkyItem(ctx, item, sky);
-    else if (item.kind === "ground") paintGroundItem(ctx, item, bake);
-    else paintItem(ctx, item, glows);
-  }
-}
-
-const bakeGround = ({ key, frame, radius, village, fields }: GroundItem, bake: GroundBake) => bake.ensure(key, (g) => paintGround(g, frame, radius, village, fields));
-
-function paintGroundItem(ctx: Ctx, item: GroundItem, bake: GroundBake) {
-  const { frame, radius, drawn, village } = item;
-  const surface = bakeGround(item, bake);
-  if (surface) {
-    ctx.imageSmoothingQuality = "high";
-    if (drawn < radius) {
-      paintSoil(ctx, drawn);
-      ctx.save();
-      ctx.beginPath();
-      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.closePath();
-      ctx.clip();
-    }
-    ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
-  } else {
-    polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
-  }
-  drawSurface(ctx, village, item.viewport, item.lod);
-  drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
-  if (surface && drawn < radius) ctx.restore();
+  const ground = items.find((item): item is GroundItem => item.kind === "ground");
+  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields));
+  const painted = engine.paintFrame({
+    items,
+    lamps,
+    world,
+    dpr,
+    size,
+    width: ctx.canvas.width,
+    height: ctx.canvas.height,
+    terrain: surface ? { canvas: surface, version: bake.version } : undefined,
+    clouds: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr],
+    draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
+  });
+  if (!painted) return;
+  // A copy, not a blend: the 2D canvas only carries Pixi's frame for hit-testing and readback.
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(painted, 0, 0);
+  ctx.restore();
 }
 
 function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined) {

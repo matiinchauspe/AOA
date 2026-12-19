@@ -1,13 +1,7 @@
 import type { Size } from "./camera";
 import type { Draw2D } from "./draw2d";
 import { isLayer, LAYERS, onLayer, type Layer } from "./layers";
-import type { SceneItem, WorldItem } from "./scenelist";
-
-export type Engine = "canvas" | "pixi";
-
-export function engineOf(search: string): Engine {
-  return new URLSearchParams(search).get("engine") === "pixi" ? "pixi" : "canvas";
-}
+import type { SceneItem, Space, WorldItem } from "./scenelist";
 
 export function layerOf(search: string): Layer | undefined {
   const name = new URLSearchParams(search).get("layer");
@@ -22,6 +16,8 @@ export interface WorldTransform {
   e: number;
   f: number;
 }
+
+export const baseOf = (space: Space, world: WorldTransform, dpr: number): WorldTransform => (space === "world" ? world : { scale: dpr, e: 0, f: 0 });
 
 /** What stands on the ground, depth-sorted: Pixi paints it as one run, since its order is what makes a wall hide a dwarf. */
 export type Standing = Extract<WorldItem, { kind: (typeof LAYERS.village)[number] }>;
@@ -55,12 +51,11 @@ export interface PaintFrame {
   clouds: readonly [number, number, number, number, number, number];
   /** Device-pixel x, y pairs the figures push while `draw` paints them, before the lamps item reads them. */
   lamps: readonly number[];
-  /** The same painter Canvas runs, handed this engine's stand-in for a 2D context. */
   draw: (ctx: Draw2D, item: Drawn) => void;
 }
 
 export interface WorldEngine {
-  /** Undefined when the engine cannot paint the frame; the caller falls back to Canvas. */
+  /** Undefined while the WebGL context is lost: the caller keeps the last frame it showed. */
   paintFrame(frame: PaintFrame): CanvasImageSource | undefined;
   destroy(): void;
 }

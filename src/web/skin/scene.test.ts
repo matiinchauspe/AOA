@@ -5,8 +5,9 @@ import { buildVillage, forgePlot, type Village, type Workshop } from "../../mode
 import * as ambient from "./ambient";
 import { buildingDepth } from "./buildings";
 import * as plaza from "./plaza";
-import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
+import type { Draw2D } from "./draw2d";
+import { baseOf, isNative, type WorldEngine } from "./engine";
 import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
 import { arrange, overlap, RANK, type Box } from "./declutter";
@@ -161,21 +162,22 @@ describe("labels sit on the screen, not in the world", () => {
     });
   }
 
-  test("the painter draws screen items at one device-pixel size, whatever the zoom", () => {
-    const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name)]);
+  test("screen items are painted at one device-pixel size, whatever the zoom", () => {
     for (const zoom of [0.35, 2.8]) {
-      const { ctx, ops } = recorder();
-      drawVillage(ctx, village, { open: new Map(), now: NOON }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom }, light: skyAt(12), bake: blankBake(), clouds: blankClouds(), labels });
-      const drawn = ops.filter((op) => op.text !== undefined && names.has(op.text));
-      expect(drawn.length).toBeGreaterThan(0);
-      for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
+      const world = { scale: DPR * zoom, e: 120, f: -40 };
+      expect(baseOf("screen", world, DPR)).toEqual({ scale: DPR, e: 0, f: 0 });
+      expect(baseOf("world", world, DPR)).toBe(world);
     }
   });
 });
 
-const blank = () => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement;
-const blankBake = () => new GroundBake(blank);
-const blankClouds = () => new CloudLayer(blank);
+const stubEngine = (): WorldEngine => ({
+  paintFrame(frame) {
+    for (const item of frame.items) if (!isNative(item)) frame.draw(recorder().ctx as unknown as Draw2D, item);
+    return undefined;
+  },
+  destroy() {},
+});
 
 describe("ambient life allocates nothing per frame", () => {
   test("drawing at different times never asks for another canvas", () => {
@@ -185,11 +187,11 @@ describe("ambient life allocates nothing per frame", () => {
       return { width: 0, height: 0, getContext: () => recorder().ctx, addEventListener() {} } as unknown as HTMLCanvasElement;
     };
     const bake = new GroundBake(canvas);
-    const layer = new CloudLayer(canvas);
+    const engine = stubEngine();
     for (const now of [0, 4000, 9000, 70000]) {
-      drawVillage(recorder().ctx, village, { open: new Map(), now }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
+      drawVillage(recorder().ctx, village, { open: new Map(), now }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, engine, labels });
     }
-    expect(made).toBeLessThanOrEqual(2);
+    expect(made).toBeLessThanOrEqual(1);
   });
 });
 

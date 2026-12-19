@@ -1,26 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { engineOf, isLabel, isNative, isStanding, layerOf, NATIVE } from "./engine";
+import { isLabel, isNative, isStanding, layerOf, NATIVE } from "./engine";
 import { LAYERS } from "./layers";
 import type { SceneItem } from "./scenelist";
-
-describe("engineOf", () => {
-  test("Canvas unless the page asks for Pixi", () => {
-    expect(engineOf("")).toBe("canvas");
-    expect(engineOf("?time=14:00")).toBe("canvas");
-    expect(engineOf("?engine=pixi")).toBe("pixi");
-    expect(engineOf("?time=22:00&engine=pixi")).toBe("pixi");
-  });
-
-  test("an unknown engine falls back to Canvas", () => {
-    expect(engineOf("?engine=webgpu")).toBe("canvas");
-    expect(engineOf("?engine=")).toBe("canvas");
-  });
-});
 
 describe("layerOf", () => {
   test("names a known layer", () => {
     expect(layerOf("?layer=ground")).toBe("ground");
-    expect(layerOf("?engine=pixi&layer=ground&time=14:00")).toBe("ground");
+    expect(layerOf("?layer=ground&time=14:00")).toBe("ground");
     expect(layerOf("?layer=sky&time=22:00")).toBe("sky");
   });
 

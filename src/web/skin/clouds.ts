@@ -2,8 +2,6 @@ import { lerp, noise, parseHex, type Rgb } from "./colors";
 import type { Light, Sun } from "./daylight";
 import { iso, type Pt } from "./iso";
 
-type Ctx = CanvasRenderingContext2D;
-
 /** Wind in tiles per second: slow enough that a cloud shadow reads as drift, not as a blink. */
 const WIND: Pt = [0.34, 0.14];
 /** Clouds start and end this far past the rim, where the fade has already hidden them. */
@@ -174,21 +172,6 @@ export const SHADOW_STOPS = [
   [1, 0],
 ] as const;
 
-export function drawCloudShadows(ctx: Ctx, puffs: readonly ShadowPuff[]) {
-  for (const { x, y, r, a } of puffs) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1, SHADOW_SQUASH);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    for (const [at, k] of SHADOW_STOPS) g.addColorStop(at, `rgba(${SHADOW_INK},${a * k})`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
 export interface Tone {
   lit: Rgb;
   shade: Rgb;
@@ -226,8 +209,6 @@ function towardSun(sun: Sun, warm: number): Pt {
   return [x / n, y / n];
 }
 
-const css = (c: Rgb, a: number) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a.toFixed(3)})`;
-
 /** A linear ramp to zero leaves a bright ring where it starts, which reads as a coin at close zoom; a smoothstep does not. */
 export function featherStops(from: number): [at: number, k: number][] {
   const stops: [number, number][] = [[0, 1]];
@@ -236,10 +217,6 @@ export function featherStops(from: number): [at: number, k: number][] {
     stops.push([from + (1 - from) * u, 1 - u * u * (3 - 2 * u)]);
   }
   return stops;
-}
-
-function feather(g: CanvasGradient, color: Rgb, alpha: number, from: number) {
-  for (const [at, k] of featherStops(from)) g.addColorStop(at, css(color, alpha * k));
 }
 
 /** The camera passes down through the cloud layer between these zooms, so a person looked at up close is never under one. */
@@ -251,56 +228,11 @@ export function cloudVeil(zoom: number): number {
   return 1 - u * u * (3 - 2 * u);
 }
 
-type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
-type Matrix = readonly [number, number, number, number, number, number];
-
-/** Puffs settle here into one veil rather than stacking into a wall; CSS pixels, to spare GPU memory. */
-export class CloudLayer<S extends Surface = HTMLCanvasElement> {
-  private surface: S | undefined;
-  private lost = false;
-
-  constructor(private readonly create: () => S) {}
-
-  open(width: number, height: number): { surface: S; ctx: Ctx } | undefined {
-    const surface = (this.surface ??= this.make());
-    const ctx = surface.getContext("2d") as Ctx | null;
-    if (!ctx || this.lost || ctx.isContextLost?.()) return undefined;
-    const [w, h] = [Math.ceil(width), Math.ceil(height)];
-    if (surface.width !== w || surface.height !== h) {
-      surface.width = w;
-      surface.height = h;
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    return { surface, ctx };
-  }
-
-  private make(): S {
-    const surface = this.create();
-    surface.addEventListener("contextlost", (event) => {
-      event.preventDefault();
-      this.lost = true;
-    });
-    surface.addEventListener("contextrestored", () => {
-      this.lost = false;
-    });
-    return surface;
-  }
-}
-
 /** Within the layer the puffs are nearly opaque, which is what keeps a lit top crisp; the layer's own alpha makes the veil. */
 const PUFF_ALPHA = 0.6;
 export const CAP_REACH = 0.86;
 export const CAP_FROM = 0.2;
 const HUE_UNDER_LOW_SUN = 3;
-
-export interface Sky {
-  layer: CloudLayer;
-  /** The view in CSS pixels, and the world-to-CSS-pixel transform the bodies are placed with. */
-  width: number;
-  height: number;
-  world: Matrix;
-}
 
 export interface BodyPuff {
   x: number;
@@ -365,41 +297,4 @@ export function cloudBodiesAt(clouds: readonly Cloud[], t: number, radius: numbe
   }
   const hue = Math.min(1, cover * warm * HUE_UNDER_LOW_SUN);
   return { puffs, lit: tone.lit, cover, hue: hue > 0.02 ? hue : undefined };
-}
-
-/** Drawn over the whole world, roofs and people included, and under every label and plate. */
-export function drawCloudBodies(ctx: Ctx, sky: Sky, bodies: CloudBodies) {
-  const open = sky.layer.open(sky.width, sky.height);
-  if (!open) return;
-  const layer = open.ctx;
-  layer.setTransform(...sky.world);
-  for (const puff of bodies.puffs) {
-    layer.save();
-    layer.translate(puff.x, puff.y);
-    layer.scale(1, puff.flat);
-    const body = layer.createRadialGradient(0, 0, 0, 0, 0, puff.r);
-    feather(body, puff.under, puff.a, puff.edge);
-    layer.fillStyle = body;
-    layer.beginPath();
-    layer.arc(0, 0, puff.r, 0, Math.PI * 2);
-    layer.fill();
-    const cap = layer.createRadialGradient(puff.ox, puff.oy, 0, puff.ox, puff.oy, puff.r * CAP_REACH);
-    feather(cap, bodies.lit, puff.cap, CAP_FROM);
-    layer.fillStyle = cap;
-    layer.beginPath();
-    layer.arc(puff.ox, puff.oy, puff.r * CAP_REACH, 0, Math.PI * 2);
-    layer.fill();
-    layer.restore();
-  }
-  ctx.save();
-  if (bodies.hue !== undefined) {
-    // The olive dusk village shows through the veil and turns it khaki unless it takes the cloud's hue first.
-    ctx.globalCompositeOperation = "color";
-    ctx.globalAlpha = bodies.hue;
-    ctx.drawImage(open.surface, 0, 0, sky.width, sky.height);
-    ctx.globalCompositeOperation = "source-over";
-  }
-  ctx.globalAlpha = bodies.cover;
-  ctx.drawImage(open.surface, 0, 0, sky.width, sky.height);
-  ctx.restore();
 }

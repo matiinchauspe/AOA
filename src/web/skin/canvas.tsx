@@ -3,8 +3,7 @@ import { t, type Lang } from "../../i18n";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, type Camera, type Cover, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
-import { CloudLayer } from "./clouds";
-import { engineOf, layerOf, type WorldEngine } from "./engine";
+import { layerOf, type WorldEngine } from "./engine";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, footprintOf, FORGE_BODY, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
@@ -192,7 +191,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     grown: new Map(),
   });
   const bake = useRef<GroundBake>(undefined);
-  const clouds = useRef<CloudLayer>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
   callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
@@ -263,20 +261,17 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     if (!canvas) return;
     const state = live.current;
     bake.current ??= new GroundBake(() => document.createElement("canvas"));
-    clouds.current ??= new CloudLayer(() => document.createElement("canvas"));
     const layer = layerOf(location.search);
     let engine: WorldEngine | undefined;
     let unmounted = false;
-    if (engineOf(location.search) === "pixi") {
-      import("./pixi")
-        .then(({ createEngine }) => createEngine())
-        .then((made) => {
-          if (unmounted) return made.destroy();
-          engine = made;
-          schedule();
-        })
-        .catch((error: unknown) => console.warn("Pixi did not start; the village stays on Canvas.", error));
-    }
+    import("./pixi")
+      .then(({ createEngine }) => createEngine(() => schedule()))
+      .then((made) => {
+        if (unmounted) return made.destroy();
+        engine = made;
+        schedule();
+      })
+      .catch((error: unknown) => console.error("Pixi did not start; the village cannot draw.", error));
 
     const render = () => {
       state.frame = 0;
@@ -350,7 +345,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           camera,
           light,
           bake: bake.current!,
-          clouds: clouds.current!,
           engine,
           layer,
           shown,

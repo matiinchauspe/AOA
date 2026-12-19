@@ -62,7 +62,6 @@ class Pool {
   }
 }
 
-/** Canvas pays a full-screen gradient fill or composite per item per frame, which made the map GPU-fill bound. */
 export class PixiSky {
   private readonly sprites = new Pool();
   private readonly puffs = new Pool();

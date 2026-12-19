@@ -1,5 +1,5 @@
 import { CanvasSource, Color, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
-import { isNative, type GroundItem, type PaintFrame, type WorldEngine, type WorldTransform } from "./engine";
+import { baseOf, isNative, type GroundItem, type PaintFrame, type WorldEngine, type WorldTransform } from "./engine";
 import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
@@ -13,7 +13,7 @@ import { soilOf, STRATA } from "./terrain";
 const flat = (pts: readonly Pt[]) => pts.flatMap(([x, y]) => [x, y]);
 const diamond = (r: number) => flat([iso(-r, -r), iso(r, -r), iso(r, r), iso(-r, r)]);
 
-/** Pixi has no dashed stroke, so each dash becomes its own subpath, restarting the pattern on every road as Canvas does. */
+/** Pixi has no dashed stroke, so each dash becomes its own subpath, restarting the pattern on every road. */
 function dashed(g: Graphics, pts: readonly Pt[], dash: readonly number[]) {
   let at = 0;
   let index = 0;
@@ -84,7 +84,7 @@ export const readsBack = (items: readonly SceneItem[]) => items.some((item) => i
 
 /**
  * Pixi composites the whole frame and the 2D canvas only copies it. The night tint is the tint of
- * the container holding everything painted before it, which is Canvas's multiply over an opaque frame.
+ * the container holding everything painted before it, a multiply over an opaque frame.
  */
 class PixiEngine implements WorldEngine {
   private readonly frame = new Container();
@@ -102,7 +102,10 @@ class PixiEngine implements WorldEngine {
   private ops: readonly SurfaceOp[] | undefined;
   private shapes = { soil: NaN, fallback: NaN, clearing: "" };
 
-  constructor(private readonly renderer: WebGLRenderer) {
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly unlisten: () => void,
+  ) {
     this.island.addChild(this.fallback, this.surface, this.clearing);
     this.stage.addChild(this.soil, this.island, this.mask);
   }
@@ -122,11 +125,10 @@ class PixiEngine implements WorldEngine {
     let segment: Space | undefined;
     let night = false;
     let tint = new Color(0xffffff);
-    const screen = { scale: dpr, e: 0, f: 0 };
     for (const item of frame.items) {
       if (!isNative(item)) {
         const space = spaceOf(item);
-        if (space !== segment) into.addChild(this.draw.open(space === "world" ? world : screen));
+        if (space !== segment) into.addChild(this.draw.open(baseOf(space, world, dpr)));
         segment = space;
         night ||= item.kind === "night";
         frame.draw(this.draw, item);
@@ -226,6 +228,7 @@ class PixiEngine implements WorldEngine {
   }
 
   destroy() {
+    this.unlisten();
     this.draw.destroy();
     this.sky.destroy();
     this.frame.destroy();
@@ -235,11 +238,24 @@ class PixiEngine implements WorldEngine {
   }
 }
 
-export async function createEngine(): Promise<WorldEngine> {
+/** `onRestored` asks for a frame: nothing else repaints a still village once Pixi has its context back. */
+export async function createEngine(onRestored: () => void): Promise<WorldEngine> {
   const renderer = new WebGLRenderer();
   await renderer.init({ width: 1, height: 1, resolution: 1, autoDensity: false, antialias: true, backgroundAlpha: 0 });
   // Pixi keeps the context it probed shader precision with alive for good; the answer is cached, so
   // losing it leaves the village one WebGL context, out of the browser's small per-page budget.
   getTestContext().getExtension("WEBGL_lose_context")?.loseContext();
-  return new PixiEngine(renderer);
+  const view = renderer.canvas;
+  const onLost = () => console.warn("The village lost its WebGL context; it shows its last frame until the browser gives it back.");
+  const onBack = () => {
+    console.info("The village has its WebGL context back.");
+    onRestored();
+  };
+  // Pixi's own listeners, added in init, run first: it has already rebuilt its GL state when these fire.
+  view.addEventListener("webglcontextlost", onLost);
+  view.addEventListener("webglcontextrestored", onBack);
+  return new PixiEngine(renderer, () => {
+    view.removeEventListener("webglcontextlost", onLost);
+    view.removeEventListener("webglcontextrestored", onBack);
+  });
 }

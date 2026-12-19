@@ -1,4 +1,3 @@
-import type { CloudLayer } from "./clouds";
 import type { WorldEngine } from "./engine";
 import type { GroundBake } from "./ground";
 import { onLayer, type Layer } from "./layers";
@@ -11,7 +10,6 @@ export { SIGN_INK } from "./scenepaint";
 export interface View extends Frame {
   dpr: number;
   bake: GroundBake;
-  clouds: CloudLayer;
   engine?: WorldEngine;
   layer?: Layer;
 }

@@ -477,10 +477,6 @@ export function clearingOf(at: { x: number; y: number }, half: number): { pts: P
   ];
 }
 
-export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: number) {
-  for (const { pts, fill } of clearingOf(at, half)) fp(ctx, pts, fill);
-}
-
 const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });
 /** Taller than the ridge, so the guy ropes and the flap count too. */
 const TENT_PICK_H = 48;

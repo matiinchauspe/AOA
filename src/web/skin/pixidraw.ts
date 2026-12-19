@@ -75,9 +75,8 @@ function sizeOf(font: string) {
 }
 
 /**
- * Stands in for a 2D context and draws what a painter asks into Pixi `Graphics`, so one painter
- * serves both engines. Paths are flattened here, in stage coordinates, which keeps every transform,
- * dash and gradient in one place instead of leaning on Pixi's own path transforms.
+ * Draws what a painter asks into Pixi `Graphics`. Paths are flattened here, in stage coordinates, which
+ * keeps every transform, dash and gradient in one place instead of leaning on Pixi's own path transforms.
  */
 export class PixiDraw implements Draw2D {
   fillStyle: Paint = "#000";
@@ -432,7 +431,7 @@ export class PixiDraw implements Draw2D {
     return this.measurer.measureText(text);
   }
 
-  /** Words are rasterized by a real 2D canvas, so their glyphs and spacing are the Canvas ones. */
+  /** Words are rasterized by a real 2D canvas, so their glyphs and spacing are the browser's own. */
   fillText(text: string, x: number, y: number) {
     this.word(text, x, y, false);
   }
@@ -470,7 +469,7 @@ export class PixiDraw implements Draw2D {
       canvas.width = Math.max(1, Math.ceil(w * res));
       canvas.height = Math.max(1, Math.ceil(h * res));
       // Chrome takes `-webkit-font-smoothing` from the canvas's computed style when its context is made;
-      // a detached canvas misses the page's `antialiased` and draws glyphs about 20% heavier than the Canvas engine's.
+      // a detached canvas misses the page's `antialiased` and draws glyphs about 20% heavier than the page's.
       canvas.style.display = "none";
       document.body.append(canvas);
       const g = canvas.getContext("2d")!;
