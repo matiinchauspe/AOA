@@ -56,6 +56,8 @@ const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".
 
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
+/** A timer fired exactly one pace after a frame lands just past its vsync and waits a whole extra frame for the next. */
+const EARLY_MS = 4;
 const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
 const OPENING_AT: [number, number] = [60, -10];
@@ -273,7 +275,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       })
       .catch((error: unknown) => console.error("Pixi did not start; the village cannot draw.", error));
 
-    const render = () => {
+    const render = (vsync: number) => {
       state.frame = 0;
       const ctx = canvas.getContext("2d");
       const { size } = state;
@@ -371,7 +373,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       const gap = gapOf(pace);
       if (moving || gap === 0) schedule();
       else if (gap !== undefined && state.ambient === undefined) {
-        const wait = Math.max(0, gap - (Date.now() - now));
+        const wait = Math.max(0, gap - (performance.now() - vsync) - EARLY_MS);
         state.ambient = setTimeout(() => {
           state.ambient = undefined;
           schedule();
