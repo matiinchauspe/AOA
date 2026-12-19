@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Container, Graphics } from "pixi.js";
+import { Container, DOMAdapter, Graphics } from "pixi.js";
 import { PixiDraw } from "./pixidraw";
 
 // Bun has no DOMMatrix, and the painter only reads its six fields back.
@@ -20,10 +20,24 @@ const WORLD = { scale: 2, e: 10, f: 20 };
 function drawn(paint: (ctx: PixiDraw) => void, world = WORLD) {
   const ctx = new PixiDraw();
   ctx.begin();
-  const root = ctx.open(world);
-  paint(ctx);
-  return { ctx, root };
+  const segment = ctx.open(world);
+  ctx.paint(paint);
+  return { ctx, segment, root: segment.children[0] ?? new Container() };
 }
+
+function frame(ctx: PixiDraw, world: typeof WORLD, ...painters: ((ctx: PixiDraw) => void)[]) {
+  ctx.begin();
+  const segment = ctx.open(world);
+  for (const painter of painters) ctx.paint(painter);
+  ctx.end();
+  const items = [...segment.children];
+  return { segment, items };
+}
+
+const square = (color: string) => (c: PixiDraw) => {
+  c.fillStyle = color;
+  c.fillRect(0, 0, 4, 4);
+};
 
 function bounds({ root }: { root: Container }) {
   const [first] = root.children;
@@ -145,12 +159,12 @@ describe("PixiDraw", () => {
   });
 
   test("begin takes back the last frame's segments", () => {
-    const { ctx, root } = drawn((c) => c.fillRect(0, 0, 4, 4));
+    const { ctx, segment } = drawn((c) => c.fillRect(0, 0, 4, 4));
     const parent = new Container();
-    parent.addChild(root);
+    parent.addChild(segment);
     ctx.begin();
-    expect(root.children.length).toBe(0);
-    expect(root.parent).toBeNull();
+    expect(segment.children.length).toBe(0);
+    expect(segment.parent).toBeNull();
   });
 
   test("painting before a segment is opened throws", () => {
@@ -159,27 +173,98 @@ describe("PixiDraw", () => {
     expect(() => ctx.fillRect(0, 0, 4, 4)).toThrow();
   });
 
-  test("each segment carries its own base, and the pools reach across segments", () => {
+  test("each segment carries its own base", () => {
     const ctx = new PixiDraw();
     ctx.begin();
     const world = ctx.open(WORLD);
-    ctx.fillRect(0, 0, 4, 4);
+    ctx.paint(square("#c33"));
     const screen = ctx.open({ scale: 1, e: 0, f: 0 });
-    ctx.fillRect(0, 0, 4, 4);
+    ctx.paint(square("#c33"));
     expect([world.scale.x, world.position.x, screen.scale.x, screen.position.x]).toEqual([2, 10, 1, 0]);
     expect(world.children.length).toBe(1);
     expect(screen.children.length).toBe(1);
-    const used = [world, screen, world.children[0], screen.children[0]];
-    ctx.begin();
-    const again = [0, 1].map(() => {
-      const holder = ctx.open(WORLD);
-      ctx.fillRect(0, 0, 4, 4);
-      return holder;
-    });
-    for (const holder of again) {
-      expect(used).toContain(holder);
-      expect(used).toContain(holder.children[0]);
+  });
+
+  test("an item painted as it was last frame keeps its display objects, even with the segment panned", () => {
+    const ctx = new PixiDraw();
+    const [kept] = frame(ctx, WORLD, square("#c33")).items;
+    const { segment, items } = frame(ctx, { ...WORLD, e: 400, f: -90 }, square("#c33"));
+    expect(items[0]).toBe(kept!);
+    expect(kept!.destroyed).toBe(false);
+    expect([segment.position.x, segment.position.y]).toEqual([400, -90]);
+  });
+
+  test("an item that paints anything else is drawn afresh, and what nobody painted is destroyed", () => {
+    const ctx = new PixiDraw();
+    const [before] = frame(ctx, WORLD, square("#c33")).items;
+    const [after] = frame(ctx, WORLD, square("#c34")).items;
+    expect(after).not.toBe(before!);
+    expect(before!.destroyed).toBe(true);
+  });
+
+  test("two items that paint alike in one frame each get their own", () => {
+    const ctx = new PixiDraw();
+    const first = frame(ctx, WORLD, square("#c33"), square("#c33")).items;
+    expect(first.length).toBe(2);
+    expect(first[0]).not.toBe(first[1]!);
+    const again = frame(ctx, WORLD, square("#c33"), square("#c33")).items;
+    expect(new Set([...again, ...first]).size).toBe(2);
+  });
+
+  test("a fresh item between kept ones keeps the painting order", () => {
+    const ctx = new PixiDraw();
+    const [a, b, c] = [square("#c33"), square("#3c3"), square("#33c")];
+    const first = frame(ctx, WORLD, a, square("#111"), b, c).items;
+    const second = frame(ctx, WORLD, a, square("#222"), b, c).items;
+    expect(second.length).toBe(4);
+    expect([second[0], second[2], second[3]]).toEqual([first[0], first[2], first[3]]);
+    expect(second[1]).not.toBe(first[1]!);
+  });
+
+  test("an item filled with a gradient is kept from frame to frame", () => {
+    // Pixi bakes a gradient on a canvas, which Bun lacks; a blank one is enough to build it.
+    const adapter = DOMAdapter.get();
+    const blank = { createLinearGradient: () => ({ addColorStop() {} }), fillRect() {} };
+    DOMAdapter.set({ ...adapter, createCanvas: (width = 1, height = 1) => ({ width, height, getContext: () => blank }) as never });
+    const ctx = new PixiDraw();
+    const shaded = (c: PixiDraw) => {
+      const g = c.createLinearGradient(0, 0, 0, 8);
+      g.addColorStop(0, "#fff");
+      g.addColorStop(1, "#000");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 8, 8);
+    };
+    try {
+      const [kept] = frame(ctx, WORLD, shaded).items;
+      const [again] = frame(ctx, WORLD, shaded).items;
+      expect(again).toBe(kept!);
+    } finally {
+      DOMAdapter.set(adapter);
     }
+  });
+
+  test("an item is kept even when the next one goes on drawing into the path it left open", () => {
+    const ctx = new PixiDraw();
+    const left = (c: PixiDraw) => {
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(8, 0);
+      c.lineTo(8, 8);
+      c.fill();
+    };
+    const goesOn = (c: PixiDraw) => {
+      c.lineTo(0, 8);
+      c.stroke();
+    };
+    const [kept] = frame(ctx, WORLD, left, goesOn).items;
+    const [again] = frame(ctx, WORLD, left, goesOn).items;
+    expect(again).toBe(kept!);
+  });
+
+  test("painting an item before a segment is opened throws", () => {
+    const ctx = new PixiDraw();
+    ctx.begin();
+    expect(() => ctx.paint(square("#c33"))).toThrow();
   });
 
   test("a fill that names a rule paints one rect through a mask of the whole path, so overlaps do not darken twice", () => {

@@ -10,9 +10,29 @@ const TAU = Math.PI * 2;
 /** How far, in device pixels, a flattened curve may stray from the true one. */
 const FLAT = 0.1;
 
+/** A recording copies `pts`: the path stays open across items, so the next one may still extend it. */
 interface Sub {
   pts: number[];
   closed: boolean;
+}
+
+type Style = { color: number; alpha: number; fill?: undefined } | { fill: FillGradient; alpha: number; color?: undefined };
+type Line = Style & { width: number; cap: CanvasLineCap; join: CanvasLineJoin };
+
+type Cmd =
+  | { k: "fill"; polys: number[][]; style: Style }
+  | { k: "rect"; rect: [number, number, number, number]; style: Style }
+  | { k: "stroke"; polys: number[][]; closed: boolean[]; line: Line };
+
+type Node =
+  | { k: "g"; cmds: Cmd[] }
+  | { k: "h"; mask: number[][]; evenodd: boolean; kids: Node[] }
+  | { k: "s"; texture: Texture; m: number[]; alpha: number };
+
+interface Held {
+  nodes: Node[];
+  root: Container;
+  frame: number;
 }
 
 class StopGradient implements CanvasGradient {
@@ -40,7 +60,8 @@ interface Snapshot {
   font: string;
   textAlign: CanvasTextAlign;
   textBaseline: CanvasTextBaseline;
-  target: Container | undefined;
+  target: Node[] | undefined;
+  item: Node[] | undefined;
 }
 
 const colors = new Map<string, { color: number; alpha: number }>();
@@ -75,8 +96,8 @@ function sizeOf(font: string) {
 }
 
 /**
- * Draws what a painter asks into Pixi `Graphics`. Paths are flattened here, in stage coordinates, which
- * keeps every transform, dash and gradient in one place instead of leaning on Pixi's own path transforms.
+ * Paths are flattened here, in stage coordinates, so every transform, dash and gradient lives in one
+ * place instead of in Pixi's path transforms.
  */
 export class PixiDraw implements Draw2D {
   fillStyle: Paint = "#000";
@@ -98,40 +119,48 @@ export class PixiDraw implements Draw2D {
   private subs: Sub[] = [];
   private cur: Sub | undefined;
   private at: [number, number] | undefined;
-  private target: Container | undefined;
-  private g: Graphics | undefined;
-  private readonly graphics = { free: [] as Graphics[], used: [] as Graphics[] };
+  private segment: Container | undefined;
+  private item: Node[] | undefined;
+  private target: Node[] | undefined;
+  private g: Cmd[] | undefined;
+  private frame = 0;
   private readonly holders = { free: [] as Container[], used: [] as Container[] };
-  private readonly sprites: Sprite[] = [];
-  private readonly gradients = new Map<string, FillGradient>();
-  private readonly words = new Map<string, Texture>();
+  private readonly held = new Map<number, Held[]>();
+  private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
+  private readonly words = new Map<string, { texture: Texture; frame: number }>();
   private measurer: CanvasRenderingContext2D | undefined;
 
   begin() {
-    for (const g of this.graphics.used) g.clear();
-    this.graphics.free.push(...this.graphics.used.splice(0));
+    this.frame++;
     for (const h of this.holders.used) {
-      h.mask = null;
       h.removeFromParent();
       h.removeChildren();
     }
     this.holders.free.push(...this.holders.used.splice(0));
-    for (const s of this.sprites.splice(0)) s.destroy();
-    // Dropped between frames, never mid-frame: a sprite already placed would lose its texture.
-    if (this.words.size > 400) {
-      for (const t of this.words.values()) t.destroy(true);
-      this.words.clear();
+    this.segment = undefined;
+  }
+
+  /** A kept item re-asked for its gradients and words when its painter ran, so sweeping here can't drop one it holds. */
+  end() {
+    for (const [hash, list] of this.held) {
+      const kept = list.filter((h) => h.frame === this.frame || (h.root.destroy({ children: true }), false));
+      if (kept.length === 0) this.held.delete(hash);
+      else if (kept.length !== list.length) this.held.set(hash, kept);
     }
-    this.target = undefined;
+    if (this.words.size > 400) {
+      for (const [key, word] of this.words) if (word.frame !== this.frame) word.texture.destroy(true), this.words.delete(key);
+    }
+    if (this.gradients.size > 96) {
+      for (const [key, held] of this.gradients) if (held.frame !== this.frame) held.gradient.destroy(), this.gradients.delete(key);
+    }
   }
 
   /** `base` is the segment's device-pixel transform, which painters reading `getTransform` see. */
   open(base: { scale: number; e: number; f: number }): Container {
-    const holder = this.holder();
+    const holder = this.take(this.holders, () => new Container());
     holder.scale.set(base.scale);
     holder.position.set(base.e, base.f);
-    this.target = holder;
-    this.g = undefined;
+    this.segment = holder;
     this.base = [base.scale, 0, 0, base.scale, base.e, base.f];
     this.detail = base.scale;
     this.m = IDENTITY;
@@ -149,11 +178,41 @@ export class PixiDraw implements Draw2D {
     return holder;
   }
 
+  /** Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor re-tessellates it. */
+  paint(draw: (ctx: this) => void) {
+    const segment = this.into();
+    const nodes: Node[] = [];
+    this.item = this.target = nodes;
+    this.g = undefined;
+    try {
+      draw(this);
+    } finally {
+      this.item = this.target = undefined;
+      this.g = undefined;
+    }
+    if (nodes.length === 0) return;
+    const hash = hashOf(nodes, 0x811c9dc5);
+    let list = this.held.get(hash);
+    let held = list?.find((h) => h.frame !== this.frame && same(h.nodes, nodes));
+    if (held) {
+      held.frame = this.frame;
+      segment.addChild(held.root);
+      return;
+    }
+    const root = new Container();
+    build(nodes, root);
+    held = { nodes, root, frame: this.frame };
+    if (list) list.push(held);
+    else this.held.set(hash, [held]);
+    segment.addChild(root);
+  }
+
   destroy() {
-    for (const g of [...this.graphics.free, ...this.graphics.used]) g.destroy();
-    for (const h of [...this.holders.free, ...this.holders.used]) h.destroy({ children: true });
-    for (const t of this.words.values()) t.destroy(true);
-    for (const g of this.gradients.values()) g.destroy();
+    for (const list of this.held.values()) for (const h of list) h.root.destroy({ children: true });
+    for (const h of [...this.holders.free, ...this.holders.used]) h.destroy();
+    for (const { texture } of this.words.values()) texture.destroy(true);
+    for (const { gradient } of this.gradients.values()) gradient.destroy();
+    this.held.clear();
     this.words.clear();
     this.gradients.clear();
   }
@@ -173,6 +232,7 @@ export class PixiDraw implements Draw2D {
       textAlign: this.textAlign,
       textBaseline: this.textBaseline,
       target: this.target,
+      item: this.item,
     });
   }
 
@@ -191,8 +251,10 @@ export class PixiDraw implements Draw2D {
     this.font = s.font;
     this.textAlign = s.textAlign;
     this.textBaseline = s.textBaseline;
-    if (s.target !== this.target) {
-      this.target = s.target;
+    // A save left open by an earlier item points into what that item already painted.
+    const target = s.item === this.item ? s.target : this.item;
+    if (target !== this.target) {
+      this.target = target;
       // What follows the clipped group paints above it, so it cannot go on into an earlier Graphics.
       this.g = undefined;
     }
@@ -339,9 +401,7 @@ export class PixiDraw implements Draw2D {
     const shapes = this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite));
     if (shapes.length === 0) return;
     if (rule === undefined) {
-      const g = this.gfx();
-      for (const s of shapes) g.poly(s.pts, true);
-      g.fill(this.styleOf(this.fillStyle));
+      this.gfx().push({ k: "fill", polys: shapes.map((s) => s.pts.slice()), style: this.styleOf(this.fillStyle) });
       return;
     }
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -353,10 +413,7 @@ export class PixiDraw implements Draw2D {
         y1 = Math.max(y1, pts[i + 1]!);
       }
     }
-    const holder = this.masked(shapes, rule);
-    const g = this.take(this.graphics, () => new Graphics());
-    g.rect(x0, y0, x1 - x0, y1 - y0).fill(this.styleOf(this.fillStyle));
-    holder.addChild(g);
+    this.masked(shapes, rule).push({ k: "g", cmds: [{ k: "rect", rect: [x0, y0, x1 - x0, y1 - y0], style: this.styleOf(this.fillStyle) }] });
     this.g = undefined;
   }
 
@@ -366,14 +423,15 @@ export class PixiDraw implements Draw2D {
     if (!(width > 0)) return;
     const shapes = this.subs.filter((s) => s.pts.length >= 4 && s.pts.every(Number.isFinite));
     if (shapes.length === 0) return;
-    const g = this.gfx();
     const dash = this.dash.map((d) => d * scale);
     const total = dash.reduce((sum, d) => sum + d, 0);
+    const polys: number[][] = [];
+    const closed: boolean[] = [];
     for (const s of shapes) {
-      if (total > 0) for (const run of dashRuns(s, dash, total, this.lineDashOffset * scale)) g.poly(run, false);
-      else g.poly(s.pts, s.closed);
+      if (total > 0) for (const run of dashRuns(s, dash, total, this.lineDashOffset * scale)) polys.push(run), closed.push(false);
+      else polys.push(s.pts.slice()), closed.push(s.closed);
     }
-    g.stroke({ ...this.styleOf(this.strokeStyle), width, cap: this.lineCap, join: this.lineJoin, miterLimit: 10 });
+    this.gfx().push({ k: "stroke", polys, closed, line: { ...this.styleOf(this.strokeStyle), width, cap: this.lineCap, join: this.lineJoin } });
   }
 
   clip(rule?: CanvasFillRule) {
@@ -384,30 +442,19 @@ export class PixiDraw implements Draw2D {
     this.g = undefined;
   }
 
-  private masked(shapes: readonly Sub[], rule: CanvasFillRule | undefined): Container {
-    const mask = this.take(this.graphics, () => new Graphics());
-    for (const [i, s] of shapes.entries()) {
-      mask.poly(s.pts, true);
-      // A Canvas even-odd clip over a rect with a shape inside it is the rect with that shape cut out.
-      if (rule === "evenodd" && i > 0) mask.cut();
-    }
-    mask.fill(0xffffff);
-    const holder = this.holder();
-    holder.addChild(mask);
-    holder.mask = mask;
-    this.into().addChild(holder);
-    return holder;
-  }
-
-  private holder(): Container {
-    const holder = this.take(this.holders, () => new Container());
-    holder.scale.set(1);
-    holder.position.set(0, 0);
-    return holder;
+  private masked(shapes: readonly Sub[], rule: CanvasFillRule | undefined): Node[] {
+    const kids: Node[] = [];
+    this.nodes().push({ k: "h", mask: shapes.map((s) => s.pts.slice()), evenodd: rule === "evenodd", kids });
+    return kids;
   }
 
   private into(): Container {
-    if (!this.target) throw new Error("PixiDraw painted outside a segment: open() one first");
+    if (!this.segment) throw new Error("PixiDraw painted outside a segment: open() one first");
+    return this.segment;
+  }
+
+  private nodes(): Node[] {
+    if (!this.target) throw new Error("PixiDraw painted outside an item: paint() it");
     return this.target;
   }
 
@@ -463,8 +510,8 @@ export class PixiDraw implements Draw2D {
     const fy = upright ? quarterY - Math.floor(quarterY) : 0;
     const [axd, ayd] = [Math.round(ax * res), Math.round(ay * res)];
     const key = `${fx}|${fy}|${this.font}|${this.textAlign}|${this.textBaseline}|${res}|${outline ? `${this.lineWidth}${this.lineJoin}` : ""}|${paint}|${text}`;
-    let texture = this.words.get(key);
-    if (!texture) {
+    let word = this.words.get(key);
+    if (!word) {
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.ceil(w * res));
       canvas.height = Math.max(1, Math.ceil(h * res));
@@ -487,20 +534,15 @@ export class PixiDraw implements Draw2D {
         g.fillText(text, (axd + fx) / res, (ayd + fy) / res);
       }
       canvas.remove();
-      texture = Texture.from(canvas);
-      this.words.set(key, texture);
+      word = { texture: Texture.from(canvas), frame: this.frame };
+      this.words.set(key, word);
     }
-    const sprite = new Sprite(texture);
-    sprite.alpha = this.globalAlpha;
-    if (upright) {
-      const [b, , , , e, f] = this.base;
-      sprite.setFromMatrix(new Matrix(1 / b, 0, 0, 1 / b, (Math.floor(quarter) - axd - e) / b, (Math.floor(quarterY) - ayd - f) / b));
-    } else {
-      const at = times(times(this.m, [1, 0, 0, 1, x - axd / res, y - ayd / res]), [1 / res, 0, 0, 1 / res, 0, 0]);
-      sprite.setFromMatrix(new Matrix(at[0], at[1], at[2], at[3], at[4], at[5]));
-    }
-    this.sprites.push(sprite);
-    this.into().addChild(sprite);
+    word.frame = this.frame;
+    const [b, , , , e, f] = this.base;
+    const at = upright
+      ? [1 / b, 0, 0, 1 / b, (Math.floor(quarter) - axd - e) / b, (Math.floor(quarterY) - ayd - f) / b]
+      : [...times(times(this.m, [1, 0, 0, 1, x - axd / res, y - ayd / res]), [1 / res, 0, 0, 1 / res, 0, 0])];
+    this.nodes().push({ k: "s", texture: word.texture, m: at, alpha: this.globalAlpha });
     this.g = undefined;
   }
 
@@ -551,10 +593,10 @@ export class PixiDraw implements Draw2D {
     [this.subs, this.cur, this.at] = held;
   }
 
-  private gfx() {
+  private gfx(): Cmd[] {
     if (!this.g) {
-      this.g = this.take(this.graphics, () => new Graphics());
-      this.into().addChild(this.g);
+      this.g = [];
+      this.nodes().push({ k: "g", cmds: this.g });
     }
     return this.g;
   }
@@ -565,7 +607,7 @@ export class PixiDraw implements Draw2D {
     return item;
   }
 
-  private styleOf(paint: Paint) {
+  private styleOf(paint: Paint): Style {
     if (typeof paint === "string") {
       const { color, alpha } = colorOf(paint);
       return { color, alpha: alpha * this.globalAlpha };
@@ -573,16 +615,16 @@ export class PixiDraw implements Draw2D {
     return { fill: this.gradientOf(paint as StopGradient), alpha: this.globalAlpha };
   }
 
-  /** A gradient is a texture, so one that keeps its place from frame to frame is built once. */
   private gradientOf({ kind, args, stops }: StopGradient): FillGradient {
     const m = this.m;
     const key = `${kind}|${args.join(",")}|${m.map((v) => v.toFixed(3)).join(",")}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
-    let held = this.gradients.get(key);
-    if (!held) {
-      if (this.gradients.size > 96) {
-        for (const g of this.gradients.values()) g.destroy();
-        this.gradients.clear();
-      }
+    const known = this.gradients.get(key);
+    if (known) {
+      known.frame = this.frame;
+      return known.gradient;
+    }
+    let held: FillGradient;
+    {
       const colorStops = stops.map(({ offset, color }) => ({ offset, color }));
       if (kind === "linear") {
         const [start, end] = [apply(m, args[0]!, args[1]!), apply(m, args[2]!, args[3]!)];
@@ -600,8 +642,8 @@ export class PixiDraw implements Draw2D {
           textureSpace: "global",
         });
       }
-      this.gradients.set(key, held);
     }
+    this.gradients.set(key, { gradient: held, frame: this.frame });
     return held;
   }
 }
@@ -641,4 +683,104 @@ function dashRuns({ pts, closed }: Sub, dash: readonly number[], total: number, 
   }
   if (run.length) runs.push(run);
   return runs;
+}
+
+const mix = (h: number, v: number) => Math.imul(h ^ v, 0x01000193);
+
+function hashOf(nodes: readonly Node[], h: number): number {
+  for (const node of nodes) {
+    if (node.k === "g") {
+      for (const cmd of node.cmds) {
+        h = mix(h, cmd.k.length);
+        const polys = cmd.k === "rect" ? [cmd.rect] : cmd.polys;
+        for (const pts of polys) {
+          h = mix(h, pts.length);
+          for (const v of pts) h = mix(h, (v * 256) | 0);
+        }
+      }
+    } else if (node.k === "h") {
+      h = mix(hashOf(node.kids, mix(h, 7)), node.mask.length);
+    } else {
+      h = mix(mix(h, 11), (node.m[4]! * 256) | 0);
+    }
+  }
+  return h;
+}
+
+const sameNumbers = (a: readonly number[], b: readonly number[]) => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+
+const samePolys = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]) => a.length === b.length && a.every((pts, i) => sameNumbers(pts, b[i]!));
+
+const sameStyle = (a: Style, b: Style) => a.color === b.color && a.alpha === b.alpha && a.fill === b.fill;
+
+function sameCmd(a: Cmd, b: Cmd): boolean {
+  if (a.k === "fill") return b.k === "fill" && sameStyle(a.style, b.style) && samePolys(a.polys, b.polys);
+  if (a.k === "rect") return b.k === "rect" && sameStyle(a.style, b.style) && sameNumbers(a.rect, b.rect);
+  return (
+    b.k === "stroke" &&
+    sameStyle(a.line, b.line) &&
+    a.line.width === b.line.width &&
+    a.line.cap === b.line.cap &&
+    a.line.join === b.line.join &&
+    sameNumbers(a.closed.map(Number), b.closed.map(Number)) &&
+    samePolys(a.polys, b.polys)
+  );
+}
+
+function same(a: readonly Node[], b: readonly Node[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const [x, y] = [a[i]!, b[i]!];
+    if (x.k === "g") {
+      if (y.k !== "g" || x.cmds.length !== y.cmds.length || !x.cmds.every((cmd, j) => sameCmd(cmd, y.cmds[j]!))) return false;
+    } else if (x.k === "h") {
+      if (y.k !== "h" || x.evenodd !== y.evenodd || !samePolys(x.mask, y.mask) || !same(x.kids, y.kids)) return false;
+    } else if (y.k !== "s" || x.texture !== y.texture || x.alpha !== y.alpha || !sameNumbers(x.m, y.m)) return false;
+  }
+  return true;
+}
+
+function build(nodes: readonly Node[], into: Container) {
+  for (const node of nodes) {
+    if (node.k === "g") {
+      const g = new Graphics();
+      for (const cmd of node.cmds) {
+        if (cmd.k === "fill") {
+          for (const pts of cmd.polys) g.poly(pts, true);
+          // Pixi writes a gradient's texture and colour back into the style it is handed, and a
+          // recording written to that way would never match the next frame's again.
+          g.fill({ ...cmd.style });
+        } else if (cmd.k === "rect") {
+          g.rect(...cmd.rect).fill({ ...cmd.style });
+        } else {
+          cmd.polys.forEach((pts, i) => g.poly(pts, cmd.closed[i]));
+          g.stroke({ ...cmd.line, miterLimit: 10 });
+        }
+      }
+      into.addChild(g);
+    } else if (node.k === "h") {
+      const mask = new Graphics();
+      for (const [i, pts] of node.mask.entries()) {
+        mask.poly(pts, true);
+        // A Canvas even-odd clip over a rect with a shape inside it is the rect with that shape cut out.
+        if (node.evenodd && i > 0) mask.cut();
+      }
+      mask.fill(0xffffff);
+      const holder = new Container();
+      holder.addChild(mask);
+      holder.mask = mask;
+      build(node.kids, holder);
+      into.addChild(holder);
+    } else {
+      const sprite = new Sprite(node.texture);
+      sprite.alpha = node.alpha;
+      const [a, b, c, d, e, f] = node.m as [number, number, number, number, number, number];
+      sprite.setFromMatrix(new Matrix(a, b, c, d, e, f));
+      into.addChild(sprite);
+    }
+  }
 }

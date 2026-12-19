@@ -131,7 +131,7 @@ class PixiEngine implements WorldEngine {
         if (space !== segment) into.addChild(this.draw.open(baseOf(space, world, dpr)));
         segment = space;
         night ||= item.kind === "night";
-        frame.draw(this.draw, item);
+        this.draw.paint((ctx) => frame.draw(ctx, item));
         continue;
       }
       segment = undefined;
@@ -168,6 +168,7 @@ class PixiEngine implements WorldEngine {
           break;
       }
     }
+    this.draw.end();
     renderer.backBuffer.useBackBuffer = readsBack(frame.items);
     renderer.render({ container: this.frame, clearColor: clearOf(night, tint) });
     return renderer.canvas;
