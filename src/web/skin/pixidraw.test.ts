@@ -39,6 +39,12 @@ const square = (color: string) => (c: PixiDraw) => {
   c.fillRect(0, 0, 4, 4);
 };
 
+const disc = (c: PixiDraw) => {
+  c.beginPath();
+  c.arc(0, 0, 30, 0, Math.PI * 2);
+  c.fill();
+};
+
 function bounds({ root }: { root: Container }) {
   const [first] = root.children;
   expect(first).toBeInstanceOf(Graphics);
@@ -259,6 +265,15 @@ describe("PixiDraw", () => {
     const [kept] = frame(ctx, WORLD, left, goesOn).items;
     const [again] = frame(ctx, WORLD, left, goesOn).items;
     expect(again).toBe(kept!);
+  });
+
+  test("a zoom inside a half octave flattens curves the same, so the item is kept; past it, the curve redraws", () => {
+    const ctx = new PixiDraw();
+    const [at21] = frame(ctx, { ...WORLD, scale: 2.1 }, disc).items;
+    const [at26] = frame(ctx, { ...WORLD, scale: 2.6 }, disc).items;
+    const [at3] = frame(ctx, { ...WORLD, scale: 3 }, disc).items;
+    expect(at26).toBe(at21!);
+    expect(at3).not.toBe(at21!);
   });
 
   test("painting an item before a segment is opened throws", () => {

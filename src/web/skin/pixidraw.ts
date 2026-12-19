@@ -113,6 +113,7 @@ export class PixiDraw implements Draw2D {
 
   private base: Mat = IDENTITY;
   private detail = 1;
+  private flat = 1;
   private m: Mat = IDENTITY;
   private dash: number[] = [];
   private stack: Snapshot[] = [];
@@ -163,6 +164,8 @@ export class PixiDraw implements Draw2D {
     this.segment = holder;
     this.base = [base.scale, 0, 0, base.scale, base.e, base.f];
     this.detail = base.scale;
+    // Curves flatten to the zoom rounded up to a half octave, so a zoom between two steps redraws nothing.
+    this.flat = 2 ** (Math.ceil(Math.log2(base.scale) * 2) / 2);
     this.m = IDENTITY;
     this.stack = [];
     this.dash = [];
@@ -559,7 +562,7 @@ export class PixiDraw implements Draw2D {
   }
 
   private steps(length: number) {
-    return Math.max(4, Math.min(48, Math.ceil((length * this.detail) / 3)));
+    return Math.max(4, Math.min(48, Math.ceil((length * this.flat) / 3)));
   }
 
   private cornerTo(cx: number, cy: number, r: number, from: number) {
@@ -567,7 +570,7 @@ export class PixiDraw implements Draw2D {
   }
 
   private run(x: number, y: number, rx: number, ry: number, rotation: number, from: number, sweep: number, whole: boolean) {
-    const device = Math.max(rx, ry) * scaleOf(this.m) * this.detail;
+    const device = Math.max(rx, ry) * scaleOf(this.m) * this.flat;
     const step = 2 * Math.acos(Math.max(0, 1 - FLAT / Math.max(device, FLAT)));
     const n = Math.max(4, Math.min(160, Math.ceil(Math.abs(sweep) / Math.max(step, 0.02))));
     const c = Math.cos(rotation);
