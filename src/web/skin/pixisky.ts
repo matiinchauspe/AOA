@@ -90,9 +90,8 @@ export class PixiSky {
     }
   }
 
-  /** Canvas blends lights with `screen`, which Pixi does in fixed function at the cost of `add`. */
   private light(into: Container, x: number, y: number, radius: number, squash: number, alpha: number, rgb: string) {
-    const sprite = this.sprites.take(into, this.glow, "screen");
+    const sprite = this.sprites.take(into, this.glow, "add");
     sprite.tint = hexOf(rgb);
     sprite.alpha = alpha;
     sprite.position.set(x, y);
