@@ -194,7 +194,7 @@ function boardBox(measure: Measure, at: Pt, labels: Labels, scale: number): Box 
 }
 
 const BOARD_Z = 56;
-const PULSE_MS = 1400;
+export const PULSE_MS = 1400;
 /** Offsets from the feet at zoom 1. */
 const FIGURE: Pt[] = [[-9, 3], [9, 3], [12, -30], [8, -54], [-8, -54], [-12, -30]];
 /** Tallest dwarf's height in world pixels, crown included. */

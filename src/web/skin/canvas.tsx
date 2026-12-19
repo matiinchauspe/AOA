@@ -21,6 +21,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
 import { gapOf, paceOf } from "./frames";
+import { alertsBetween, watchOf } from "../../model/alerts";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
@@ -118,6 +119,10 @@ interface Live {
   /** The tiers of the last village, so the next one can tell which workshop grew. */
   tiers: Map<string, Tier> | undefined;
   grown: Map<string, number>;
+  stirred: number;
+  alerted: number | undefined;
+  /** When the map fell asleep: it draws at that instant until something wakes it, so nothing jumps on a repaint. */
+  asleep: number | undefined;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -128,7 +133,9 @@ export function typing(target: EventTarget | null): boolean {
 const keyOf = (h: Hovered | undefined) =>
   h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : h.kind;
 
-function settleApprentices(state: Live, village: Village, now: number) {
+function settleApprentices(state: Live, village: Village, now: number): boolean {
+  const states = state.states;
+  const walks = state.walking.walks;
   const spots = apprenticeSpots(village);
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
   const clock = new Date(now);
@@ -156,6 +163,7 @@ function settleApprentices(state: Live, village: Village, now: number) {
     next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : TRIBELESS, ...(door && { door }) });
   }
   state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, routeOf(village));
+  return village.apprentices.some((a) => states.get(a.id) !== state.states.get(a.id)) || [...state.walking.walks].some(([id, walk]) => walks.get(id) !== walk);
 }
 
 export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
@@ -191,12 +199,16 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     shown: undefined,
     tiers: undefined,
     grown: new Map(),
+    stirred: Date.now(),
+    alerted: undefined,
+    asleep: undefined,
   });
   const bake = useRef<GroundBake>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
   callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const request = useRef<() => void>(() => {});
+  const stir = useRef<() => void>(() => {});
   const entryTip = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ target: Hovered; x: number; y: number }>();
 
@@ -318,29 +330,33 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         if (next !== target) easing = true;
       }
       state.eased = easing ? now : undefined;
-      const moving = easing || state.flight !== undefined || shown < target;
+      const moving = easing || state.flight !== undefined || shown < target || drag.current?.moved === true;
 
-      if (state.hasVillage && current.apprentices.some((a) => state.states.get(a.id) !== stateOf(a, current, new Date(now)))) settleApprentices(state, current, now);
+      if (state.hasVillage && current.apprentices.some((a) => state.states.get(a.id) !== stateOf(a, current, new Date(now))) && settleApprentices(state, current, now)) wake(now);
       state.grown = levelUps(undefined, [], state.grown, now);
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
       const light = skyAt(state.hour ?? hourOf(new Date()));
       const pace = paceOf({
         reduced: state.reduced,
-        lit: lanternsLit(light),
+        moving,
         walks: state.walking.walks.size,
         beats: state.grown.size,
+        sinceAlert: state.alerted === undefined ? undefined : now - state.alerted,
+        sinceStir: now - state.stirred,
+        lit: lanternsLit(light),
         owned: owned.length,
         zoom: state.camera.zoom,
         typing: typing(document.activeElement),
         restless: () => current.apprentices.some((a) => stateOf(a, current, new Date(now)) !== "working" || a.work !== undefined),
       });
+      state.asleep = pace === "asleep" ? (state.asleep ?? now) : undefined;
 
       const camera = state.camera;
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, hoverEntrance: state.hoverEntrance, selected: state.selected, owned, walks: state.walking.walks, spots: state.spots, plates: state.plates, grown: state.grown, now, still: state.reduced },
+        { open: state.open, hover: state.hover, hoverEntrance: state.hoverEntrance, selected: state.selected, owned, walks: state.walking.walks, spots: state.spots, plates: state.plates, grown: state.grown, now: state.asleep ?? now, still: state.reduced },
         {
           size,
           dpr,
@@ -371,7 +387,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       );
       track.current();
       const gap = gapOf(pace);
-      if (moving || gap === 0) schedule();
+      if (gap === 0) schedule();
       else if (gap !== undefined && state.ambient === undefined) {
         const wait = Math.max(0, gap - (performance.now() - vsync) - EARLY_MS);
         state.ambient = setTimeout(() => {
@@ -384,6 +400,15 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       if (state.frame === 0) state.frame = requestAnimationFrame(render);
     };
     request.current = schedule;
+    const wake = (now: number) => {
+      state.stirred = now;
+      if (state.asleep === undefined) return;
+      state.asleep = undefined;
+      schedule();
+    };
+    stir.current = () => wake(Date.now());
+    const onInput = () => stir.current();
+    for (const name of ["keydown", "pointerdown", "wheel"] as const) window.addEventListener(name, onInput, { capture: true, passive: true });
 
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -443,6 +468,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextrestored", schedule);
       window.removeEventListener("keydown", onKey);
+      for (const name of ["keydown", "pointerdown", "wheel"] as const) window.removeEventListener(name, onInput, { capture: true });
       clearInterval(clock);
       clearTimeout(state.ambient);
       cancelAnimationFrame(state.frame);
@@ -454,13 +480,21 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
 
   useEffect(() => {
     const state = live.current;
+    const now = Date.now();
+    const before = watchOf(state.hasVillage ? state.village : undefined, state.plates, new Date(now));
+    let stirred = false;
     state.village = village ?? EMPTY;
     state.hasVillage = village !== undefined;
     if (village) {
-      const now = Date.now();
-      settleApprentices(state, village, now);
+      stirred = settleApprentices(state, village, now);
+      const beats = state.grown;
       state.grown = levelUps(state.tiers, village.workshops, state.grown, now);
+      stirred ||= [...state.grown.keys()].some((project) => !beats.has(project));
       state.tiers = tiersOf(village.workshops);
+    }
+    if (alertsBetween(before, watchOf(village, plates, new Date(now))).length > 0) {
+      state.alerted = now;
+      stirred = true;
     }
     state.lang = lang;
     state.selected = selected;
@@ -469,7 +503,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     state.plates = plates ?? {};
     state.roofsOff = roofsOff;
     state.hour = hour;
-    request.current();
+    // Asleep, an update that wakes nothing waits for the clock's next repaint.
+    if (stirred) stir.current();
+    if (stirred || state.asleep === undefined) request.current();
   }, [village, plates, lang, selected, selectedApprentice, forgeOpen, roofsOff, hour]);
 
   // A focus always opens the rail, which is already rendered by now.
@@ -531,6 +567,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const state = live.current;
+    stir.current();
     const press = drag.current;
     if (press) {
       if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
