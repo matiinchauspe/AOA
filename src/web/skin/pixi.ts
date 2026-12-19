@@ -1,6 +1,6 @@
 import { CanvasSource, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
 import type { Draw2D } from "./draw2d";
-import type { GroundItem, Standing, WorldEngine, WorldTransform } from "./engine";
+import type { GroundItem, Label, Standing, WorldEngine, WorldTransform } from "./engine";
 import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
@@ -95,7 +95,7 @@ class PixiEngine implements WorldEngine {
     return true;
   }
 
-  paintItems(items: readonly Standing[], paint: (ctx: Draw2D, item: Standing) => void, world: WorldTransform, width: number, height: number) {
+  paintItems<T extends Standing | Label>(items: readonly T[], paint: (ctx: Draw2D, item: T) => void, world: WorldTransform, width: number, height: number) {
     if (!this.fit(width, height)) return undefined;
     const { root } = this.draw;
     root.scale.set(world.scale);

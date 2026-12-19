@@ -119,6 +119,11 @@ export class PixiDraw implements Draw2D {
     }
     this.holders.free.push(...this.holders.used.splice(0));
     for (const s of this.sprites.splice(0)) s.destroy();
+    // Dropped between frames, never mid-frame: a sprite already placed would lose its texture.
+    if (this.words.size > 400) {
+      for (const t of this.words.values()) t.destroy(true);
+      this.words.clear();
+    }
     this.root.removeChildren();
     this.target = this.root;
     this.g = undefined;
@@ -344,9 +349,14 @@ export class PixiDraw implements Draw2D {
     g.stroke({ ...this.styleOf(this.strokeStyle), width, cap: this.lineCap, join: this.lineJoin, miterLimit: 10 });
   }
 
-  clip() {
+  clip(rule?: CanvasFillRule) {
     const mask = this.take(this.graphics, () => new Graphics());
-    for (const s of this.subs) if (s.pts.length >= 6 && s.pts.every(Number.isFinite)) mask.poly(s.pts, true);
+    const shapes = this.subs.filter((s) => s.pts.length >= 6 && s.pts.every(Number.isFinite));
+    for (const [i, s] of shapes.entries()) {
+      mask.poly(s.pts, true);
+      // A Canvas even-odd clip over a rect with a shape inside it is the rect with that shape cut out.
+      if (rule === "evenodd" && i > 0) mask.cut();
+    }
     mask.fill(0xffffff);
     const holder = this.take(this.holders, () => new Container());
     holder.addChild(mask);
@@ -378,44 +388,72 @@ export class PixiDraw implements Draw2D {
 
   /** Words are rasterized by a real 2D canvas, so their glyphs and spacing are the Canvas ones. */
   fillText(text: string, x: number, y: number) {
-    const paint = this.fillStyle;
+    this.word(text, x, y, false);
+  }
+
+  strokeText(text: string, x: number, y: number) {
+    this.word(text, x, y, true);
+  }
+
+  private word(text: string, x: number, y: number, outline: boolean) {
+    const paint = outline ? this.strokeStyle : this.fillStyle;
     if (typeof paint !== "string" || text === "") return;
-    const { color, alpha } = colorOf(paint);
     const scale = scaleOf(this.m) * this.detail;
     const size = sizeOf(this.font);
-    const pad = Math.ceil(size * 0.6) + 2;
+    const pad = Math.ceil(size * 0.6 + (outline ? this.lineWidth : 0)) + 2;
     const width = this.measureText(text).width;
     const w = Math.ceil(width + pad * 2);
     const h = Math.ceil(size * 2.4) + 4;
     const ax = pad + (this.textAlign === "center" ? width / 2 : this.textAlign === "right" || this.textAlign === "end" ? width : 0);
     const ay = h / 2;
     const res = Math.round(scale * 100) / 100;
-    const key = `${this.font}|${this.textAlign}|${this.textBaseline}|${res}|${text}`;
+    // An upright word's sprite sits on whole device pixels, since a texture resampled between pixels blurs;
+    // the quarter pixel Canvas would place its glyphs at is rasterized into the texture instead.
+    const [m, n, o, d] = this.m;
+    const upright = m === d && n === 0 && o === 0;
+    const [px, py] = upright ? apply(times(this.base, this.m), x, y) : [0, 0];
+    const quarter = Math.round(px * 4) / 4;
+    const quarterY = Math.round(py * 4) / 4;
+    const fx = upright ? quarter - Math.floor(quarter) : 0;
+    const fy = upright ? quarterY - Math.floor(quarterY) : 0;
+    const [axd, ayd] = [Math.round(ax * res), Math.round(ay * res)];
+    const key = `${fx}|${fy}|${this.font}|${this.textAlign}|${this.textBaseline}|${res}|${outline ? `${this.lineWidth}${this.lineJoin}` : ""}|${paint}|${text}`;
     let texture = this.words.get(key);
     if (!texture) {
-      if (this.words.size > 160) {
-        for (const t of this.words.values()) t.destroy(true);
-        this.words.clear();
-      }
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.ceil(w * res));
       canvas.height = Math.max(1, Math.ceil(h * res));
+      // Chrome takes `-webkit-font-smoothing` from the canvas's computed style when its context is made;
+      // a detached canvas misses the page's `antialiased` and draws glyphs about 20% heavier than the Canvas engine's.
+      canvas.style.display = "none";
+      document.body.append(canvas);
       const g = canvas.getContext("2d")!;
       g.scale(res, res);
       g.font = this.font;
       g.textAlign = this.textAlign;
       g.textBaseline = this.textBaseline;
-      g.fillStyle = "#fff";
-      g.fillText(text, ax, ay);
+      if (outline) {
+        g.lineWidth = this.lineWidth;
+        g.lineJoin = this.lineJoin;
+        g.strokeStyle = paint;
+        g.strokeText(text, (axd + fx) / res, (ayd + fy) / res);
+      } else {
+        g.fillStyle = paint;
+        g.fillText(text, (axd + fx) / res, (ayd + fy) / res);
+      }
+      canvas.remove();
       texture = Texture.from(canvas);
       this.words.set(key, texture);
     }
     const sprite = new Sprite(texture);
-    sprite.tint = color;
-    sprite.alpha = alpha * this.globalAlpha;
-    // The texture's pixels are device pixels, and its text sits at (ax, ay) of the canvas.
-    const at = times(times(this.m, [1, 0, 0, 1, x - ax, y - ay]), [1 / res, 0, 0, 1 / res, 0, 0]);
-    sprite.setFromMatrix(new Matrix(at[0], at[1], at[2], at[3], at[4], at[5]));
+    sprite.alpha = this.globalAlpha;
+    if (upright) {
+      const [b, , , , e, f] = this.base;
+      sprite.setFromMatrix(new Matrix(1 / b, 0, 0, 1 / b, (Math.floor(quarter) - axd - e) / b, (Math.floor(quarterY) - ayd - f) / b));
+    } else {
+      const at = times(times(this.m, [1, 0, 0, 1, x - axd / res, y - ayd / res]), [1 / res, 0, 0, 1 / res, 0, 0]);
+      sprite.setFromMatrix(new Matrix(at[0], at[1], at[2], at[3], at[4], at[5]));
+    }
     this.sprites.push(sprite);
     this.target.addChild(sprite);
     this.g = undefined;

@@ -1,7 +1,8 @@
 import { overlap, type Box } from "./declutter";
+import type { Draw2D } from "./draw2d";
 import type { Pt } from "./iso";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 export const MARK_DARK = "#2b2520";
 export const MARK_CREAM = "#fff8ea";

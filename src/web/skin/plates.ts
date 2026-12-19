@@ -1,9 +1,10 @@
 import type { Badge, BadgeTone, Tag } from "../../model/plates";
 import type { ContextTrack } from "../../model/contextbar";
+import type { Draw2D } from "./draw2d";
 import type { Arrow } from "./edge";
 import type { Box } from "./declutter";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 /** Text measuring only: the scene list has no canvas to paint on. */
 export type Measure = Pick<CanvasRenderingContext2D, "font" | "measureText">;

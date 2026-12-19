@@ -29,12 +29,14 @@ export type Draw2D = Pick<
   | "roundRect"
   | "fill"
   | "stroke"
-  | "clip"
   | "fillRect"
   | "strokeRect"
   | "setLineDash"
   | "createLinearGradient"
   | "createRadialGradient"
   | "fillText"
+  | "strokeText"
   | "measureText"
->;
+> & {
+  clip(rule?: CanvasFillRule): void;
+};

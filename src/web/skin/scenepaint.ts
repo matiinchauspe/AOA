@@ -13,7 +13,7 @@ import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import type { Draw2D } from "./draw2d";
-import { isStanding, type GroundItem, type Standing, type WorldEngine, type WorldTransform } from "./engine";
+import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine, type WorldTransform } from "./engine";
 import { drawClearing } from "./props";
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, spaceOf, type Labels, type SceneList, type Space, type WorldItem } from "./scenelist";
@@ -244,17 +244,22 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
       let end = i + 1;
       while (end < items.length && isStanding(items[end]!)) end++;
       const before = glows?.length;
-      if (paintRun(ctx, items.slice(i, end) as Standing[], (c, one) => paintStanding(c, one, glows), toPixels)) i = end - 1;
+      if (paintRun(ctx, items.slice(i, end) as Standing[], (c, one) => paintStanding(c, one, glows), toPixels.engine, toPixels.world)) i = end - 1;
       else {
         glows?.splice(before ?? 0);
         paintItem(ctx, item, glows);
       }
+    } else if (toPixels && isLabel(item)) {
+      let end = i + 1;
+      while (end < items.length && isLabel(items[end]!)) end++;
+      if (paintRun(ctx, items.slice(i, end) as Label[], paintLabel, toPixels.engine, { scale: dpr, e: 0, f: 0 })) i = end - 1;
+      else paintItem(ctx, item, glows);
     } else paintItem(ctx, item, glows);
   }
 }
 
-function paintRun(ctx: Ctx, run: Standing[], draw: (ctx: Draw2D, item: Standing) => void, other: { engine: WorldEngine; world: WorldTransform }): boolean {
-  const painted = other.engine.paintItems(run, draw, other.world, ctx.canvas.width, ctx.canvas.height);
+function paintRun<T extends Standing | Label>(ctx: Ctx, run: T[], draw: (ctx: Draw2D, item: T) => void, engine: WorldEngine, world: WorldTransform): boolean {
+  const painted = engine.paintItems(run, draw, world, ctx.canvas.width, ctx.canvas.height);
   if (!painted) return false;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -332,19 +337,10 @@ function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined)
   }
 }
 
-function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
-  if (isStanding(item)) return paintStanding(ctx, item, glows);
+function paintLabel(ctx: Draw2D, item: Label) {
   switch (item.kind) {
-    case "lake-life":
-      return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
-    case "shadows":
-      return drawShadows(ctx, item.sun, item.casters);
     case "marks":
       return drawMarks(ctx, item.marks, item.occluders, item.scale);
-    case "owner-line":
-      return drawOwnerLine(ctx, item.from, item.to, item.color, item.seconds);
-    case "board":
-      return drawWelcomeBoard(ctx, item.at, item.labels, item.scale, item.hover);
     case "caption":
       return drawCaption(ctx, item.text, item.at[0], item.at[1]);
     case "workshop-plate":
@@ -355,6 +351,21 @@ function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number
       return drawTag(ctx, item.tag, item.track, item.color, item.waiting, item.at[0], item.at[1]);
     case "cluster":
       return drawCluster(ctx, item.label, item.colors, item.at[0], item.at[1]);
+  }
+}
+
+function paintItem(ctx: Ctx, item: Exclude<WorldItem, GroundItem>, glows: number[] | undefined) {
+  if (isStanding(item)) return paintStanding(ctx, item, glows);
+  if (isLabel(item)) return paintLabel(ctx, item);
+  switch (item.kind) {
+    case "lake-life":
+      return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
+    case "shadows":
+      return drawShadows(ctx, item.sun, item.casters);
+    case "owner-line":
+      return drawOwnerLine(ctx, item.from, item.to, item.color, item.seconds);
+    case "board":
+      return drawWelcomeBoard(ctx, item.at, item.labels, item.scale, item.hover);
     case "rising":
       return drawLevelUpLabel(ctx, item.text, item.at, item.age);
     case "arrow":
