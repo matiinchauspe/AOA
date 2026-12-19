@@ -20,7 +20,7 @@ import { stateOf } from "../../model/states";
 import type { SessionState } from "../../model/sessionstate";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
-import { gapOf, paceOf } from "./frames";
+import { FULL, gapOf, metered, paceOf, qualityOf, type Measured, type Meter } from "./frames";
 import { alertsBetween, watchOf } from "../../model/alerts";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
@@ -123,6 +123,9 @@ interface Live {
   alerted: number | undefined;
   /** When the map fell asleep: it draws at that instant until something wakes it, so nothing jumps on a repaint. */
   asleep: number | undefined;
+  meter: Meter;
+  refresh: number;
+  follow: number;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -202,6 +205,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     stirred: Date.now(),
     alerted: undefined,
     asleep: undefined,
+    meter: FULL,
+    refresh: Infinity,
+    follow: 0,
   });
   const bake = useRef<GroundBake>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
@@ -293,7 +299,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       const { size } = state;
       if (!ctx || size.width === 0 || ctx.isContextLost()) return;
 
-      const dpr = window.devicePixelRatio || 1;
+      const quality = qualityOf(state.meter.level, window.devicePixelRatio || 1);
+      const { dpr } = quality;
       const width = Math.round(size.width * dpr);
       const height = Math.round(size.height * dpr);
       // Assigning a size reallocates the backing store, so it only happens when the box really changed.
@@ -366,6 +373,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           engine,
           layer,
           shown,
+          step: quality.step,
           insets: insetsFor(size, chromeOver(canvas)),
           cover: coverOf(canvas, stageFlag(canvas, "data-rail")),
           labels: {
@@ -386,6 +394,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         },
       );
       track.current();
+      const busy = performance.now() - vsync;
+      state.follow = requestAnimationFrame((next) => measure({ ms: next - vsync, busy }));
       const gap = gapOf(pace);
       if (gap === 0) schedule();
       else if (gap !== undefined && state.ambient === undefined) {
@@ -399,6 +409,26 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     const schedule = () => {
       if (state.frame === 0) state.frame = requestAnimationFrame(render);
     };
+    // A gap shorter than any real refresh is two callbacks of one frame.
+    const SAME_FRAME_MS = 3;
+    const measure = (frame: Measured) => {
+      if (unmounted || !engine || frame.ms < SAME_FRAME_MS) return;
+      state.refresh = Math.min(state.refresh, frame.ms);
+      const device = window.devicePixelRatio || 1;
+      const was = state.meter.level;
+      state.meter = metered(state.meter, frame, state.refresh, device);
+      if (state.meter.level === was) return;
+      const { step, dpr } = qualityOf(state.meter.level, device);
+      console.info(`The village ${state.meter.level > was ? "took" : "gave back"} a quality step: ${step} of 5 drop steps off, drawn at DPR ${dpr}.`);
+      schedule();
+    };
+    // A map that is slow from its first render never shows a gap of one refresh, so a few bare frames learn it first.
+    const learn = (left: number, last?: number) =>
+      requestAnimationFrame((at) => {
+        if (last !== undefined && at - last >= SAME_FRAME_MS) state.refresh = Math.min(state.refresh, at - last);
+        if (left > 0 && !unmounted) learn(left - 1, at);
+      });
+    learn(10);
     request.current = schedule;
     const wake = (now: number) => {
       state.stirred = now;
@@ -472,6 +502,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       clearInterval(clock);
       clearTimeout(state.ambient);
       cancelAnimationFrame(state.frame);
+      cancelAnimationFrame(state.follow);
       state.frame = 0;
       unmounted = true;
       engine?.destroy();
