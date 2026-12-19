@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { KEYS } from "../../terminal/keys";
 import type { TerminalHost, TerminalViewer, TerminalWindow } from "../../terminal/host";
 import { createTmuxHost } from "./tmux";
@@ -14,7 +14,10 @@ setDefaultTimeout(20_000);
 const closers: (() => void)[] = [];
 afterAll(() => {
   for (const close of closers) close();
+  const path = tmux("display-message", "-p", "#{socket_path}");
   tmux("kill-server");
+  // tmux leaves its socket file behind when the server dies; each run's name is new.
+  if (path) rmSync(path, { force: true });
 });
 
 async function until(check: () => boolean, what: string) {

@@ -16,7 +16,9 @@ const never = { windows: async () => [], elsewhere: async () => [], open: async 
 const socket = `aldea-apprentice-${process.pid}`;
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "aldea-apprentice-")));
 afterAll(() => {
+  const path = Bun.spawnSync(["tmux", "-L", socket, "display-message", "-p", "#{socket_path}"]).stdout.toString().trim();
   Bun.spawnSync(["tmux", "-L", socket, "kill-server"]);
+  if (path) rmSync(path, { force: true });
   rmSync(dir, { recursive: true, force: true });
 });
 
