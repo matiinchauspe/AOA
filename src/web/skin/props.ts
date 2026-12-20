@@ -118,13 +118,21 @@ export function woodpile(ctx: Ctx, x: number, y: number) {
   }
 }
 
-function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
+/** The shadow stays flat on the ground while `lean`, in radians, tilts the crown about the foot. */
+function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean, lean = 0) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py, 9 * s, 3.5 * s, "rgba(20,30,10,.28)");
+  if (lean !== 0) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(lean);
+    ctx.translate(-px, -py);
+  }
   ellipse(ctx, px + 2 * s, py - 5 * s, 7 * s, 5.5 * s, "#2f6127");
   ellipse(ctx, px - 3 * s, py - 6 * s, 6 * s, 5 * s, "#3b7631");
   ellipse(ctx, px + 1 * s, py - 9 * s, 5.5 * s, 4.5 * s, "#4a8a3c");
   if (berries) for (let i = 0; i < 4; i++) ellipse(ctx, px + (noise(i + x) - 0.5) * 10 * s, py - 5 * s - noise(i * 2 + y) * 6 * s, 1.2, 1.2, "#e8506a");
+  if (lean !== 0) ctx.restore();
 }
 
 export function cart(ctx: Ctx, x: number, y: number) {
@@ -458,13 +466,14 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   return placed;
 }
 
-export function sceneryProp(item: Scenery, index: number): Prop {
+/** `lean` only moves a bush: the field, stump and boulder stay where they stand. */
+export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   const { kind, x, y } = item;
   const draw = (ctx: Ctx) => {
     if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
     else if (kind === "stump") stump(ctx, x, y);
     else if (kind === "boulder") boulder(ctx, x, y);
-    else drawBush(ctx, x, y, 1, index % 3 === 0);
+    else drawBush(ctx, x, y, 1, index % 3 === 0, lean);
   };
   const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
   return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { plumeOf, smokePuffs } from "./smoke";
+import { GUST_MEAN } from "./wind";
 
 const radii = (now: number, seed: number) => smokePuffs([0, 0], now, seed, "column", false).map((p) => p.r);
 
@@ -35,8 +36,8 @@ describe("a chimney's plume follows how many agents work inside", () => {
 describe("a plume drifts on the wind", () => {
   const plan = (gust: (seconds: number) => number) => smokePuffs([0, 0], 4000, 0.3, "column", false, gust);
 
-  test("without wind it plans the same as calm air", () => {
-    expect(smokePuffs([0, 0], 4000, 0.3, "column", false)).toEqual(plan(() => 0));
+  test("without wind it plans the same as the mean gust", () => {
+    expect(smokePuffs([0, 0], 4000, 0.3, "column", false)).toEqual(plan(() => GUST_MEAN));
   });
 
   test("a gust pushes the plume east, more the higher the smoke, and never moves the mouth", () => {

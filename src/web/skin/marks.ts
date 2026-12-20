@@ -1,6 +1,7 @@
 import { overlap, type Box } from "./declutter";
 import type { Draw2D } from "./draw2d";
 import type { Pt } from "./iso";
+import { gustAt } from "./wind";
 
 type Ctx = Draw2D;
 
@@ -27,10 +28,52 @@ function cloth(ctx: Ctx, color: string, scale: number, path: () => void) {
   ctx.stroke();
 }
 
-/** `wave` runs -1 to 1 and bends the cloth's free edge down or up, so a still mark is wave 0. */
-export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number, wave = 0) {
+/** A flag without one hangs still. */
+export interface Wave {
+  phase: number;
+  gust: number;
+}
+
+const RIPPLE_STEPS = 8;
+/** How far the ripple lags per segment of cloth, so the crest travels from the pole to the free edge. */
+const RIPPLE_LAG = 0.8;
+/** Pixels, at a gust of 1, that the free edge rises and falls. */
+const RIPPLE_AMP = 3;
+
+/** Pixels the cloth is lifted at `u`, 0 at the pole to 1 at the free edge: the pole holds it, the edge swings most. */
+const ripple = (wave: Wave, u: number, scale: number) => Math.sin(wave.phase - u * RIPPLE_STEPS * RIPPLE_LAG) * RIPPLE_AMP * wave.gust * u * scale;
+
+function flagCloth(ctx: Ctx, x: number, y: number, scale: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - 34 * scale);
+  ctx.quadraticCurveTo(x + 11 * scale, y - 36 * scale, x + 23 * scale, y - 31 * scale);
+  ctx.lineTo(x + 23 * scale, y - 20 * scale);
+  ctx.quadraticCurveTo(x + 11 * scale, y - 25 * scale, x, y - 22 * scale);
+  ctx.closePath();
+}
+
+/** A calm gust droops the free edge further, as a hanging flag does. */
+function flagClothBlown(ctx: Ctx, x: number, y: number, scale: number, wave: Wave) {
+  const droop = (1 - Math.min(1, wave.gust)) * 4;
+  const edge = (u: number, top: number, bottom: number) => {
+    const swell = -1.8 * Math.sin(Math.PI * u);
+    return [x + u * 23 * scale, y + (top + (bottom - top) * u + swell + u * droop) * scale + ripple(wave, u, scale)] as const;
+  };
+  ctx.beginPath();
+  for (let k = 0; k <= RIPPLE_STEPS; k++) {
+    const [px, py] = edge(k / RIPPLE_STEPS, -34, -31);
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  for (let k = RIPPLE_STEPS; k >= 0; k--) {
+    const [px, py] = edge(k / RIPPLE_STEPS, -22, -20);
+    ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number, wave?: Wave) {
   const [x, y] = at;
-  const w = wave * scale;
   ctx.save();
   ctx.lineCap = "round";
   ctx.strokeStyle = MARK_DARK;
@@ -39,21 +82,13 @@ export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number, wave = 
   ctx.moveTo(x, y);
   ctx.lineTo(x, y - 34 * scale);
   ctx.stroke();
-  cloth(ctx, color, scale, () => {
-    ctx.beginPath();
-    ctx.moveTo(x, y - 34 * scale);
-    ctx.quadraticCurveTo(x + 11 * scale, y - 36 * scale - 3 * w, x + 23 * scale, y - 31 * scale + 2.5 * w);
-    ctx.lineTo(x + 23 * scale, y - 20 * scale + 2.5 * w);
-    ctx.quadraticCurveTo(x + 11 * scale, y - 25 * scale - 3 * w, x, y - 22 * scale);
-    ctx.closePath();
-  });
+  cloth(ctx, color, scale, () => (wave ? flagClothBlown(ctx, x, y, scale, wave) : flagCloth(ctx, x, y, scale)));
   ctx.restore();
 }
 
 /** Smaller than a workshop's flag, so a building still reads as the larger. */
-export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number, wave = 0) {
+export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number, wave?: Wave) {
   const [x, y] = at;
-  const w = wave * scale;
   ctx.save();
   ctx.lineCap = "round";
   ctx.strokeStyle = MARK_DARK;
@@ -65,8 +100,13 @@ export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number, wave 
   cloth(ctx, color, scale, () => {
     ctx.beginPath();
     ctx.moveTo(x, y - 20 * scale);
-    ctx.lineTo(x + 14 * scale, y - 16 * scale + 2 * w);
-    ctx.lineTo(x, y - 11 * scale);
+    if (!wave) {
+      ctx.lineTo(x + 14 * scale, y - 16 * scale);
+      ctx.lineTo(x, y - 11 * scale);
+    } else {
+      for (let k = 1; k <= 4; k++) ctx.lineTo(x + (k / 4) * 14 * scale, y + (-20 + (k / 4) * 4) * scale + ripple(wave, k / 4, scale));
+      for (let k = 3; k >= 0; k--) ctx.lineTo(x + (k / 4) * 14 * scale, y + (-11 - (k / 4) * 5) * scale + ripple(wave, k / 4, scale));
+    }
     ctx.closePath();
   });
   ctx.restore();
@@ -79,12 +119,20 @@ export interface Mark {
   color: string;
   depth: number;
   alpha: number;
-  wave?: number;
+  wave?: Wave;
 }
 
-const WAVE_STEPS = 8;
+/** Rounded so a flag that has not visibly moved compares equal and `PixiDraw` keeps its drawing. */
+const PHASE_STEP = 0.1;
+const GUST_STEP = 1 / 16;
 
-export const waveAt = (seconds: number, depth: number): number => Math.round(Math.sin(seconds * 2.4 + depth * 0.9) * WAVE_STEPS) / WAVE_STEPS;
+/** `depth` is the building's x + y, the same `along` the trees read the gust at. */
+export function waveAt(seconds: number, depth: number): Wave {
+  return {
+    phase: Math.round((seconds * 5 + depth * 0.9) / PHASE_STEP) * PHASE_STEP,
+    gust: Math.round(gustAt(seconds, depth) / GUST_STEP) * GUST_STEP,
+  };
+}
 
 /** `shapes` are in screen pixels. */
 export interface Occluder {

@@ -31,4 +31,14 @@ describe("dustPuffs", () => {
   test("the same time gives the same puffs", () => {
     expect(dustPuffs(track, 3210)).toEqual(dustPuffs(track, 3210));
   });
+
+  test("a gust blows the puffs downwind and leaves them where they rose without one", () => {
+    const calm = dustPuffs(track, 2500);
+    const blown = dustPuffs(track, 2500, 1);
+    expect(dustPuffs(track, 2500, 0)).toEqual(calm);
+    blown.forEach((puff, i) => {
+      expect(puff.at[0]).toBeGreaterThan(calm[i]!.at[0]);
+      expect(puff.at[1]).toBe(calm[i]!.at[1]);
+    });
+  });
 });

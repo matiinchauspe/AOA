@@ -1,6 +1,7 @@
 import { iso, type Pt } from "./iso";
 import type { Footprint } from "./layout";
 import type { Draw2D } from "./draw2d";
+import { GUST_MEAN } from "./wind";
 
 type Ctx = Draw2D;
 
@@ -17,9 +18,9 @@ const SHAPE = {
   column: { puffs: 22, rise: 112, r0: 6, r1: 26, spread: 16, curl: 6, peak: 0.6 },
 } as const;
 
-/** Smoke always leans east, the way the trees do; a gust adds up to `GUST` more on top of it. */
+/** Smoke always leans east, the way the trees do; a gust of 1 adds `GUST` more on top of it. Sized so the mean gust pushes as far as the plume looked before the gust was shared. */
 const DRIFT = 16;
-const GUST = 46;
+const GUST = 35;
 
 /** A chimney's mouth in world pixels, matching where `chimney` stops drawing. */
 export function chimneyMouth(f: Footprint, cx: number, cy: number): Pt {
@@ -53,7 +54,7 @@ const hash = (a: number, b: number, c: number) => {
  * itself the way a ring of evenly spaced puffs does. `gust` is the wind over the chimney at a moment in seconds;
  * the smoke that left the mouth earlier took the gust of that earlier moment, so a gust travels up the plume.
  */
-export function smokePuffs(mouth: Pt, now: number, seed: number, plume: Exclude<Plume, "none">, dark: boolean, gust: (seconds: number) => number = () => 0): Puff[] {
+export function smokePuffs(mouth: Pt, now: number, seed: number, plume: Exclude<Plume, "none">, dark: boolean, gust: (seconds: number) => number = () => GUST_MEAN): Puff[] {
   const { puffs, rise, r0, r1, spread, curl, peak } = SHAPE[plume];
   // Rounded, so a seed a whole turn away plans the same plume however its fraction fell in floating point.
   const salt = Math.round(frac(seed) * 1000);

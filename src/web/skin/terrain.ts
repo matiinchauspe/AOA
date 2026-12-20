@@ -10,6 +10,7 @@ import { sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
 import { shoreAt, sitesOf, type Ground, type Lake, type Quarry } from "./sites";
+import { leanAt, SWAY } from "./wind";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -409,11 +410,11 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
 }
 
-/** Left out of the bake while the wind item draws them live. */
+/** The trees and the lakes' reeds are left out of the bake while the wind items draw them live. */
 function paintForest(ctx: Ctx, village: Village, trees: boolean) {
   if (trees) for (const tr of treesOf(village)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
   for (const site of sitesOf(village).values()) {
-    if (site.kind === "lake") paintLake(ctx, site);
+    if (site.kind === "lake") paintLake(ctx, site, trees);
     else if (site.kind === "hunting") paintMeadow(ctx, site);
     else paintQuarry(ctx, site);
   }
@@ -467,7 +468,7 @@ const ring = (cx: number, cy: number, radius: (angle: number) => number, n: numb
 const BANK_STONES = ["#8d877c", "#a49d90", "#77716a"];
 
 /** The water's colours and the sand are baked; ripples and glints are drawn live over them. */
-function paintLake(ctx: Ctx, lake: Lake) {
+function paintLake(ctx: Ctx, lake: Lake, reeds: boolean) {
   const { x, y } = lake.at;
   const n = lake.big ? 72 : 36;
   const seed = Math.round(x * 31 + y * 17);
@@ -508,22 +509,7 @@ function paintLake(ctx: Ctx, lake: Lake) {
     ellipse(ctx, [p[0] + 1.5, p[1] - 0.5], lake.big ? 2.4 : 1.6, lake.big ? 1.1 : 0.8, "#3f7a2f");
     if (noise(seed + i * 7.7) < 0.5) ellipse(ctx, [p[0] + 2, p[1] - 1], 1.5, 1.1, "#f6d1e0");
   }
-  const reeds = lake.big ? 26 : 9;
-  ctx.lineWidth = 1.3;
-  for (let i = 0; i < reeds; i++) {
-    const a = 3.2 + (i / reeds) * (lake.big ? 2.6 : 1.8) + (noise(seed + i) - 0.5) * 0.15;
-    const p = iso(x + Math.cos(a) * (edge(a) + 0.06), y + Math.sin(a) * (edge(a) + 0.06));
-    const h = 8 + (i % 4) * 2.2;
-    ctx.strokeStyle = i % 3 ? "#5d8a3a" : "#6f9c45";
-    ctx.beginPath();
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(p[0] + (i % 3) - 1, p[1] - h);
-    ctx.stroke();
-    if (i % 3 === 0) {
-      ctx.fillStyle = "#7a5a2e";
-      ctx.fillRect(p[0] + (i % 3) - 2, p[1] - h - 3, 2, 4);
-    }
-  }
+  if (reeds) drawReeds(ctx, lake);
   const stones = lake.big ? 14 : 5;
   for (let i = 0; i < stones; i++) {
     const a = noise(seed + i * 4.3) * Math.PI * 2;
@@ -533,6 +519,30 @@ function paintLake(ctx: Ctx, lake: Lake) {
     ellipse(ctx, [p[0] + 1, p[1] + 0.8], s * 1.1, s * 0.5, "rgba(20,30,10,.25)");
     ellipse(ctx, p, s, s * 0.62, BANK_STONES[i % 3]!);
     ellipse(ctx, [p[0] - s * 0.3, p[1] - s * 0.25], s * 0.45, s * 0.25, "rgba(255,255,255,.22)");
+  }
+}
+
+/** `seconds` blows the reeds; without it they stand straight, as in the bake. */
+export function drawReeds(ctx: Draw2D, lake: Lake, seconds?: number) {
+  const { x, y } = lake.at;
+  const seed = Math.round(x * 31 + y * 17);
+  const edge = (a: number) => shoreAt(lake, a);
+  const reeds = lake.big ? 26 : 9;
+  ctx.lineWidth = 1.3;
+  for (let i = 0; i < reeds; i++) {
+    const a = 3.2 + (i / reeds) * (lake.big ? 2.6 : 1.8) + (noise(seed + i) - 0.5) * 0.15;
+    const p = iso(x + Math.cos(a) * (edge(a) + 0.06), y + Math.sin(a) * (edge(a) + 0.06));
+    const h = 8 + (i % 4) * 2.2;
+    const tipX = p[0] + (i % 3) - 1 + (seconds === undefined ? 0 : Math.sin(leanAt(x + i * 0.4, y, seconds, SWAY.reed)) * h);
+    ctx.strokeStyle = i % 3 ? "#5d8a3a" : "#6f9c45";
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(tipX, p[1] - h);
+    ctx.stroke();
+    if (i % 3 === 0) {
+      ctx.fillStyle = "#7a5a2e";
+      ctx.fillRect(tipX - 1, p[1] - h - 3, 2, 4);
+    }
   }
 }
 

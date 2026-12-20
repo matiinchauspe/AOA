@@ -9,7 +9,7 @@ import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { campsOf, siteCampProps, withCamps } from "./camps";
 import { carryFor, type Carry } from "./carry";
 import { mineMouth, siteProps } from "./siteprops";
-import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Site } from "./sites";
+import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -57,7 +57,7 @@ import { markScale, waveAt, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
 import { dustPuffs, type Dust } from "./dust";
 import { groundTexture, sceneryOf, treesOf, type GroundTexture, type Tree } from "./terrain";
-import { gustAt, leanAt, WIND_ZOOM } from "./wind";
+import { gustAt, leanAt, SWAY, WIND_ZOOM } from "./wind";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 import type { Spell } from "./weather";
 import { wornPaths, type WornPath } from "./wear";
@@ -91,7 +91,6 @@ export interface SceneState {
   plates?: Plates;
   grown?: ReadonlyMap<string, number>;
   now?: number;
-  /** The state ladder still reads `now`. */
   still?: boolean;
   hoverEntrance?: boolean;
 }
@@ -103,10 +102,8 @@ export interface Frame {
   weather?: Spell;
   labels: Labels;
   shown?: number;
-  /** In px from each screen edge. */
   insets?: Insets;
   cover?: Cover;
-  /** Drop steps the frame rate has turned off. */
   step?: number;
 }
 
@@ -135,6 +132,7 @@ type Paint =
   | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean; trees: boolean }>
   | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
   | World<{ kind: "wind"; tree: Tree; lean: number }>
+  | World<{ kind: "reeds"; lake: Lake; seconds?: number }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Spot; lit: boolean }>
@@ -291,6 +289,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
 
   const now = state.now ?? Date.now();
   const still = state.still ?? false;
+  const blowing = swaying && !still;
   // With motion reduced nothing schedules frames, so wall-clock ambient life would jump on every repaint.
   const ambientMs = still ? 0 : now;
   const seconds = ambientMs / 1000;
@@ -427,7 +426,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   /** `tile` is the chimney's spot on the ground, where the wind that bends its plume is read. */
   const smoke = (depth: number, mouth: Pt, tile: Pt, seed: number, plume: Plume, dark: boolean) => {
     if (plume === "none") return;
-    const wind = swaying ? (at: number) => gustAt(tile[0], tile[1], at) : undefined;
+    const wind = blowing ? (at: number) => gustAt(at, tile[0] + tile[1]) : undefined;
     const puffs = smokePuffs(mouth, ambientMs, seed, plume, dark, wind);
     entries.push({ depth, item: world({ kind: "smoke", space: "world", puffs, mouth, plume, dark, warm: lit ? light.night : 0, day: 1 - light.night, rich: swaying }) });
   };
@@ -499,7 +498,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   siteCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
   for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
-    if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
+    if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i, item.kind === "bush" && blowing && zoom >= WIND_ZOOM ? leanAt(item.x, item.y, seconds, SWAY.bush) : 0));
   });
   if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach((prop) => stand(prop));
   const spots = apprenticeSpots(village);
@@ -533,7 +532,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
     const track = standing.walk ?? (standing.carry?.phase !== "gather" ? standing.carry?.track : undefined);
     if (swaying && !still && !lod && track) {
-      const puffs = dustPuffs(track, now);
+      const puffs = dustPuffs(track, now, gustAt(seconds, spot.x + spot.y));
       if (puffs.length > 0) entries.push({ depth: spot.x + spot.y, item: world({ kind: "dust", space: "world", puffs }, { role: "decoration", step: 1 }) });
     }
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
@@ -625,7 +624,10 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   if (swaying) {
     const sway = !still && zoom >= WIND_ZOOM;
     for (const tree of treesOf(village)) {
-      if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds) : 0 }, { role: "decoration", step: 1 }));
+      if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }, { role: "decoration", step: 1 }));
+    }
+    for (const site of worked.values()) {
+      if (site.kind === "lake" && visible(iso(site.at.x, site.at.y))) items.push(world({ kind: "reeds", space: "world", lake: site, seconds: sway ? seconds : undefined }, { role: "decoration", step: 1 }));
     }
   }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));

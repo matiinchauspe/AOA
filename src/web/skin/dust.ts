@@ -14,11 +14,17 @@ const PERIOD_MS = 170;
 const LIFE_MS = 700;
 const PEAK_ALPHA = 0.34;
 
+/** Pixels a puff is blown downwind by the end of its life, at a gust of 1. */
+const BLOWN = 10;
+
+const windblown = ([x, y]: Pt, age: number, gust: number): Pt => [x + gust * BLOWN * age, y];
+
 /**
  * A walk is a pure function of time, so each puff is found by asking where the dwarf was when it was
- * kicked up, rather than by keeping puffs alive between frames.
+ * kicked up, rather than by keeping puffs alive between frames. `gust` is the wind at the walker, which is why
+ * every puff of one trail leans the same way.
  */
-export function dustPuffs(track: Track, now: number): Dust[] {
+export function dustPuffs(track: Track, now: number, gust = 0): Dust[] {
   const here = walkAt(track, now);
   if (here.paused || here.done) return [];
   const newest = Math.floor((now - track.start) / PERIOD_MS);
@@ -29,7 +35,7 @@ export function dustPuffs(track: Track, now: number): Dust[] {
     if (age >= 1) break;
     const heel = walkAt(track, born);
     if (heel.paused) continue;
-    puffs.push({ at: iso(heel.at.x, heel.at.y), rise: age * 7, r: 1.6 + age * 3.4, alpha: PEAK_ALPHA * (1 - age) * (1 - age) });
+    puffs.push({ at: windblown(iso(heel.at.x, heel.at.y), age, gust), rise: age * 7, r: 1.6 + age * 3.4, alpha: PEAK_ALPHA * (1 - age) * (1 - age) });
   }
   return puffs;
 }

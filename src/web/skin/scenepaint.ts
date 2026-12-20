@@ -19,7 +19,7 @@ import { drawDust } from "./dust";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
 import { drawWeeds, patchesOf } from "./weeds";
-import { paintGround, tree } from "./terrain";
+import { drawReeds, paintGround, tree } from "./terrain";
 import { drawWornPaths } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
@@ -304,6 +304,8 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
   switch (item.kind) {
     case "path-wear":
       return drawWornPaths(ctx, item.paths, item.lod);
+    case "reeds":
+      return drawReeds(ctx, item.lake, item.seconds);
     case "wind":
       return tree(ctx, item.tree.x, item.tree.y, item.tree.size, item.tree.kind, item.lean);
     case "lake-life":
