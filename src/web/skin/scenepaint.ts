@@ -14,7 +14,6 @@ import type { Draw2D } from "./draw2d";
 import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine } from "./engine";
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, type Labels, type SceneList, type WorldItem } from "./scenelist";
-import { drawShadows } from "./shadows";
 import { drawLakeLife } from "./siteprops";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
@@ -298,8 +297,6 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
   switch (item.kind) {
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
-    case "shadows":
-      return drawShadows(ctx, item.sun, item.casters);
     case "owner-line":
       return drawOwnerLine(ctx, item.from, item.to, item.color, item.seconds);
     case "board":

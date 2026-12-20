@@ -4,6 +4,7 @@ import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
 import { PixiDraw } from "./pixidraw";
+import { PixiShadows } from "./pixishadows";
 import { PixiSky } from "./pixisky";
 import { spaceOf, type SceneItem, type Space } from "./scenelist";
 import { NIGHT } from "./skypaint";
@@ -90,6 +91,7 @@ class PixiEngine implements WorldEngine {
   private readonly frame = new Container();
   private readonly tinted = new Container();
   private readonly sky = new PixiSky();
+  private readonly shadows = new PixiShadows();
   private readonly stage = new Container();
   private readonly draw = new PixiDraw();
   private readonly soil = new Graphics();
@@ -144,6 +146,9 @@ class PixiEngine implements WorldEngine {
           tint = new Color(item.color);
           this.tinted.tint = tint;
           into = this.frame;
+          break;
+        case "shadows":
+          this.shadows.paint(into, item, world, renderer, width, height);
           break;
         case "cloud-shadows":
           sky.cloudShadows(into, item, world);
@@ -232,6 +237,7 @@ class PixiEngine implements WorldEngine {
     this.unlisten();
     this.draw.destroy();
     this.sky.destroy();
+    this.shadows.destroy();
     this.frame.destroy();
     this.tinted.destroy();
     this.stage.destroy({ children: true, texture: true, textureSource: true, context: true });

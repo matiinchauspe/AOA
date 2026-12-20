@@ -570,3 +570,38 @@ describe("night lights", () => {
     expect(items.some((i) => (i.kind === "glow" && (i.of === "pool" || i.of === "head")) || i.kind === "lamps")).toBe(false);
   });
 });
+
+describe("the sun's shadows", () => {
+  const shadowsAt = (hour: number) => list(0.78, hour).items.filter((item) => item.kind === "shadows");
+  const tipAt = (hour: number) => {
+    const [shadows] = shadowsAt(hour);
+    if (shadows?.kind !== "shadows") throw new Error(`no shadows at ${hour}h`);
+    return iso(shadows.sun.dx, shadows.sun.dy);
+  };
+
+  test("are one decoration item, the last step dropped, cast by buildings, trees and dwarves", () => {
+    for (const hour of [8, 14, 19]) {
+      const [shadows, ...more] = shadowsAt(hour);
+      expect(more).toEqual([]);
+      if (shadows?.kind !== "shadows") throw new Error(`no shadows at ${hour}h`);
+      expect(shadows.role === "decoration" && shadows.step).toBe(5);
+      const { casters } = shadows;
+      const blobs = casters.filter((c) => c.kind === "blob");
+      expect(casters.filter((c) => c.kind === "box").length).toBeGreaterThan(0);
+      expect(blobs.filter((c) => c.reach === 0.45).length).toBeGreaterThan(0);
+      expect(blobs.filter((c) => c.reach === 0.35 && c.half === 6).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("fall west in the morning, east at dusk, and are shortest in the middle of the day", () => {
+    expect(tipAt(8)[0]).toBeLessThan(0);
+    expect(tipAt(19)[0]).toBeGreaterThan(0);
+    const length = (hour: number) => Math.hypot(...tipAt(hour));
+    expect(length(14)).toBeLessThan(length(8));
+    expect(length(14)).toBeLessThan(length(19));
+  });
+
+  test("are gone at night", () => {
+    for (const hour of [22, 3]) expect(shadowsAt(hour)).toEqual([]);
+  });
+});

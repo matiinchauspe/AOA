@@ -1,8 +1,5 @@
 import type { Sun } from "./daylight";
-import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
-
-type Ctx = Draw2D;
 
 export interface BoxCaster {
   kind: "box";
@@ -25,9 +22,6 @@ export interface BlobCaster {
 
 export type Caster = BoxCaster | BlobCaster;
 
-/** Applied to the outer pass: the second, longer pass at lower alpha is the soft penumbra. */
-export const PENUMBRA = 1.18;
-
 function cross(o: Pt, a: Pt, b: Pt) {
   return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 }
@@ -48,9 +42,9 @@ export function hull(points: readonly Pt[]): Pt[] {
 }
 
 /** In iso pixels. */
-export function boxShadow(box: BoxCaster, sun: Sun, layer = 1): Pt[] {
+export function boxShadow(box: BoxCaster, sun: Sun): Pt[] {
   const corners: Pt[] = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.d], [box.x, box.y + box.d]];
-  const k = box.reach * layer;
+  const k = box.reach;
   const tips = corners.map(([x, y]): Pt => [x + sun.dx * k, y + sun.dy * k]);
   return hull([...corners, ...tips]).map(([x, y]) => iso(x, y));
 }
@@ -63,9 +57,9 @@ export interface Blob {
   ry: number;
 }
 
-export function blobShadow(blob: BlobCaster, sun: Sun, layer = 1): Blob {
+export function blobShadow(blob: BlobCaster, sun: Sun): Blob {
   const foot = iso(blob.x, blob.y);
-  const tip = iso(blob.x + sun.dx * blob.reach * layer, blob.y + sun.dy * blob.reach * layer);
+  const tip = iso(blob.x + sun.dx * blob.reach, blob.y + sun.dy * blob.reach);
   return {
     cx: (foot[0] + tip[0]) / 2,
     cy: (foot[1] + tip[1]) / 2,
@@ -75,23 +69,18 @@ export function blobShadow(blob: BlobCaster, sun: Sun, layer = 1): Blob {
   };
 }
 
-/** One path per pass so overlapping shadows do not darken each other. */
-export function drawShadows(ctx: Ctx, sun: Sun, casters: readonly Caster[]): void {
-  if (sun.strength < 0.01) return;
-  for (const layer of [1, PENUMBRA]) {
-    ctx.beginPath();
-    for (const caster of casters) {
-      if (caster.kind === "box") {
-        const poly = boxShadow(caster, sun, layer);
-        poly.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-        ctx.closePath();
-      } else {
-        const b = blobShadow(caster, sun, layer);
-        ctx.moveTo(b.cx + Math.cos(b.angle) * b.rx, b.cy + Math.sin(b.angle) * b.rx);
-        ctx.ellipse(b.cx, b.cy, b.rx, b.ry, b.angle, 0, Math.PI * 2);
-      }
-    }
-    ctx.fillStyle = `rgba(28,38,14,${layer === 1 ? sun.strength : sun.strength * 0.45})`;
-    ctx.fill("nonzero");
-  }
+const BLOB_SIDES = 18;
+
+/** In iso pixels. */
+export function shadowShapes(casters: readonly Caster[], sun: Sun): Pt[][] {
+  return casters.map((caster) => {
+    if (caster.kind === "box") return boxShadow(caster, sun);
+    const { cx, cy, angle, rx, ry } = blobShadow(caster, sun);
+    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    return Array.from({ length: BLOB_SIDES }, (_, i): Pt => {
+      const t = (i / BLOB_SIDES) * Math.PI * 2;
+      const [x, y] = [Math.cos(t) * rx, Math.sin(t) * ry];
+      return [cx + x * c - y * s, cy + x * s + y * c];
+    });
+  });
 }

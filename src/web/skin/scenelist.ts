@@ -588,7 +588,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
-  items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));
+  if (light.sun.strength > 0) items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));
   for (const entry of entries) if (entry.item) items.push(entry.item);
   items.push(...sky.filter((item) => item.slot === "air"));
   items.push(...sky.filter((item) => item.slot === "screen"));

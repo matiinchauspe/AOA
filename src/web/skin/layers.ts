@@ -2,7 +2,7 @@ const BUILDINGS = ["building", "smoke", "forge", "lean-to"] as const;
 const PROPS = ["prop", "lantern", "signpost", "gate", "owner-yard"] as const;
 const AGENTS = ["apprentice"] as const;
 const LABELS = ["marks", "workshop-plate", "plaque", "tag", "cluster", "caption"] as const;
-const SKY = ["night", "cloud-shadows", "flock", "butterfly", "tint", "grade", "clouds", "firefly", "glow", "lamps", "desk", "vignette"] as const;
+const SKY = ["night", "shadows", "cloud-shadows", "flock", "butterfly", "tint", "grade", "clouds", "firefly", "glow", "lamps", "desk", "vignette"] as const;
 
 /** What `?layer=` paints alone, so the parity check can hold one part of the scene to a reference at a time. */
 export const LAYERS = {

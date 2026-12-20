@@ -29,7 +29,7 @@ export type Label = Extract<WorldItem, { kind: (typeof LAYERS.labels)[number] }>
 
 export const isLabel = (item: SceneItem): item is Label => !("slot" in item) && onLayer(item, "labels");
 
-export const NATIVE = ["ground", "cloud-shadows", "tint", "grade", "clouds", "glow", "lamps", "desk", "vignette"] as const;
+export const NATIVE = ["ground", "shadows", "cloud-shadows", "tint", "grade", "clouds", "glow", "lamps", "desk", "vignette"] as const;
 
 export type Native = Extract<SceneItem, { kind: (typeof NATIVE)[number] }>;
 export type Drawn = Exclude<SceneItem, Native>;
