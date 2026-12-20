@@ -115,8 +115,12 @@ export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t = 0
 
 export const mineMouth = (q: Quarry): Pt => iso(q.mine.x + q.mine.w / 2, q.mine.y + q.mine.d + 0.1, 8);
 
-/** Ripples, glints and the lapping edge move every frame, so they are drawn live over the baked water. */
+const RIPPLES = 7;
+const WAVE_POINTS = 9;
+
+/** Waves, ripples and the foam line move every frame, so they are drawn live over the baked water. */
 export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: number, seen: (p: Pt) => boolean) {
+  const dim = 1 - night * 0.5;
   for (const lake of sites) {
     if (lake.kind !== "lake") continue;
     const [cx, cy] = iso(lake.at.x, lake.at.y);
@@ -138,29 +142,39 @@ export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: 
     sky.addColorStop(1, "rgba(215,235,250,0)");
     ctx.fillStyle = sky;
     ctx.fillRect(cx - R0, cy - R0, R0 * 2, R0 * 2);
-    ctx.strokeStyle = "rgba(255,255,255,.3)";
     ctx.lineWidth = 1.2;
-    ctx.beginPath();
     for (let i = 0; i < (lake.big ? 9 : 3); i++) {
       const ox = Math.sin(t * 0.35 + i * 1.7 + lake.at.x) * R0 * 0.75;
       const oy = Math.cos(t * 0.27 + i * 2.3 + lake.at.y) * R0 * 0.35;
-      const w = lake.big ? 10 : 6;
-      ctx.moveTo(cx + ox - w, cy + oy);
-      ctx.quadraticCurveTo(cx + ox, cy + oy - 2, cx + ox + w, cy + oy);
-    }
-    ctx.stroke();
-    const [alpha, rgb] = night > 0.5 ? [0.45 * night, "235,240,255"] : [0.75 * (1 - night), "255,250,225"];
-    for (let i = 0; i < (lake.big ? 8 : 3); i++) {
-      ctx.fillStyle = `rgba(${rgb},${alpha * (0.4 + 0.6 * Math.abs(Math.sin(t * 2.6 + i * 2.1)))})`;
+      const half = lake.big ? 10 : 6;
+      ctx.strokeStyle = `rgba(255,255,255,${((0.14 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.2 + i * 2.1))) * dim).toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(cx + (noise(i + lake.at.x) - 0.5) * R0 * 0.7, cy - R0 * 0.12 + (noise(i * 2 + lake.at.y) - 0.5) * R0 * 0.3, lake.big ? 5 : 3, lake.big ? 1.1 : 0.8, 0, 0, Math.PI * 2);
-      ctx.fill();
+      for (let k = 0; k < WAVE_POINTS; k++) {
+        const u = k / (WAVE_POINTS - 1);
+        const x = cx + ox + (u * 2 - 1) * half;
+        const y = cy + oy + Math.sin(u * Math.PI * 2 + t * 1.6 + i) * 1.3;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const seed = lake.at.x * 3.7 + lake.at.y * 5.3;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < RIPPLES; i++) {
+      const period = 3.4 + i * 0.45;
+      const cycle = Math.floor(t / period + i * 0.37);
+      const age = (t / period + i * 0.37) % 1;
+      const ox = (noise(seed + i * 7.1 + cycle * 1.9) - 0.5) * R0 * 1.1;
+      const oy = (noise(seed + i * 3.3 + cycle * 2.7) - 0.5) * R0 * 0.55;
+      const r = 2.5 + age * (lake.big ? 15 : 9);
+      ctx.strokeStyle = `rgba(235,248,255,${((1 - age) * 0.55 * dim).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(cx + ox, cy + oy, r, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
     ctx.save();
-    ctx.setLineDash([5, 4]);
-    ctx.lineDashOffset = -t * 6;
-    ctx.strokeStyle = "rgba(250,252,255,.55)";
+    ctx.strokeStyle = `rgba(250,252,255,${((0.32 + 0.22 * Math.sin(t * 1.3 + lake.at.x)) * dim).toFixed(3)})`;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     edge.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
@@ -169,4 +183,3 @@ export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: 
     ctx.restore();
   }
 }
-
