@@ -122,7 +122,7 @@ function artOf(dark: boolean): Art | undefined {
   if (!art) {
     art = dark
       ? { lit: blob("142,134,126"), shade: blob("74,68,62"), warm: blob("255,154,64"), halo: halo("255,138,48") }
-      : { lit: blob("240,236,228"), shade: blob("128,122,112"), warm: blob("255,154,64"), halo: halo("255,138,48") };
+      : { lit: blob("226,222,214"), shade: blob("112,106,98"), warm: blob("255,154,64"), halo: halo("255,138,48") };
     baked.set(dark, art);
   }
   return art;
@@ -154,13 +154,13 @@ export interface Plan {
 export function drawSmoke(ctx: Ctx, { puffs, mouth, plume, dark, warm, day, rich }: Plan) {
   const art = artOf(dark);
   if (!art) return;
-  if (rich) for (const p of puffs) stamp(ctx, art.shade, p, 1.05, 0.22, 0.3, p.alpha * (0.35 + 0.45 * day));
+  if (rich) for (const p of puffs) stamp(ctx, art.shade, p, 1.05, 0.22, 0.3, p.alpha * (0.4 + 0.5 * day));
   for (const p of puffs) stamp(ctx, art.lit, p, 1, 0, 0, p.alpha);
   if (rich && warm > 0) {
     const r = plume === "column" ? 28 : 19;
     stamp(ctx, art.halo, { x: mouth[0], y: mouth[1] + 2, r, k: 0, alpha: 0, rot: 0, squash: 1 }, 1, 0, 0, 0.5 * warm);
     for (const p of puffs) {
-      const glow = 0.75 * p.alpha * (1 - smooth(0.02, 0.5, p.k)) ** 2 * warm;
+      const glow = 1.0 * p.alpha * (1 - smooth(0.02, 0.5, p.k)) ** 2 * warm;
       if (glow > 0.005) stamp(ctx, art.warm, p, 1.1, -0.1, 0.15, glow);
     }
   }
