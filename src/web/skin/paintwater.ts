@@ -213,7 +213,7 @@ export function drawReeds(ctx: Draw2D, lake: Lake, seconds?: number) {
   }
 }
 
-/** The outline, the bank, the depths and the land are baked into the ground; ripples and foam are drawn live over them. Reeds are left out when the wind item draws them. */
+/** Baked into the ground; the wind item draws the reeds live, so it passes `reeds` false. */
 export function paintLake(ctx: Draw2D, lake: Lake, reeds = true) {
   const seed = Math.round(lake.at.x * 31 + lake.at.y * 17);
   const n = lake.big ? 96 : 72;
