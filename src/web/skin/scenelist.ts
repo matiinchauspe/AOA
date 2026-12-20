@@ -63,6 +63,9 @@ import type { Spell } from "./weather";
 import { wornPaths, type WornPath } from "./wear";
 import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
 
+/** The dense reeds are redrawn only when this much time has passed; between, Pixi keeps their last drawing. */
+const REED_STEP = 0.15;
+
 export interface Labels {
   square: string;
   forge: string;
@@ -627,7 +630,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }, { role: "decoration", step: 1 }));
     }
     for (const site of worked.values()) {
-      if (site.kind === "lake" && visible(iso(site.at.x, site.at.y))) items.push(world({ kind: "reeds", space: "world", lake: site, seconds: sway ? seconds : undefined }, { role: "decoration", step: 1 }));
+      if (site.kind === "lake" && visible(iso(site.at.x, site.at.y))) items.push(world({ kind: "reeds", space: "world", lake: site, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
     }
   }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
