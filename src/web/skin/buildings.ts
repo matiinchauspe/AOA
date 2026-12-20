@@ -142,6 +142,38 @@ export function face(ctx: Ctx, pf: Face, U: number, V: number, color: string, te
 }
 
 const quad = (pf: Face, u0: number, u1: number, v0: number, v1: number): Pt[] => [pf(u0, v0), pf(u1, v0), pf(u1, v1), pf(u0, v1)];
+/** Tiles share a few tints, filled one path per tint: a fill per tile costs more than the whole roof gains in looks. */
+class Tint {
+  private readonly paths = new Map<string, Pt[][]>();
+  add(fill: string, pts: Pt[]) {
+    const list = this.paths.get(fill);
+    if (list) list.push(pts);
+    else this.paths.set(fill, [pts]);
+  }
+  flush(ctx: Ctx, outline?: string, lw = 0.8) {
+    for (const [fill, polys] of this.paths) {
+      ctx.beginPath();
+      for (const pts of polys) pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (!outline) return;
+    ctx.beginPath();
+    for (const polys of this.paths.values()) {
+      for (const pts of polys) {
+        pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+        ctx.closePath();
+      }
+    }
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+}
+
+/** Snaps a 0..1 noise value to one of `steps` levels. */
+const level = (n: number, steps: number) => Math.min(steps - 1, Math.floor(n * steps));
+
 const TRIM = "#e6d9bd";
 const STONE_TRIM = "#cfc2a4";
 
@@ -200,6 +232,7 @@ function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
   const rows = Math.max(5, Math.min(12, Math.round(dist(e0, r0) / 9)));
   const cols = Math.max(5, Math.min(12, Math.round(Math.max(dist(e0, e1), dist(r0, r1)) / 14)));
   const seed = e0[0] * 0.13 + e0[1] * 0.07;
+  const tiles = new Tint();
   for (let i = 0; i < rows; i++) {
     const a0 = lp(e0, r0, i / rows);
     const a1 = lp(e1, r1, i / rows);
@@ -210,27 +243,32 @@ function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
       const s0 = (c + off) / cols;
       const s1 = (c + off + 1) / cols;
       if (s1 > 1.001) continue;
-      const n = noise(seed + i * 7.3 + c * 3.1);
-      fp(ctx, [lp(a0, a1, s0), lp(a0, a1, s1), lp(b0, b1, s1), lp(b0, b1, s0)], n < 0.5 ? `rgba(0,0,0,${(0.5 - n) * 0.22})` : `rgba(255,235,210,${(n - 0.5) * 0.18})`);
+      const k = level(noise(seed + i * 7.3 + c * 3.1), 6);
+      tiles.add(k < 3 ? `rgba(0,0,0,${(3 - k) * 0.037})` : `rgba(255,235,210,${(k - 2) * 0.03})`, [lp(a0, a1, s0), lp(a0, a1, s1), lp(b0, b1, s1), lp(b0, b1, s0)]);
     }
+  }
+  tiles.flush(ctx);
+  const rowAt = (i: number) => [lp(e0, r0, i / rows), lp(e1, r1, i / rows)] as const;
+  const stroke = (color: string, lw: number, draw: (i: number) => void) => {
     ctx.beginPath();
-    ctx.strokeStyle = "rgba(0,0,0,.3)";
-    ctx.lineWidth = 1.1;
-    seg(ctx, a0, a1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    for (let i = 0; i < rows; i++) draw(i);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.strokeStyle = "rgba(0,0,0,.16)";
-    ctx.lineWidth = 0.8;
+  };
+  stroke("rgba(0,0,0,.3)", 1.1, (i) => seg(ctx, ...rowAt(i)));
+  stroke("rgba(0,0,0,.16)", 0.8, (i) => {
+    const [a0, a1] = rowAt(i);
+    const [b0, b1] = rowAt(i + 1);
     for (let c = 0; c <= cols; c++) {
-      const t = (c + off) / cols;
+      const t = (c + (i % 2) * 0.5) / cols;
       if (t <= 1) seg(ctx, lp(a0, a1, t), lp(b0, b1, t));
     }
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.strokeStyle = "rgba(255,240,220,.14)";
+  });
+  stroke("rgba(255,240,220,.14)", 0.8, (i) => {
+    const [a0, a1] = rowAt(i);
     seg(ctx, [a0[0], a0[1] + 1.2], [a1[0], a1[1] + 1.2]);
-    ctx.stroke();
-  }
+  });
 }
 
 /** `near` marks the slopes the camera sees; the others sit behind them and stay plain. */
@@ -480,12 +518,14 @@ function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side
   g.addColorStop(1, "rgba(0,0,0,0)");
   fp(ctx, quad(pf, 0, U, V - 14, V - 3), g);
   if (style.tex === "stone") {
+    const blocks = new Tint();
     for (let r = 0, v = 12; v < V - 4; v += 7, r++) {
       for (let u = (r % 2) * 0.2; u < U; u += 0.42) {
-        const n = noise(u * 9 + v * 3 + (side ? 40 : 0));
-        fp(ctx, quad(pf, u, Math.min(U, u + 0.4), v, v + 6), n < 0.5 ? `rgba(0,0,0,${0.05 + n * 0.2})` : `rgba(255,245,220,${(n - 0.5) * 0.3})`, "rgba(20,12,6,.22)", 0.8);
+        const k = level(noise(u * 9 + v * 3 + (side ? 40 : 0)), 6);
+        blocks.add(k < 3 ? `rgba(0,0,0,${0.05 + k * 0.05})` : `rgba(255,245,220,${(k - 2) * 0.05})`, quad(pf, u, Math.min(U, u + 0.4), v, v + 6));
       }
     }
+    blocks.flush(ctx, "rgba(20,12,6,.22)");
   } else if (style.tex !== "timber") {
     ctx.beginPath();
     ctx.strokeStyle = "rgba(0,0,0,.17)";
@@ -500,10 +540,9 @@ function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side
   const qu = side ? 0 : U - 0.2;
   for (let i = 0, v = 10; v < V - 4; v += 7, i++) fp(ctx, quad(pf, qu, qu + 0.2, v, Math.min(V - 4, v + 6.5)), i % 2 ? "#d8cbb0" : "#bfb298", "rgba(0,0,0,.25)", 0.8);
   fp(ctx, quad(pf, 0, U, 9.5, 11), "rgba(255,245,220,.35)");
-  for (let i = 0; i < U / 0.5; i++) {
-    const n = noise(i * 5.1 + (side ? 9 : 0));
-    fp(ctx, quad(pf, i * 0.5, Math.min(U, i * 0.5 + 0.48), 0, 9.5), `rgba(0,0,0,${0.05 + n * 0.18})`, "rgba(20,12,6,.3)", 0.8);
-  }
+  const plinth = new Tint();
+  for (let i = 0; i < U / 0.5; i++) plinth.add(`rgba(0,0,0,${0.05 + level(noise(i * 5.1 + (side ? 9 : 0)), 4) * 0.06})`, quad(pf, i * 0.5, Math.min(U, i * 0.5 + 0.48), 0, 9.5));
+  plinth.flush(ctx, "rgba(20,12,6,.3)");
   fp(ctx, quad(pf, 0, U, 0, 1.6), "rgba(0,0,0,.28)");
   ctx.restore();
 }
