@@ -5,6 +5,7 @@ import type { Apprentice, Village, Workshop } from "../../model/village";
 import type { Pier } from "./ambient";
 import type { Pt } from "./iso";
 import { noise } from "./colors";
+import { inLand, radiusAt, waterOf, type Form, type Land } from "./waterform";
 import { footprintOf, FORGE_BODY, keepClear, scaffoldSpot, standingSpot } from "./layout";
 import { type Keep } from "./props";
 import { byLayout } from "./layoutKey";
@@ -63,10 +64,12 @@ interface SiteBase {
 
 export interface Lake extends SiteBase {
   kind: "lake";
-  /** The mean water radius; `shoreAt` bends it. */
   r: number;
   sand: number;
   piers: Pier[];
+  form: Form;
+  radii: readonly number[];
+  land: readonly Land[];
 }
 
 export interface Quarry extends SiteBase {
@@ -109,23 +112,21 @@ const ALONG: Spot = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
 
 const seedOf = (p: Pocket) => Math.round(p.at.x * 31 + p.at.y * 17);
 
-/** Scaled into [-1, 1] so the shore bulges and bays without a crease. */
-export function shoreAt(lake: Lake, angle: number): number {
-  const seed = seedOf(lake.pocket);
-  const wave = 0.6 * Math.sin(2 * angle + noise(seed) * 6.28) + 0.4 * Math.sin(3 * angle + noise(seed + 1) * 6.28);
-  return lake.r * (1 + SHORE_AMP * wave);
-}
+export const shoreAt = (lake: Lake, angle: number): number => radiusAt(lake.radii, angle);
 
-export const inWater = (lake: Lake, p: Spot) => Math.hypot(p.x - lake.at.x, p.y - lake.at.y) < shoreAt(lake, Math.atan2(p.y - lake.at.y, p.x - lake.at.x));
+export const inWater = (lake: Lake, p: Spot) =>
+  Math.hypot(p.x - lake.at.x, p.y - lake.at.y) < shoreAt(lake, Math.atan2(p.y - lake.at.y, p.x - lake.at.x)) && !lake.land.some((l) => inLand(l, p));
 export const inBlock = (b: Block, p: Spot, pad = 0) => p.x > b.x - pad && p.x < b.x + b.w + pad && p.y > b.y - pad && p.y < b.y + b.d + pad;
 
-function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, Spot, number][], clear: readonly Box[]): Lake {
+export function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, Spot, number][], clear: readonly Box[]): Lake {
   const big = pocket.id.startsWith("extra.");
   const sand = Math.min(LAKE.sand, room * 0.25);
   const r = Math.max(MIN_SITE, Math.min(LAKE.target, (room - sand) / (1 + SHORE_AMP)));
-  const lake: Lake = { kind: "lake", pocket, at, big, r, sand, reach: r * (1 + SHORE_AMP) + sand, spots: [], piers: [] };
+  const water = waterOf(seedOf(pocket), at, r * (1 + SHORE_AMP), big, SHORE_AMP, sand);
+  const lake: Lake = { kind: "lake", pocket, at, big, r, sand, reach: r * (1 + SHORE_AMP) + sand, spots: [], piers: [], ...water };
   const pierSpots: WorkSpot[] = [];
   const pierAngles: number[] = [];
+  const necks = water.land.flatMap((l) => (l.neck === undefined ? [] : [l.neck]));
   for (const axis of PIER_AXES) {
     if (lake.piers.length >= (big ? 3 : 1)) break;
     const angle = Math.atan2(axis.y, axis.x);
@@ -139,6 +140,7 @@ function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, S
     const near = (p: Spot, pad: number) => roads.some(([a, b, half]) => segmentGap(p, a, b) < Math.max(pad, half));
     if (near(mid, PIER_MID_CLEARANCE) || cells.some((c) => !inWater(lake, c) && near(c, PIER_CLEARANCE))) continue;
     if (cells.some((c) => clear.some((b) => c.x > b.x0 && c.x < b.x1 && c.y > b.y0 && c.y < b.y1))) continue;
+    if (cells.some((c) => water.land.some((l) => inLand(l, c, 0.15)))) continue;
     const a = { x: at.x + axis.x * inner, y: at.y + axis.y * inner };
     const b = { x: at.x + axis.x * outer, y: at.y + axis.y * outer };
     lake.piers.push({
@@ -158,10 +160,11 @@ function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, S
     });
   }
   const shore: WorkSpot[] = [];
-  for (const da of [0, 0.9, -0.9, 1.8, -1.8, Math.PI, 2.6, -2.6]) {
+  for (const da of [0, 0.9, -0.9, 1.8, -1.8, Math.PI, 2.6, -2.6, 1.35, -1.35, 2.2, -2.2]) {
     if (shore.length + pierSpots.length >= Math.max(pocket.spots, big ? 13 : 6)) break;
     const angle = Math.PI / 4 + da;
     if (pierAngles.some((a) => Math.abs(Math.atan2(Math.sin(angle - a), Math.cos(angle - a))) < 0.45)) continue;
+    if (necks.some((a) => Math.abs(Math.atan2(Math.sin(angle - a), Math.cos(angle - a))) < 0.6)) continue;
     const edge = shoreAt(lake, angle);
     const stand = edge + Math.min(0.4, sand * 0.75);
     const look = Math.max(0, edge - 0.8);

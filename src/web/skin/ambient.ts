@@ -295,17 +295,38 @@ export function critterProps(plan: Ambient, t: number, seen: (p: Pt) => boolean)
   return props;
 }
 
+const DECK = { z: 2, h: 2 };
+const POST_GAP = 0.8;
+const POST = 0.1;
+
+/** Painted far posts, deck, near posts, so each hides what it should. */
 function drawPier(ctx: Ctx, pier: Pier) {
   const { x0, x1, y0, y1 } = pier;
-  solid(ctx, x0, y0, 0, x1 - x0, y1 - y0, 3, "#8a6440");
+  const alongX = x1 - x0 > y1 - y0;
+  const length = alongX ? x1 - x0 : y1 - y0;
+  const shade: Pt[] = [iso(x0 + 0.08, y0 + 0.08), iso(x1 + 0.08, y0 + 0.08), iso(x1 + 0.08, y1 + 0.08), iso(x0 + 0.08, y1 + 0.08)];
+  ctx.beginPath();
+  shade.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.closePath();
+  ctx.fillStyle = "rgba(15,35,55,.35)";
+  ctx.fill();
+  const stations = Math.max(2, Math.round(length / POST_GAP) + 1);
+  const post = (k: number, near: boolean) => {
+    const along = (length - POST) * (k / (stations - 1));
+    const px = alongX ? x0 + along : near ? x1 - POST : x0;
+    const py = alongX ? (near ? y1 - POST : y0) : y0 + along;
+    solid(ctx, px, py, -3, POST, POST, DECK.z + DECK.h + 5, "#5a3b24");
+  };
+  for (let k = 0; k < stations; k++) post(k, false);
+  solid(ctx, x0, y0, DECK.z, x1 - x0, y1 - y0, DECK.h, "#8a6440");
   ctx.strokeStyle = "rgba(50,30,15,.45)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  if (x1 - x0 > y1 - y0) for (let x = x0 + 0.18; x < x1; x += 0.18) seg(ctx, iso(x, y0, 3), iso(x, y1, 3));
-  else for (let y = y0 + 0.18; y < y1; y += 0.18) seg(ctx, iso(x0, y, 3), iso(x1, y, 3));
+  const top = DECK.z + DECK.h;
+  if (alongX) for (let x = x0 + 0.18; x < x1; x += 0.18) seg(ctx, iso(x, y0, top), iso(x, y1, top));
+  else for (let y = y0 + 0.18; y < y1; y += 0.18) seg(ctx, iso(x0, y, top), iso(x1, y, top));
   ctx.stroke();
-  const posts: Pt[] = [[x0, y0], [x1 - 0.1, y0], [x0, y1 - 0.1], [x1 - 0.1, y1 - 0.1]];
-  for (const [px, py] of posts.slice(0, pier.long ? 4 : 2)) solid(ctx, px, py, 0, 0.1, 0.1, pier.long ? 9 : 7, "#5a3b24");
+  for (let k = 0; k < stations; k++) post(k, true);
 }
 
 export function pierProps(plan: Ambient, seen: (p: Pt) => boolean): Prop[] {

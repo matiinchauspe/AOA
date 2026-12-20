@@ -19,7 +19,8 @@ import { drawDust } from "./dust";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
 import { drawWeeds, patchesOf } from "./weeds";
-import { drawReeds, paintGround, tree } from "./terrain";
+import { drawReeds } from "./paintwater";
+import { paintGround, tree } from "./terrain";
 import { drawWornPaths } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
