@@ -18,7 +18,7 @@ const SHAPE = {
   column: { puffs: 22, rise: 112, r0: 6, r1: 26, spread: 16, curl: 6, peak: 0.6 },
 } as const;
 
-/** Smoke always leans east, the way the trees do; a gust of 1 adds `GUST` more. Sized so the mean gust matches the plume as it looked before the gust was shared. */
+/** A gust of 1 adds `GUST` to the eastward lean; the mean gust matches the old plume. */
 const DRIFT = 16;
 const GUST = 35;
 
