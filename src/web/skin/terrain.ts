@@ -9,7 +9,8 @@ import { byLayout } from "./layoutKey";
 import { sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
-import { shoreAt, sitesOf, type Ground, type Lake, type Quarry } from "./sites";
+import { paintLake } from "./paintwater";
+import { sitesOf, type Ground, type Quarry } from "./sites";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -465,76 +466,6 @@ const ring = (cx: number, cy: number, radius: (angle: number) => number, n: numb
   });
 
 const BANK_STONES = ["#8d877c", "#a49d90", "#77716a"];
-
-/** The water's colours and the sand are baked; ripples and glints are drawn live over them. */
-function paintLake(ctx: Ctx, lake: Lake) {
-  const { x, y } = lake.at;
-  const n = lake.big ? 72 : 36;
-  const seed = Math.round(x * 31 + y * 17);
-  const edge = (a: number) => shoreAt(lake, a);
-  polygon(ctx, ring(x, y, (a) => edge(a) + lake.sand, n), "#bba77c");
-  for (let i = 0; i < (lake.big ? 60 : 18); i++) {
-    const a = noise(seed + i * 1.7) * Math.PI * 2;
-    const p = iso(x + Math.cos(a) * (edge(a) + lake.sand * noise(seed + i * 2.9)), y + Math.sin(a) * (edge(a) + lake.sand * noise(seed + i * 2.9)));
-    ellipse(ctx, p, 1.2 + noise(seed + i) * 1.6, 0.7 + noise(seed + i + 1), "rgba(150,130,90,.45)");
-  }
-  polygon(ctx, ring(x, y, (a) => edge(a) + Math.min(0.18, lake.sand * 0.5), n), "#8b7d5b");
-  const [cx, cy] = iso(x, y);
-  const R0 = lake.r * 32 * 1.15;
-  const water = ctx.createRadialGradient(cx, cy, 2, cx, cy, R0);
-  water.addColorStop(0, "#1d4f78");
-  water.addColorStop(0.6, "#2f6e9c");
-  water.addColorStop(0.86, "#4e95bf");
-  water.addColorStop(1, "#86c3d6");
-  ctx.save();
-  polygon(ctx, ring(x, y, edge, n), "#86c3d6");
-  ctx.beginPath();
-  ring(x, y, edge, n).forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-  ctx.closePath();
-  ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.scale(1, 0.5);
-  ctx.translate(-cx, -cy);
-  ctx.fillStyle = water;
-  ctx.fillRect(cx - R0 * 1.2, cy - R0 * 1.2, R0 * 2.4, R0 * 2.4);
-  ctx.restore();
-  polygon(ctx, ring(x, y, (a) => edge(a) - Math.min(0.35, lake.r * 0.2), n), "rgba(0,0,0,0)", "rgba(160,215,230,.45)", 1.5);
-  const pads = lake.big ? 7 : 2;
-  for (let i = 0; i < pads; i++) {
-    const a = 2.4 + noise(seed + i * 5.1) * 2.2;
-    const d = edge(a) * (0.55 + noise(seed + i * 3.3) * 0.3);
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ellipse(ctx, p, lake.big ? 7 : 4.5, lake.big ? 3.2 : 2, "#4f8f3a");
-    ellipse(ctx, [p[0] + 1.5, p[1] - 0.5], lake.big ? 2.4 : 1.6, lake.big ? 1.1 : 0.8, "#3f7a2f");
-    if (noise(seed + i * 7.7) < 0.5) ellipse(ctx, [p[0] + 2, p[1] - 1], 1.5, 1.1, "#f6d1e0");
-  }
-  const reeds = lake.big ? 26 : 9;
-  ctx.lineWidth = 1.3;
-  for (let i = 0; i < reeds; i++) {
-    const a = 3.2 + (i / reeds) * (lake.big ? 2.6 : 1.8) + (noise(seed + i) - 0.5) * 0.15;
-    const p = iso(x + Math.cos(a) * (edge(a) + 0.06), y + Math.sin(a) * (edge(a) + 0.06));
-    const h = 8 + (i % 4) * 2.2;
-    ctx.strokeStyle = i % 3 ? "#5d8a3a" : "#6f9c45";
-    ctx.beginPath();
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(p[0] + (i % 3) - 1, p[1] - h);
-    ctx.stroke();
-    if (i % 3 === 0) {
-      ctx.fillStyle = "#7a5a2e";
-      ctx.fillRect(p[0] + (i % 3) - 2, p[1] - h - 3, 2, 4);
-    }
-  }
-  const stones = lake.big ? 14 : 5;
-  for (let i = 0; i < stones; i++) {
-    const a = noise(seed + i * 4.3) * Math.PI * 2;
-    const d = edge(a) + lake.sand * (0.3 + noise(seed + i * 6.1) * 0.5);
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    const s = 2.2 + noise(seed + i) * 2.6;
-    ellipse(ctx, [p[0] + 1, p[1] + 0.8], s * 1.1, s * 0.5, "rgba(20,30,10,.25)");
-    ellipse(ctx, p, s, s * 0.62, BANK_STONES[i % 3]!);
-    ellipse(ctx, [p[0] - s * 0.3, p[1] - s * 0.25], s * 0.45, s * 0.25, "rgba(255,255,255,.22)");
-  }
-}
 
 function paintMeadow(ctx: Ctx, g: Ground) {
   const { x, y } = g.at;

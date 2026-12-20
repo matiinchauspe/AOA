@@ -2,8 +2,9 @@ import { ellipse, seg, solid } from "./buildings";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { Prop } from "./props";
-import { shoreAt, type Block, type Game, type Quarry, type Site } from "./sites";
+import { shoreAt, type Block, type Game, type Lake, type Quarry, type Site } from "./sites";
 import type { Draw2D } from "./draw2d";
+import { landContour } from "./waterform";
 
 type Ctx = Draw2D;
 
@@ -115,6 +116,15 @@ export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t = 0
 
 export const mineMouth = (q: Quarry): Pt => iso(q.mine.x + q.mine.w / 2, q.mine.y + q.mine.d + 0.1, 8);
 
+/** Clips to everything but the land patches, so ripples and foam never cross an island or a peninsula. */
+function clipOutOfLand(ctx: Ctx, lake: Lake, cx: number, cy: number, wide: number) {
+  if (!lake.land.length) return;
+  ctx.beginPath();
+  ctx.rect(cx - wide, cy - wide, wide * 2, wide * 2);
+  for (const l of lake.land) landContour(l, 0.05).forEach((p, i) => (i ? ctx.lineTo(...iso(p.x, p.y)) : ctx.moveTo(...iso(p.x, p.y))));
+  ctx.clip("evenodd");
+}
+
 const RIPPLES = 7;
 const WAVE_POINTS = 9;
 
@@ -137,6 +147,7 @@ export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: 
     edge.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
     ctx.closePath();
     ctx.clip();
+    clipOutOfLand(ctx, lake, cx, cy, R0 * 4);
     const sky = ctx.createLinearGradient(cx - R0, cy - R0 * 0.5, cx + R0 * 0.3, cy + R0 * 0.4);
     sky.addColorStop(0, `rgba(215,235,250,${0.26 * (1 - night) + 0.06})`);
     sky.addColorStop(1, "rgba(215,235,250,0)");
@@ -174,6 +185,7 @@ export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: 
     }
     ctx.restore();
     ctx.save();
+    clipOutOfLand(ctx, lake, cx, cy, R0 * 4);
     ctx.strokeStyle = `rgba(250,252,255,${((0.32 + 0.22 * Math.sin(t * 1.3 + lake.at.x)) * dim).toFixed(3)})`;
     ctx.lineWidth = 1.3;
     ctx.beginPath();

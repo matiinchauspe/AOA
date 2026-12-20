@@ -8,7 +8,7 @@ import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear,
 import { forgePlan, yardPlan, yardProps } from "./props";
 import { roadsOf, strokesOf, type Spot } from "./roads";
 import { marketBox, marketsFor, spotOf } from "../../model/pockets";
-import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
+import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
 
@@ -126,6 +126,17 @@ describe("site clearance", () => {
     }
     const extra = [...sitesOf(CITIES.at(-1)!).values()].find((s): s is Lake => s.kind === "lake" && s.big)!;
     expect(extra.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("the cities hold both water forms, and no two lakes share an outline", () => {
+    const lakes = CITIES.flatMap((v) => [...sitesOf(v).values()].filter((s): s is Lake => s.kind === "lake"));
+    expect(new Set(lakes.map((l) => l.form))).toEqual(new Set(["pond", "lagoon"]));
+    for (const l of lakes) {
+      expect(l.radii.every((r) => r <= l.r * (1 + SHORE_AMP) + 1e-9)).toBe(true);
+      for (const land of l.land) expect(inWater(l, { x: land.x, y: land.y })).toBe(false);
+    }
+    const distinct = new Map(lakes.map((l) => [`${l.pocket.at.x},${l.pocket.at.y}`, l.radii.map((r) => r.toFixed(2)).join()]));
+    expect(new Set(distinct.values()).size).toBe(distinct.size);
   });
 });
 
