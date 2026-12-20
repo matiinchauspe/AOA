@@ -6,7 +6,7 @@ import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
 import { byLayout } from "./layoutKey";
-import { sceneryPlan, type Scenery } from "./props";
+import { LEAF, sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
 import { paintLake } from "./paintwater";
@@ -15,7 +15,6 @@ import { radiusAt } from "./waterform";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
-const LEAF = ["#2f6127", "#3b7631", "#4a8a3c", "#5c9c48"];
 const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
 
 type Ctx = CanvasRenderingContext2D;
@@ -48,32 +47,54 @@ function distToSegment(px: number, py: number, a: Pt, b: Pt): number {
   return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
 }
 
+const TRUNK = "#5a3b24";
+
+function oak(ctx: Draw2D, px: number, py: number, size: number, seed: number) {
+  const th = 20 * size;
+  polygon(ctx, [[px - 3, py], [px + 3, py], [px + 2, py - th], [px - 2, py - th]], TRUNK);
+  ctx.strokeStyle = TRUNK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px, py - th + 6);
+  ctx.lineTo(px - 7 * size, py - th - 3);
+  ctx.stroke();
+  const blobs: Pt[] = [];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + noise(seed + k);
+    blobs.push([px + Math.cos(a) * 11 * size * (k ? 1 : 0), py - th + 4 - Math.sin(a) * 8 * size - 14 * size * (k ? 0.9 : 1.15)]);
+  }
+  for (const [bx, by] of blobs) ellipse(ctx, [bx, by + 2], 15 * size, 11.5 * size, "rgba(0,0,0,.2)");
+  blobs.forEach(([bx, by], k) => ellipse(ctx, [bx, by], 14.5 * size, 11 * size, LEAF[(k + seed) % 3]!));
+  for (const [bx, by] of blobs) ellipse(ctx, [bx - 4 * size, by - 4 * size], 7 * size, 5 * size, LEAF[3]!);
+  if (noise(seed + 5) > 0.7) {
+    for (let k = 0; k < 4; k++) ellipse(ctx, [px + (noise(seed + k) - 0.5) * 22 * size, py - th + 4 - 18 * size - noise(seed + 7 + k) * 12], 1.4, 1.4, "#f29bb5");
+  }
+}
+
+function pine(ctx: Draw2D, px: number, py: number, size: number) {
+  const th = 8 * size;
+  polygon(ctx, [[px - 2, py], [px + 2, py], [px + 1.5, py - th], [px - 1.5, py - th]], TRUNK);
+  for (let k = 0; k < 4; k++) {
+    const w = (15 - k * 2.8) * size;
+    const base = py - th + 2 - k * 11 * size;
+    polygon(ctx, [[px - w, base + 2], [px + w, base + 2], [px, base - 22 * size]], k % 2 ? "#2f6a35" : "#27582b", "rgba(0,0,0,.2)");
+    polygon(ctx, [[px, base - 22 * size], [px + w, base + 2], [px + w * 0.35, base + 2], [px, base - 12 * size]], "rgba(0,0,0,.14)");
+  }
+}
+
 /** The shadow ignores `lean` so it keeps lying flat on the ground while the crown tilts. */
 export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number, lean = 0) {
   const [px, py] = iso(x, y);
-  ctx.beginPath();
-  ctx.ellipse(px + 2, py, 12 * size, 5 * size, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(20,30,10,.25)";
-  ctx.fill();
+  const round = kind % 2 === 1;
+  ellipse(ctx, [px + 2, py], (round ? 16 : 12) * size, 5 * size, "rgba(20,30,10,.25)");
   if (lean !== 0) {
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(lean);
     ctx.translate(-px, -py);
   }
-  ctx.fillStyle = "#5a3b24";
-  ctx.fillRect(px - 2 * size, py - 12 * size, 4 * size, 12 * size);
-  if (kind % 2 === 0) {
-    for (let i = 0; i < 3; i++) {
-      const w = (15 - i * 3.4) * size;
-      const base = py - (8 + i * 11) * size;
-      polygon(ctx, [[px - w, base], [px + w, base], [px, base - 22 * size]], i % 2 ? "#2f6a35" : "#27582b");
-    }
-  } else {
-    for (let i = 0; i < LEAF.length; i++) {
-      ellipse(ctx, [px + (i % 2 ? 5 : -5) * size, py - (22 + i * 4) * size], (12 - i) * size, (10 - i * 0.7) * size, LEAF[i]!);
-    }
-  }
+  if (round) oak(ctx, px, py, size, Math.abs(Math.round(x * 31 + y * 17)));
+  else pine(ctx, px, py, size);
   if (lean !== 0) ctx.restore();
 }
 
