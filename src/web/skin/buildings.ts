@@ -1,5 +1,5 @@
 import type { Tier, Workshop } from "../../model/village";
-import { lerp, noise, roofColor, shade, workshopColor } from "./colors";
+import { lerp, mixHex, noise, roofColor, shade, workshopColor } from "./colors";
 import { BOARD_CARDS, cardFill, DESKS, screenFill, screenGlow, type Screen } from "./desks";
 import { iso, type Pt } from "./iso";
 import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
@@ -141,27 +141,56 @@ export function face(ctx: Ctx, pf: Face, U: number, V: number, color: string, te
   fp(ctx, pts, null, OUTLINE);
 }
 
-export function windowOn(ctx: Ctx, pf: Face, u: number, w: number, v0: number, v1: number, lit: boolean) {
-  fp(ctx, [pf(u - 0.06, v0 - 2), pf(u + w + 0.06, v0 - 2), pf(u + w + 0.06, v1 + 2), pf(u - 0.06, v1 + 2)], "#4a3020");
-  fp(ctx, [pf(u, v0), pf(u + w, v0), pf(u + w, v1), pf(u, v1)], lit ? "#ffc060" : "#2c3442");
+const quad = (pf: Face, u0: number, u1: number, v0: number, v1: number): Pt[] => [pf(u0, v0), pf(u1, v0), pf(u1, v1), pf(u0, v1)];
+const TRIM = "#e6d9bd";
+const STONE_TRIM = "#cfc2a4";
+
+export function windowOn(ctx: Ctx, pf: Face, u: number, w: number, v0: number, v1: number, lit: boolean, shutter?: string) {
+  if (shutter) {
+    for (const [a, b] of [[u - 0.27, u - 0.06], [u + w + 0.06, u + w + 0.27]] as const) {
+      fp(ctx, quad(pf, a, b, v0 - 2, v1 + 2), shade(shutter, 0.9), "rgba(0,0,0,.4)", 0.8);
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(0,0,0,.28)";
+      ctx.lineWidth = 0.8;
+      for (let v = v0; v < v1 + 1; v += 3.2) seg(ctx, pf(a, v), pf(b, v));
+      ctx.stroke();
+    }
+  }
+  fp(ctx, quad(pf, u - 0.07, u + w + 0.07, v0 - 2, v1 + 2), TRIM, "rgba(0,0,0,.4)", 0.9);
+  fp(ctx, quad(pf, u, u + w, v0, v1), lit ? "#ffc060" : "#2c3442");
+  if (!lit) fp(ctx, [pf(u, v1), pf(u + w * 0.55, v1), pf(u, v0 + (v1 - v0) * 0.4)], "rgba(255,255,255,.14)");
   ctx.beginPath();
   ctx.strokeStyle = "#4a3020";
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.4;
   seg(ctx, pf(u + w / 2, v0), pf(u + w / 2, v1));
   seg(ctx, pf(u, (v0 + v1) / 2), pf(u + w, (v0 + v1) / 2));
   ctx.stroke();
+  fp(ctx, quad(pf, u - 0.12, u + w + 0.12, v0 - 4.5, v0 - 2), STONE_TRIM, "rgba(0,0,0,.4)", 0.8);
+  fp(ctx, quad(pf, u - 0.1, u + w + 0.1, v0 - 7, v0 - 4.5), "rgba(0,0,0,.22)");
+  fp(ctx, quad(pf, u - 0.1, u + w + 0.1, v1 + 2, v1 + 4), STONE_TRIM, "rgba(0,0,0,.35)", 0.8);
 }
 
 export function doorOn(ctx: Ctx, pf: Face, u: number, w: number, h: number) {
-  fp(ctx, [pf(u - 0.07, 0), pf(u + w + 0.07, 0), pf(u + w + 0.07, h + 3), pf(u - 0.07, h + 3)], "#3b2616");
-  fp(ctx, [pf(u, 0), pf(u + w, 0), pf(u + w, h), pf(u, h)], "#5a3a22");
+  fp(ctx, quad(pf, u - 0.1, u + w + 0.1, 0, h + 4), TRIM, "rgba(0,0,0,.4)", 0.9);
+  fp(ctx, quad(pf, u, u + w, 0, h), "#5a3a22");
   ctx.beginPath();
   ctx.strokeStyle = "rgba(0,0,0,.3)";
   ctx.lineWidth = 1;
   for (let i = 1; i < 4; i++) seg(ctx, pf(u + (w * i) / 4, 0), pf(u + (w * i) / 4, h));
+  seg(ctx, pf(u, h * 0.3), pf(u + w, h * 0.3));
+  seg(ctx, pf(u, h * 0.72), pf(u + w, h * 0.72));
   ctx.stroke();
+  fp(ctx, quad(pf, u - 0.14, u + w + 0.14, h + 4, h + 6.5), STONE_TRIM, "rgba(0,0,0,.4)", 0.8);
   const knob = pf(u + w * 0.8, h * 0.45);
   ellipse(ctx, knob[0], knob[1], 1.6, 1.6, "#e8c26a");
+}
+
+/** A stone step in front of the door, on the ground the +y wall stands on. */
+function doorStep(ctx: Ctx, f: Footprint, u: number, w: number) {
+  const yF = f.y + f.d;
+  const at = (a: number, b: number, d: number): Pt[] => [iso(f.x + a, yF, 0), iso(f.x + b, yF, 0), iso(f.x + b, yF + d, 0), iso(f.x + a, yF + d, 0)];
+  fp(ctx, at(u - 0.14, u + w + 0.14, 0.34), "#a39a8a", "rgba(0,0,0,.35)", 0.8);
+  fp(ctx, [iso(f.x + u - 0.14, yF + 0.34, 0), iso(f.x + u + w + 0.14, yF + 0.34, 0), iso(f.x + u + w + 0.14, yF + 0.34, 3), iso(f.x + u - 0.14, yF + 0.34, 3)], "#7d7466", "rgba(0,0,0,.35)", 0.8);
 }
 
 function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean) {
@@ -267,16 +296,30 @@ function pilasters(ctx: Ctx, f: Footprint) {
   fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w, y + d + 0.3, H), iso(x, y + d + 0.3, H)], "#e6dcc6", "rgba(0,0,0,.25)");
 }
 
-function porch(ctx: Ctx, f: Footprint, roofColor: string) {
+/** A lean-to over the door: two posts, a railing and a roof in the building's own roof colour. */
+function porch(ctx: Ctx, f: Footprint, color: string) {
   const { x, y, w, d, H } = f;
   const cx = x + w / 2;
-  const y1 = y + d + 0.75;
-  const eave = H * 0.7;
-  fp(ctx, [iso(cx - 0.7, y + d), iso(cx + 0.7, y + d), iso(cx + 0.7, y1), iso(cx - 0.7, y1)], "#8a6440", "rgba(0,0,0,.3)");
-  solid(ctx, cx - 0.66, y1 - 0.08, 0, 0.08, 0.08, eave - 6, "#5a3b24");
-  solid(ctx, cx + 0.58, y1 - 0.08, 0, 0.08, 0.08, eave - 6, "#5a3b24");
-  fp(ctx, [iso(cx - 0.82, y + d, eave), iso(cx + 0.82, y + d, eave), iso(cx + 0.82, y1 + 0.12, eave - 7), iso(cx - 0.82, y1 + 0.12, eave - 7)], shade(roofColor, 0.9), "rgba(0,0,0,.45)");
-  fp(ctx, [iso(cx + 0.82, y + d, eave), iso(cx + 0.82, y1 + 0.12, eave - 7), iso(cx + 0.82, y1 + 0.12, eave - 10), iso(cx + 0.82, y + d, eave - 3)], shade(roofColor, 0.55));
+  const y1 = y + d + 0.8;
+  const eave = H * 0.72;
+  const rc = roofColor(color);
+  fp(ctx, [iso(cx - 0.75, y + d), iso(cx + 0.75, y + d), iso(cx + 0.75, y1), iso(cx - 0.75, y1)], "#8a6440", "rgba(0,0,0,.3)");
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(60,35,15,.4)";
+  for (let k = 1; k < 5; k++) seg(ctx, iso(cx - 0.75 + k * 0.3, y + d), iso(cx - 0.75 + k * 0.3, y1));
+  ctx.stroke();
+  for (const px of [cx - 0.7, cx + 0.62]) {
+    solid(ctx, px, y1 - 0.1, 0, 0.09, 0.09, eave - 6, "#5a3b24");
+    solid(ctx, px - 0.03, y1 - 0.13, eave - 12, 0.15, 0.15, 5, "#7a5232");
+  }
+  ctx.beginPath();
+  ctx.strokeStyle = "#5a3b24";
+  ctx.lineWidth = 1.6;
+  seg(ctx, iso(cx - 0.62, y1 - 0.05, 10), iso(cx - 0.3, y1 - 0.05, 10));
+  seg(ctx, iso(cx + 0.3, y1 - 0.05, 10), iso(cx + 0.62, y1 - 0.05, 10));
+  ctx.stroke();
+  fp(ctx, [iso(cx - 0.88, y + d, eave), iso(cx + 0.88, y + d, eave), iso(cx + 0.88, y1 + 0.14, eave - 8), iso(cx - 0.88, y1 + 0.14, eave - 8)], shade(rc, 0.92), "rgba(0,0,0,.45)");
+  fp(ctx, [iso(cx + 0.88, y + d, eave), iso(cx + 0.88, y1 + 0.14, eave - 8), iso(cx + 0.88, y1 + 0.14, eave - 11.5), iso(cx + 0.88, y + d, eave - 3.5)], shade(rc, 0.5));
 }
 
 function ivy(ctx: Ctx, side: Face, U: number, V: number, seed: number) {
@@ -311,6 +354,47 @@ function sails(ctx: Ctx, f: Footprint) {
   ellipse(ctx, hub[0], hub[1], 4.5, 4.5, "#3b2616");
 }
 
+/** Clipped to the wall: the eave's shade, courses, quoins and the base course. */
+function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side: boolean) {
+  ctx.save();
+  fp(ctx, quad(pf, 0, U, 0, V), null);
+  ctx.clip();
+  fp(ctx, quad(pf, 0, U, V - 3, V), mixHex(style.wall, "#2a1a10", 0.45));
+  const a = pf(0, V - 3);
+  const b = pf(0, V - 14);
+  const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+  g.addColorStop(0, "rgba(0,0,0,.42)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  fp(ctx, quad(pf, 0, U, V - 14, V - 3), g);
+  if (style.tex === "stone") {
+    for (let r = 0, v = 12; v < V - 4; v += 7, r++) {
+      for (let u = (r % 2) * 0.2; u < U; u += 0.42) {
+        const n = noise(u * 9 + v * 3 + (side ? 40 : 0));
+        fp(ctx, quad(pf, u, Math.min(U, u + 0.4), v, v + 6), n < 0.5 ? `rgba(0,0,0,${0.05 + n * 0.2})` : `rgba(255,245,220,${(n - 0.5) * 0.3})`, "rgba(20,12,6,.22)", 0.8);
+      }
+    }
+  } else if (style.tex !== "timber") {
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(0,0,0,.17)";
+    ctx.lineWidth = 1;
+    for (let v = 13; v < V - 4; v += 5.5) seg(ctx, pf(0, v), pf(U, v));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(255,248,230,.2)";
+    for (let v = 14.2; v < V - 4; v += 5.5) seg(ctx, pf(0, v), pf(U, v));
+    ctx.stroke();
+  }
+  const qu = side ? 0 : U - 0.2;
+  for (let i = 0, v = 10; v < V - 4; v += 7, i++) fp(ctx, quad(pf, qu, qu + 0.2, v, Math.min(V - 4, v + 6.5)), i % 2 ? "#d8cbb0" : "#bfb298", "rgba(0,0,0,.25)", 0.8);
+  fp(ctx, quad(pf, 0, U, 9.5, 11), "rgba(255,245,220,.35)");
+  for (let i = 0; i < U / 0.5; i++) {
+    const n = noise(i * 5.1 + (side ? 9 : 0));
+    fp(ctx, quad(pf, i * 0.5, Math.min(U, i * 0.5 + 0.48), 0, 9.5), `rgba(0,0,0,${0.05 + n * 0.18})`, "rgba(20,12,6,.3)", 0.8);
+  }
+  fp(ctx, quad(pf, 0, U, 0, 1.6), "rgba(0,0,0,.28)");
+  ctx.restore();
+}
+
 /** Doors and windows sit on the +y wall, the one that faces the camera. */
 function decorate(ctx: Ctx, f: Footprint, style: Style, color: string, look: BuildingLook, tier: Tier) {
   const { x, y, w, d, H } = f;
@@ -318,27 +402,33 @@ function decorate(ctx: Ctx, f: Footprint, style: Style, color: string, look: Bui
   const side = faceX(x + w, y);
   const lit = look.lit;
   const grown = tier !== "cabin";
+  const shutter = mixHex(color, "#ffffff", 0.08);
+  wallDetail(ctx, front, w, H, style, false);
+  wallDetail(ctx, side, d, H, style, true);
   const wv0 = H * 0.4;
   const wv1 = H * 0.74;
   if (style.kind === "barn") {
     barnDoors(ctx, front, w, H);
-    windowOn(ctx, side, d / 2 - 0.3, 0.6, wv0, wv1, lit);
+    windowOn(ctx, side, d / 2 - 0.3, 0.6, wv0, wv1, lit, shutter);
   } else if (style.kind === "tower") {
+    doorStep(ctx, f, w / 2 - 0.3, 0.6);
     doorOn(ctx, front, w / 2 - 0.3, 0.6, 24);
-    windowOn(ctx, front, w / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit);
-    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit);
-    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.22, H * 0.4, lit);
+    windowOn(ctx, front, w / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit, shutter);
+    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit, shutter);
+    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.22, H * 0.4, lit, shutter);
   } else if (style.kind === "hall") {
+    doorStep(ctx, f, w / 2 - 0.35, 0.7);
     doorOn(ctx, front, w / 2 - 0.35, 0.7, Math.min(26, H * 0.55));
-    windowOn(ctx, side, 0.5, 0.5, H * 0.38, H * 0.7, lit);
-    windowOn(ctx, side, Math.max(0.6, d - 1.0), 0.5, H * 0.38, H * 0.7, lit);
+    windowOn(ctx, side, 0.5, 0.5, H * 0.38, H * 0.7, lit, shutter);
+    windowOn(ctx, side, Math.max(0.6, d - 1.0), 0.5, H * 0.38, H * 0.7, lit, shutter);
     pilasters(ctx, f);
   } else {
+    doorStep(ctx, f, w / 2 - 0.35, 0.7);
     doorOn(ctx, front, w / 2 - 0.35, 0.7, Math.min(24, H * 0.5));
-    windowOn(ctx, front, 0.4, 0.55, wv0, wv1, lit);
-    windowOn(ctx, front, w - 0.95, 0.55, wv0, wv1, lit);
-    windowOn(ctx, side, d / 2 - 0.27, 0.55, wv0, wv1, lit);
-    if (grown) porch(ctx, f, color);
+    windowOn(ctx, front, 0.4, 0.55, wv0, wv1, lit, shutter);
+    windowOn(ctx, front, w - 0.95, 0.55, wv0, wv1, lit, shutter);
+    windowOn(ctx, side, d / 2 - 0.27, 0.55, wv0, wv1, lit, shutter);
+    if (tier === "house") porch(ctx, f, color);
   }
   if (grown && style.kind !== "hall" && noise(f.x * 3.1 + f.y * 1.7) < 0.55) ivy(ctx, side, d, H * 0.8, f.x + f.y);
   hangSign(ctx, f, color);
