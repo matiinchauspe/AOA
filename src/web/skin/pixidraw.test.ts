@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Container, DOMAdapter, Graphics } from "pixi.js";
+import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
 import { PixiDraw } from "./pixidraw";
 
 // Bun has no DOMMatrix, and the painter only reads its six fields back.
@@ -261,6 +261,58 @@ describe("PixiDraw", () => {
     } finally {
       DOMAdapter.set(adapter);
     }
+  });
+
+  describe("an image", () => {
+    const image = { width: 8, height: 8 } as HTMLCanvasElement;
+    const stamped = (x: number, alpha = 0.5) => (c: PixiDraw) => {
+      c.globalAlpha = alpha;
+      c.save();
+      c.translate(x, 3);
+      c.drawImage(image, -4, -4, 16, 8);
+      c.restore();
+    };
+    const withTexture = (run: (ctx: PixiDraw) => void) => {
+      const from = Texture.from;
+      Texture.from = (() => new Texture()) as never;
+      try {
+        run(new PixiDraw());
+      } finally {
+        Texture.from = from;
+      }
+    };
+
+    test("stretches over its box under the current transform and alpha", () => {
+      withTexture((ctx) => {
+        const { items } = frame(ctx, WORLD, stamped(10));
+        const sprite = (items[0] as Container).children[0] as Sprite;
+        expect(sprite).toBeInstanceOf(Sprite);
+        expect(sprite.alpha).toBe(0.5);
+        expect([sprite.x, sprite.y, sprite.scale.x, sprite.scale.y]).toEqual([6, -1, 2, 1]);
+      });
+    });
+
+    test("is kept from frame to frame while it lands in the same place, and redrawn when it moves", () => {
+      withTexture((ctx) => {
+        const [kept] = frame(ctx, WORLD, stamped(10)).items;
+        expect(frame(ctx, WORLD, stamped(10)).items[0]).toBe(kept!);
+        expect(frame(ctx, WORLD, stamped(11)).items[0]).not.toBe(kept!);
+      });
+    });
+
+    test("uploads a canvas once, however many items stamp it", () => {
+      const from = Texture.from;
+      let made = 0;
+      Texture.from = (() => (made++, new Texture())) as never;
+      try {
+        const ctx = new PixiDraw();
+        frame(ctx, WORLD, stamped(1), stamped(2));
+        frame(ctx, WORLD, stamped(3));
+        expect(made).toBe(1);
+      } finally {
+        Texture.from = from;
+      }
+    });
   });
 
   test("an item is kept even when the next one goes on drawing into the path it left open", () => {

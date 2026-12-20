@@ -37,6 +37,8 @@ export type Draw2D = Pick<
   | "strokeText"
   | "measureText"
 > & {
+  /** One stretch of a baked canvas, which `PixiDraw` keeps as a texture for as long as the canvas lives. */
+  drawImage(image: HTMLCanvasElement, dx: number, dy: number, dw: number, dh: number): void;
   fill(rule?: CanvasFillRule): void;
   clip(rule?: CanvasFillRule): void;
 };

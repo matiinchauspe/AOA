@@ -137,6 +137,7 @@ export class PixiDraw implements Draw2D {
   private readonly runs = new Map<Container, Run>();
   private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
+  private readonly images = new Map<HTMLCanvasElement, Texture>();
   private measurer: CanvasRenderingContext2D | undefined;
 
   begin() {
@@ -255,6 +256,8 @@ export class PixiDraw implements Draw2D {
     for (const list of this.held.values()) for (const h of list) h.root.destroy({ children: true });
     for (const h of [...this.holders.free, ...this.holders.used]) h.destroy();
     for (const { texture } of this.words.values()) texture.destroy(true);
+    for (const texture of this.images.values()) texture.destroy(true);
+    this.images.clear();
     for (const { gradient } of this.gradients.values()) gradient.destroy();
     this.held.clear();
     this.words.clear();
@@ -587,6 +590,15 @@ export class PixiDraw implements Draw2D {
       ? [1 / b, 0, 0, 1 / b, (Math.floor(quarter) - axd - e) / b, (Math.floor(quarterY) - ayd - f) / b]
       : [...times(times(this.m, [1, 0, 0, 1, x - axd / res, y - ayd / res]), [1 / res, 0, 0, 1 / res, 0, 0])];
     this.nodes().push({ k: "s", texture: word.texture, m: at, alpha: this.globalAlpha });
+    this.g = undefined;
+  }
+
+  /** The canvas is uploaded once and stretched over the box by the current transform; its pixels never change. */
+  drawImage(image: HTMLCanvasElement, dx: number, dy: number, dw: number, dh: number) {
+    let texture = this.images.get(image);
+    if (!texture) this.images.set(image, (texture = Texture.from(image)));
+    const at = times(this.m, [dw / image.width, 0, 0, dh / image.height, dx, dy]);
+    this.nodes().push({ k: "s", texture, m: [...at], alpha: this.globalAlpha });
     this.g = undefined;
   }
 

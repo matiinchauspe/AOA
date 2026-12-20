@@ -257,7 +257,7 @@ function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined)
     case "dust":
       return drawDust(ctx, item.puffs);
     case "smoke":
-      return drawSmoke(ctx, item.puffs, item.dark, item.warm, item.day);
+      return drawSmoke(ctx, item);
     case "prop":
       return item.prop.draw(ctx);
     case "forge":

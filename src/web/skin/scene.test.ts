@@ -726,6 +726,34 @@ describe("a workshop's chimney smokes by the agents working inside", () => {
     expect(column!.role).toBe("information");
   });
 
+  test("a quality step keeps the plume and its shape, and drops only the extra layers", () => {
+    const crew = [agent(0, working), agent(1, working)];
+    const others = village.apprentices.filter((a) => a.project !== home.project);
+    const smokeAt = (step: number) =>
+      sceneList({ ...village, apprentices: [...others, ...crew] }, { open: new Map(), now: NOON }, { size: SIZE, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(22), labels, step }, measure).items.flatMap(
+        (item) => (item.kind === "smoke" && item.mouth[0] === mouth[0] && item.mouth[1] === mouth[1] ? [item] : []),
+      );
+    const [full] = smokeAt(0);
+    for (const step of [1, 3, 5]) {
+      const [cut] = smokeAt(step);
+      expect([cut!.role, cut!.plume, cut!.puffs.length]).toEqual(["information", "column", full!.puffs.length]);
+    }
+    expect([full!.rich, smokeAt(1)[0]!.rich]).toEqual([true, false]);
+  });
+
+  test("by night the plume is lit from the chimney and by day it is shaded instead", () => {
+    const crew = [agent(0, working)];
+    const others = village.apprentices.filter((a) => a.project !== home.project);
+    const lightOf = (hour: number) => {
+      const { items } = listAt({ x: 0, y: 0, zoom: 1 }, hour, { ...village, apprentices: [...others, ...crew] });
+      const [item] = items.flatMap((i) => (i.kind === "smoke" && i.mouth[0] === mouth[0] && i.mouth[1] === mouth[1] ? [i] : []));
+      return { warm: item!.warm, day: item!.day };
+    };
+    expect(lightOf(12)).toEqual({ warm: 0, day: 1 });
+    expect(lightOf(23).warm).toBeGreaterThan(0.5);
+    expect(lightOf(23).day).toBeLessThan(0.5);
+  });
+
   test("an agent that waits, or has ended, adds no smoke", () => {
     expect(plumeWith([agent(0, { ended: false, waitingForHuman: true }), agent(1, { ended: true, waitingForHuman: false })])).toEqual([]);
     expect(plumeWith([agent(0, working), agent(1, { ended: false, waitingForHuman: true })])[0]!.plume).toBe("thread");

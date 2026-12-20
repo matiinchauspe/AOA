@@ -3,8 +3,11 @@ const SWAY = 0.045;
 /** Pixi keeps a tree's last drawing while its lean rounds to the same step, so a calm tree costs nothing. */
 const STEP = 1 / 320;
 
+/** How hard the wind blows over a tile at a moment, 0 to 1: trees lean with it and chimney smoke drifts on it. */
+export const gustAt = (x: number, y: number, seconds: number): number => 0.5 + 0.5 * Math.sin(seconds * 0.4 - (x + y) * 0.09);
+
 export function leanAt(x: number, y: number, seconds: number): number {
-  const gust = 0.5 + 0.5 * Math.sin(seconds * 0.4 - (x + y) * 0.09);
+  const gust = gustAt(x, y, seconds);
   const flutter = Math.sin(seconds * 1.5 + (x + y) * 0.35);
   return Math.round((SWAY * (0.35 + 0.65 * gust + 0.3 * gust * flutter)) / STEP) * STEP;
 }

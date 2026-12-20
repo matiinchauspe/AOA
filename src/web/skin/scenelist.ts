@@ -51,13 +51,13 @@ import { campOutline, campProps, forgeProps, sceneryProp, yardProps, type Foot, 
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
-import { chimneyMouth, plumeOf, smokePuffs, type Plume, type Puff } from "./smoke";
+import { chimneyMouth, plumeOf, smokePuffs, type Plan, type Plume } from "./smoke";
 import type { Caster } from "./shadows";
 import { markScale, waveAt, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
 import { dustPuffs, type Dust } from "./dust";
 import { groundTexture, sceneryOf, treesOf, type GroundTexture, type Tree } from "./terrain";
-import { leanAt, WIND_ZOOM } from "./wind";
+import { gustAt, leanAt, WIND_ZOOM } from "./wind";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 import type { Spell } from "./weather";
 import { wornPaths, type WornPath } from "./wear";
@@ -144,7 +144,7 @@ type Paint =
   | World<{ kind: "building"; workshop: Workshop; look: BuildingLook; scaffold?: { f: Footprint; age: number } }>
   | World<{ kind: "weeds"; project: string; f: Footprint; style: Style; seed: number; cover: number; open: number; lod: boolean }>
   | World<{ kind: "dust"; puffs: Dust[] }>
-  | World<{ kind: "smoke"; puffs: Puff[]; mouth: Pt; plume: Exclude<Plume, "none">; dark: boolean; warm: number; day: number }>
+  | World<{ kind: "smoke" } & Plan>
   | World<{ kind: "prop"; prop: Prop }>
   | World<{ kind: "forge"; crew: Workshop[]; look: ForgeLook }>
   | World<{ kind: "lean-to"; at: { x: number; y: number }; hot: boolean; seconds: number; open: number }>
@@ -424,21 +424,24 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     entries.push({ depth: prop.depth, item: world({ kind: "prop", space: "world", prop }, role) });
     if (prop.cast && !lod) casters.push(prop.cast);
   };
-  const smoke = (depth: number, mouth: Pt, seed: number, plume: Plume, dark: boolean) => {
+  /** `tile` is the chimney's spot on the ground, where the wind that bends its plume is read. */
+  const smoke = (depth: number, mouth: Pt, tile: Pt, seed: number, plume: Plume, dark: boolean) => {
     if (plume === "none") return;
-    entries.push({ depth, item: world({ kind: "smoke", space: "world", puffs: smokePuffs(mouth, ambientMs, seed, plume, dark), mouth, plume, dark, warm: lit ? light.night : 0, day: 1 - light.night }) });
+    const wind = swaying ? (at: number) => gustAt(tile[0], tile[1], at) : undefined;
+    const puffs = smokePuffs(mouth, ambientMs, seed, plume, dark, wind);
+    entries.push({ depth, item: world({ kind: "smoke", space: "world", puffs, mouth, plume, dark, warm: lit ? light.night : 0, day: 1 - light.night, rich: swaying }) });
   };
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
     if (workshop.inForge || !visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
     scenery.yards.get(yardKeyOf(workshop))?.forEach((prop) => stand(prop));
     if (lod || styleFor(workshop).kind === "hall") continue;
-    smoke(buildingDepth(workshop) + 0.5, chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3), f.x * 0.37 + f.y * 0.11, plumeOf(crewWorking.get(workshop.project) ?? 0), false);
+    smoke(buildingDepth(workshop) + 0.5, chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3), [f.x + f.w * 0.78, f.y + f.d * 0.3], f.x * 0.37 + f.y * 0.11, plumeOf(crewWorking.get(workshop.project) ?? 0), false);
   }
   plazaProps(ambientMs).forEach((prop) => stand(prop));
   marketProps(marketsFor(village.world), ambientMs, (m) => grounded(iso(m.at.x, m.at.y))).forEach((prop) => stand(prop));
   if (!lod) {
-    smoke(OVEN.x + OVEN.y + OVEN.d + 0.5, ovenMouth(), 0.43, "column", false);
+    smoke(OVEN.x + OVEN.y + OVEN.d + 0.5, ovenMouth(), [OVEN.x + OVEN.w * 0.72, OVEN.y + OVEN.d * 0.3], 0.43, "column", false);
     early.push({ kind: "oven", at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
   }
   if (forgeCrew.length > 0) {
@@ -448,7 +451,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
       (scenery.forge ??= forgeProps(scenery.keepOff, scenery.taken)).forEach((prop) => stand(prop));
       const forged = plumeOf(forgeCrew.reduce((sum, m) => sum + (crewWorking.get(m.project) ?? 0), 0));
-      if (!lod) for (const c of FORGE_CHIMNEYS) smoke(forgeDepth + 0.5, chimneyMouth(FORGE_BODY, c.x, c.y), c.y * 0.21, forged, true);
+      if (!lod) for (const c of FORGE_CHIMNEYS) smoke(forgeDepth + 0.5, chimneyMouth(FORGE_BODY, c.x, c.y), [c.x, c.y], c.y * 0.21, forged, true);
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       const working = new Set(crewWorking.keys());
       // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
