@@ -56,6 +56,7 @@ import { ownerOf, type Owner } from "./owner";
 import { groundTexture, sceneryOf, type GroundTexture } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 import type { Spell } from "./weather";
+import { wornPaths, type WornPath } from "./wear";
 import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
 
 export interface Labels {
@@ -128,6 +129,7 @@ export type PlateItem =
 
 type Paint =
   | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean }>
+  | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Spot; lit: boolean }>
@@ -589,6 +591,8 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
 
   const items: SceneItem[] = sky.filter((item) => item.slot === "sky");
   items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod }));
+  const worn = wornPaths(village);
+  if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
   if (light.sun.strength > 0) items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));

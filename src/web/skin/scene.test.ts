@@ -471,6 +471,32 @@ describe("a quality step turns decoration off, never information", () => {
     }
   });
 
+  describe("worn paths", () => {
+    const shop = village.workshops.find((w) => !w.inForge)!;
+    const worn: Village = { ...village, memory: { wear: { [shop.project]: 0.6 }, lastActive: {} } };
+    const wearAt = (from: Village, zoom: number, step: number) =>
+      sceneList(from, { open: new Map(), now: NOON }, { size: SIZE, camera: { x: 0, y: 0, zoom }, light: skyAt(12), labels, step }, measure).items.filter((item) => item.kind === "path-wear");
+
+    test("are information, drawn at every step", () => {
+      for (const step of [0, 1, 2, 3, 4, 5]) {
+        const items = wearAt(worn, 0.78, step);
+        expect(items.length).toBe(1);
+        expect(items[0]!.role).toBe("information");
+      }
+    });
+
+    test("are absent from a village that remembers no wear", () => {
+      expect(wearAt(village, 0.78, 0)).toEqual([]);
+      expect(wearAt({ ...village, memory: { wear: {}, lastActive: { [shop.project]: 1 } } }, 0.78, 0)).toEqual([]);
+    });
+
+    test("drop to the cheap look when zoomed far out", () => {
+      const lod = (zoom: number) => (wearAt(worn, zoom, 0)[0] as Extract<SceneItem, { kind: "path-wear" }>).lod;
+      expect(lod(0.25)).toBe(true);
+      expect(lod(0.78)).toBe(false);
+    });
+  });
+
   test("each step drops its own decoration and every earlier step's, in the spec's order", () => {
     for (const { hour, zoom } of views) {
       const full = at(hour, zoom, 0);

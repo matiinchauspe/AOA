@@ -18,6 +18,7 @@ import { drawLakeLife } from "./siteprops";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
 import { paintGround } from "./terrain";
+import { drawWornPaths } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -295,6 +296,8 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
   if (isStanding(item)) return paintStanding(ctx, item, glows);
   if (isLabel(item)) return paintLabel(ctx, item);
   switch (item.kind) {
+    case "path-wear":
+      return drawWornPaths(ctx, item.paths, item.lod);
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
     case "owner-line":

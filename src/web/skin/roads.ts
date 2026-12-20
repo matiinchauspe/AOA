@@ -10,6 +10,8 @@ export type { Spot };
 export interface Roads {
   avenue: Spot[];
   lanes: Spot[][];
+  /** The scatter slot each lane belongs to, in `lanes` order. */
+  laneSlots: number[];
   footpaths: [Spot, Spot][];
   trails: [Spot, Spot][];
   /** Where villagers cross open grass to reach a path: walked, never drawn. */
@@ -93,6 +95,7 @@ function build(village: Village): Roads {
   for (let i = 1; i < avenueIds.length; i++) connect(graph, avenueIds[i - 1]!, avenueIds[i]!);
 
   const lanes: Spot[][] = [];
+  const laneSlots: number[] = [];
   const crossings: Spot[] = [];
   const laneIds = new Map<number, number[]>();
   const own = village.workshops.filter((w) => !w.inForge).map((w) => ({ w, slot: scatterIndexOf(w.plot) }));
@@ -123,6 +126,7 @@ function build(village: Village): Roads {
     connect(graph, end, nearest(graph, graph.nodes[end]!, among));
     laneIds.set(slot, ids);
     lanes.push(line);
+    laneSlots.push(slot);
   }
 
   const footpaths: [Spot, Spot][] = [];
@@ -180,6 +184,7 @@ function build(village: Village): Roads {
   return {
     avenue,
     lanes,
+    laneSlots,
     footpaths,
     trails,
     grass,

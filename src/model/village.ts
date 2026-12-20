@@ -3,6 +3,7 @@ import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
 import { doorOf, FORGE_DOOR, SITES_OF } from "./pockets";
 import { outskirtsAt, scatterPlot, scatterSlot, seedOf, type Plot } from "./scatter";
+import type { VillageMemory } from "./memory";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
 import { recordCall, type TradeBook } from "./trade";
@@ -55,6 +56,8 @@ export interface Village {
   policy?: Policy;
   /** Bands of the scatter in use, at least one: the resource sites lie one band beyond them. */
   world: number;
+  /** Absent in tests and on a server with no home. */
+  memory?: VillageMemory;
 }
 
 /** Where each project stands, kept between runs: a new project never moves an existing one. */

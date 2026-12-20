@@ -6,7 +6,7 @@ const SKY = ["night", "shadows", "cloud-shadows", "flock", "butterfly", "tint", 
 
 /** What `?layer=` paints alone, so the parity check can hold one part of the scene to a reference at a time. */
 export const LAYERS = {
-  ground: ["ground"],
+  ground: ["ground", "path-wear"],
   buildings: BUILDINGS,
   props: PROPS,
   agents: AGENTS,
