@@ -55,6 +55,7 @@ import { markScale, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
 import { groundTexture, sceneryOf, type GroundTexture } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
+import type { Spell } from "./weather";
 import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
 
 export interface Labels {
@@ -94,6 +95,7 @@ export interface Frame {
   size: Size;
   camera: Camera;
   light: Light;
+  weather?: Spell;
   labels: Labels;
   shown?: number;
   /** In px from each screen edge. */
@@ -571,6 +573,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     posts: postsOf(village),
     lights: [...early, ...entries.flatMap((entry) => entry.lights ?? [])],
     desks: entries.flatMap((entry) => entry.desks ?? []),
+    weather: view.weather,
   });
 
   const people: PersonHit[] = [];

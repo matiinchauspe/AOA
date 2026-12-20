@@ -165,6 +165,12 @@ class PixiEngine implements WorldEngine {
         case "grade":
           sky.gradeOf(into, item, width, height);
           break;
+        case "rain":
+          sky.rain(into, item, width, height, dpr);
+          break;
+        case "fog":
+          sky.fogOf(into, item, width, height, dpr);
+          break;
         case "vignette":
           sky.vignetteOf(into, item, size, width, height);
           break;

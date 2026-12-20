@@ -100,3 +100,30 @@ describe("the sky-and-light draw list", () => {
     expect(skyList(input(12, { lod: true })).some((item) => item.kind === "flock")).toBe(false);
   });
 });
+
+describe("weather in the sky list", () => {
+  const spells = [{ kind: "rain", k: 1 }, { kind: "fog", k: 0.5 }] as const;
+
+  test("rain and fog are decoration at drop step 1, at every hour and zoom", () => {
+    for (const spell of spells) {
+      for (const hour of HOURS) {
+        for (const lod of [false, true]) {
+          const found = skyList(input(hour, { lod, weather: spell })).filter((item) => item.kind === spell.kind);
+          expect(found.map((item) => item.role === "decoration" && item.step)).toEqual([1]);
+        }
+      }
+    }
+  });
+
+  test("with no weather, neither is listed", () => {
+    expect(everyList().some((list) => list.some((item) => item.kind === "rain" || item.kind === "fog"))).toBe(false);
+  });
+
+  test("a spell never touches information: the rest of the list is the same", () => {
+    for (const spell of spells) {
+      const without = skyList(input(12));
+      const withSpell = skyList(input(12, { weather: spell })).filter((item) => item.kind !== spell.kind);
+      expect(withSpell).toEqual(without);
+    }
+  });
+});

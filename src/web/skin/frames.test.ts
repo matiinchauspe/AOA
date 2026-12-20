@@ -9,13 +9,14 @@ const idleDay: Liveliness = {
   sinceAlert: undefined,
   sinceStir: 0,
   lit: false,
+  weathered: false,
   owned: 0,
   zoom: 1,
   typing: false,
   restless: () => false,
 };
 
-const smallMotion: Partial<Liveliness>[] = [{ restless: () => true }, { lit: true }, { owned: 1 }, {}];
+const smallMotion: Partial<Liveliness>[] = [{ restless: () => true }, { lit: true }, { weathered: true }, { owned: 1 }, {}];
 const realEvents: Partial<Liveliness>[] = [{ walks: 1 }, { beats: 1 }, { moving: true }, { sinceAlert: 0 }];
 
 describe("small, repeating motion draws at the ambient pace", () => {
@@ -24,7 +25,7 @@ describe("small, repeating motion draws at the ambient pace", () => {
   });
 
   test("a bobbing agent or a lit night asks even from the far view, where clouds and birds are not drawn", () => {
-    for (const over of [{ restless: () => true }, { lit: true }]) expect(paceOf({ ...idleDay, ...over, zoom: 0.2 })).toBe("ambient");
+    for (const over of [{ restless: () => true }, { lit: true }, { weathered: true }]) expect(paceOf({ ...idleDay, ...over, zoom: 0.2 })).toBe("ambient");
   });
 
   test("zoomed out to the far view with nothing moving, the village rests", () => {

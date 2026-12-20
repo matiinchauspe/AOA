@@ -14,6 +14,7 @@ export interface Liveliness {
   sinceStir: number;
   /** Lanterns lit: fireflies drift all night. */
   lit: boolean;
+  weathered: boolean;
   /** The owner line's dashes march. */
   owned: number;
   zoom: number;
@@ -48,7 +49,7 @@ export function paceOf(v: Liveliness): Pace {
       : v.sinceStir >= UNATTENDED_MS
         ? "asleep"
         : // Clouds, birds, critters and smoke drift whenever the near view draws them, so only the far view can rest.
-          v.lit || v.owned > 0 || v.zoom >= LOD_ZOOM || v.restless()
+          v.lit || v.weathered || v.owned > 0 || v.zoom >= LOD_ZOOM || v.restless()
           ? "ambient"
           : "rest";
   return v.typing && (pace === "every" || pace === "ambient") ? "typing" : pace;

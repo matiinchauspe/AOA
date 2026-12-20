@@ -21,6 +21,7 @@ import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
 import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
+import { parseWeather } from "./skin/weather";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
 import { AgentHead } from "./rail/AgentHead";
 import { Rail } from "./rail/Rail";
@@ -73,6 +74,7 @@ export function App() {
   const [focus, setFocus] = useState<{ id: string; seq: number } | { project: string; seq: number } | undefined>();
   const [roofsOff, setRoofsOff] = useState(false);
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
+  const [weather] = useState(() => parseWeather(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted(storage()));
   const [overlay, setOverlay] = useState<"sheet" | "history" | undefined>();
@@ -266,6 +268,7 @@ export function App() {
             lang={lang}
             roofsOff={roofsOff}
             hour={devHour}
+            weather={weather}
             selected={selected?.project}
             selectedApprentice={terminal.open?.apprenticeId}
             onSelect={openApprentice}

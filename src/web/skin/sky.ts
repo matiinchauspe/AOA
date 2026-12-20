@@ -4,8 +4,9 @@ import { cloudBodiesAt, cloudShadowsAt, type CloudBodies, type ShadowPuff } from
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { iso, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
+import { banksAt, dropsAt, veilOf, type Bank, type Drop, type Spell, type Veil } from "./weather";
 
-/** 1 small moving things, 2 water, 3 clouds and vignette, 4 ambient lights, 5 sun shadows. */
+/** 1 small moving things and weather, 2 water, 3 clouds and vignette, 4 ambient lights, 5 sun shadows. */
 export type Step = 1 | 2 | 3 | 4 | 5;
 
 export type Role = { role: "information" } | { role: "decoration"; step: Step };
@@ -48,6 +49,8 @@ type Paint =
   | { kind: "tint"; slot: "screen"; color: string }
   | { kind: "grade"; slot: "screen"; of: "day" | "night"; grade: Grade }
   | { kind: "clouds"; slot: "screen"; bodies: CloudBodies }
+  | { kind: "rain"; slot: "screen"; veil: Veil; drops: Drop[] }
+  | { kind: "fog"; slot: "screen"; veil: Veil; banks: Bank[] }
   | { kind: "firefly"; slot: "screen"; at: Pt; radius: number; k: number }
   | { kind: "glow"; slot: "screen"; of: GlowOf; at: Pt; radius: number; alpha: number; rgb: string; squash: number; haze?: { radius: number; alpha: number } }
   | { kind: "lamps"; slot: "screen"; radius: number; alpha: number; rgb: string }
@@ -69,6 +72,8 @@ export interface SkyInput {
   posts: readonly { x: number; y: number }[];
   lights: readonly LightSource[];
   desks: readonly DeskScreen[];
+  /** The clock's, never the village's: weather means nothing about the projects. */
+  weather?: Spell;
 }
 
 const INFORMATION = { role: "information" } as const;
@@ -98,6 +103,9 @@ export function skyList(input: SkyInput): SkyItem[] {
   // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
   const bodies = cloudBodiesAt(input.ambient.clouds, seconds, radius, light, zoom, visible);
   if (bodies) items.push({ kind: "clouds", slot: "screen", bodies, ...drop(3) });
+  const { weather } = input;
+  if (weather?.kind === "rain") items.push({ kind: "rain", slot: "screen", veil: veilOf("rain", weather.k, n), drops: dropsAt(seconds, size, weather.k, n), ...drop(1) });
+  if (weather?.kind === "fog") items.push({ kind: "fog", slot: "screen", veil: veilOf("fog", weather.k, n), banks: banksAt(seconds, camera, size, radius, weather.k, n), ...drop(1) });
   const finish = nightFinish(n);
   if (finish) items.push({ kind: "grade", slot: "screen", of: "night", grade: finish, ...INFORMATION });
 

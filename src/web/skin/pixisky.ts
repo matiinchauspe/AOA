@@ -5,6 +5,7 @@ import type { Rgb } from "./colors";
 import type { WorldTransform } from "./engine";
 import type { SkyItem } from "./sky";
 import { VIGNETTE_INK, vignetteRing } from "./skypaint";
+import { RAIN_SLANT, type Veil } from "./weather";
 
 extensions.add(ColorBlend);
 
@@ -62,14 +63,35 @@ class Pool {
   }
 }
 
+const DROP_W = 3;
+const DROP_H = 32;
+
+function streak(): Texture {
+  return bake(DROP_W, DROP_H, (g) => {
+    const ramp = g.createLinearGradient(0, 0, 0, DROP_H);
+    ramp.addColorStop(0, "rgba(255,255,255,0)");
+    ramp.addColorStop(1, "rgba(255,255,255,1)");
+    g.fillStyle = ramp;
+    g.fillRect(1, 0, 1.4, DROP_H);
+  });
+}
+
 export class PixiSky {
   private readonly sprites = new Pool();
+  /** Its own pool: the drops are rotated, and a sprite handed on keeps its rotation. */
+  private readonly drops = new Pool();
   private readonly puffs = new Pool();
   private readonly glow = radial([
     [0, 1],
     [1, 0],
   ]);
   private readonly shadow = radial(SHADOW_STOPS);
+  private readonly fog = radial([
+    [0, 0.85],
+    [0.5, 0.35],
+    [1, 0],
+  ]);
+  private readonly streak = streak();
   private readonly feathers = new Map<number, Texture>();
   private readonly grades = new Map<string, { key: string; texture: Texture }>();
   private vignette: { key: string; texture: Texture } | undefined;
@@ -77,6 +99,36 @@ export class PixiSky {
 
   begin() {
     this.sprites.release();
+    this.drops.release();
+  }
+
+  private veilOf(into: Container, veil: Veil, width: number, height: number) {
+    const sprite = this.cover(this.sprites.take(into, Texture.WHITE), width, height);
+    sprite.tint = hexOf(veil.rgb);
+    sprite.alpha = veil.alpha;
+  }
+
+  rain(into: Container, item: Item<"rain">, width: number, height: number, dpr: number) {
+    this.veilOf(into, item.veil, width, height);
+    for (const { x, y, len, alpha } of item.drops) {
+      const drop = this.drops.take(into, this.streak);
+      drop.anchor.set(0.5, 1);
+      drop.rotation = RAIN_SLANT;
+      drop.tint = 0xdce8ff;
+      drop.alpha = alpha;
+      drop.position.set(x * dpr, y * dpr);
+      drop.setSize(1.8 * dpr, len * dpr);
+    }
+  }
+
+  fogOf(into: Container, item: Item<"fog">, width: number, height: number, dpr: number) {
+    this.veilOf(into, item.veil, width, height);
+    for (const { x, y, w, h, alpha } of item.banks) {
+      const bank = this.sprites.take(into, this.fog);
+      bank.alpha = alpha;
+      bank.position.set(x * dpr, y * dpr);
+      bank.setSize(w * dpr, h * dpr);
+    }
   }
 
   cloudShadows(into: Container, { puffs }: Item<"cloud-shadows">, world: WorldTransform) {
@@ -201,10 +253,11 @@ export class PixiSky {
 
   destroy() {
     this.sprites.destroy();
+    this.drops.destroy();
     this.puffs.destroy();
     this.veil.root.destroy();
     this.veil.layer.destroy(true);
-    for (const texture of [this.glow, this.shadow, ...this.feathers.values(), ...[...this.grades.values()].map((g) => g.texture)]) texture.destroy(true);
+    for (const texture of [this.glow, this.shadow, this.fog, this.streak, ...this.feathers.values(), ...[...this.grades.values()].map((g) => g.texture)]) texture.destroy(true);
     this.vignette?.texture.destroy(true);
   }
 }
