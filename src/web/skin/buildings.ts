@@ -13,11 +13,19 @@ export const STUB = 9;
 export const ROOF_LIFT = 44;
 export const OUTLINE = "rgba(30,18,10,.45)";
 
+/**
+ * Shingle tiles and wall courses cost a path per tile and per block, and they are unreadable at the
+ * zoom a village is first shown at (about 0.36). Below this they only slow the pan down.
+ */
+export const FINE_ZOOM = 1;
+
 export interface BuildingLook {
   /** 0 closed, 1 fully cut away. */
   open: number;
   lit: boolean;
   lod: boolean;
+  /** Zoomed in past `FINE_ZOOM`, where tiles and courses can be seen. */
+  fine: boolean;
   highlight: "none" | "hover" | "selected";
   inside?: Inside;
 }
@@ -272,10 +280,10 @@ function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
 }
 
 /** `near` marks the slopes the camera sees; the others sit behind them and stay plain. */
-function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean, near = false) {
+function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean, fine: boolean, near = false) {
   fp(ctx, [e0, e1, r1, r0], shade(color, f), "rgba(25,12,6,.5)");
   if (lod || !near) return;
-  shingles(ctx, e0, e1, r1, r0);
+  if (fine) shingles(ctx, e0, e1, r1, r0);
   fp(ctx, [e0, e1, [e1[0], e1[1] + 3.5], [e0[0], e0[1] + 3.5]], shade(color, 0.45), "rgba(0,0,0,.4)", 0.8);
 }
 
@@ -350,24 +358,24 @@ function roofTrim(ctx: Ctx, f: Footprint, style: Style, color: string) {
   ctx.lineCap = "butt";
 }
 
-export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: boolean) {
+export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: boolean, fine: boolean) {
   const { x, y, w, d, H, rh } = f;
   const o = 0.28;
   const top = H + rh;
   if (style.roof === "gableX") {
-    slope(ctx, iso(x - o, y - o, H - 4), iso(x + w, y - o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 0.72, lod);
+    slope(ctx, iso(x - o, y - o, H - 4), iso(x + w, y - o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 0.72, lod, fine);
     fp(ctx, [iso(x + w, y, H), iso(x + w, y + d, H), iso(x + w, y + d / 2, top - 1)], shade(style.wall, style.kind === "hall" ? 0.85 : 0.68), OUTLINE);
-    slope(ctx, iso(x - o, y + d + o, H - 4), iso(x + w, y + d + o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 1, lod, true);
+    slope(ctx, iso(x - o, y + d + o, H - 4), iso(x + w, y + d + o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 1, lod, fine, true);
     ctx.beginPath();
     ctx.strokeStyle = shade(color, 0.55);
     ctx.lineWidth = 3;
     seg(ctx, iso(x - o, y + d / 2, top), iso(x + w, y + d / 2, top));
     ctx.stroke();
   } else if (style.roof === "gableY") {
-    slope(ctx, iso(x - o, y - o, H - 4), iso(x - o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.9, lod);
+    slope(ctx, iso(x - o, y - o, H - 4), iso(x - o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.9, lod, fine);
     fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w / 2, y + d, top - 1)], shade(style.wall, 0.88), OUTLINE);
     if (lod) roundVent(ctx, iso(x + w / 2, y + d, H + rh * 0.45), true);
-    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod, true);
+    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod, fine, true);
     ctx.beginPath();
     ctx.strokeStyle = shade(color, 0.5);
     ctx.lineWidth = 3;
@@ -376,10 +384,10 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
   } else {
     const apex = iso(x + w / 2, y + d / 2, top);
     const e = (a: number, b: number) => iso(a, b, H - 4);
-    slope(ctx, e(x - o, y - o), e(x + w + o, y - o), apex, apex, color, 0.8, lod);
-    slope(ctx, e(x - o, y + d + o), e(x - o, y - o), apex, apex, color, 0.9, lod);
-    slope(ctx, e(x - o, y + d + o), e(x + w + o, y + d + o), apex, apex, color, 1, lod, true);
-    slope(ctx, e(x + w + o, y + d + o), e(x + w + o, y - o), apex, apex, color, 0.7, lod, true);
+    slope(ctx, e(x - o, y - o), e(x + w + o, y - o), apex, apex, color, 0.8, lod, fine);
+    slope(ctx, e(x - o, y + d + o), e(x - o, y - o), apex, apex, color, 0.9, lod, fine);
+    slope(ctx, e(x - o, y + d + o), e(x + w + o, y + d + o), apex, apex, color, 1, lod, fine, true);
+    slope(ctx, e(x + w + o, y + d + o), e(x + w + o, y - o), apex, apex, color, 0.7, lod, fine, true);
   }
   if (!lod) roofTrim(ctx, f, style, color);
 }
@@ -506,7 +514,7 @@ function sails(ctx: Ctx, f: Footprint) {
 }
 
 /** Clipped to the wall: the eave's shade, courses, quoins and the base course. */
-function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side: boolean) {
+function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side: boolean, fine: boolean) {
   ctx.save();
   fp(ctx, quad(pf, 0, U, 0, V), null);
   ctx.clip();
@@ -517,7 +525,7 @@ function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side
   g.addColorStop(0, "rgba(0,0,0,.42)");
   g.addColorStop(1, "rgba(0,0,0,0)");
   fp(ctx, quad(pf, 0, U, V - 14, V - 3), g);
-  if (style.tex === "stone") {
+  if (fine && style.tex === "stone") {
     const blocks = new Tint();
     for (let r = 0, v = 12; v < V - 4; v += 7, r++) {
       for (let u = (r % 2) * 0.2; u < U; u += 0.42) {
@@ -526,7 +534,7 @@ function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side
       }
     }
     blocks.flush(ctx, "rgba(20,12,6,.22)");
-  } else if (style.tex !== "timber") {
+  } else if (fine && style.tex !== "timber") {
     ctx.beginPath();
     ctx.strokeStyle = "rgba(0,0,0,.17)";
     ctx.lineWidth = 1;
@@ -555,8 +563,8 @@ function decorate(ctx: Ctx, f: Footprint, style: Style, color: string, look: Bui
   const lit = look.lit;
   const grown = tier !== "cabin";
   const shutter = mixHex(color, "#ffffff", 0.08);
-  wallDetail(ctx, front, w, H, style, false);
-  wallDetail(ctx, side, d, H, style, true);
+  wallDetail(ctx, front, w, H, style, false, look.fine);
+  wallDetail(ctx, side, d, H, style, true, look.fine);
   const wv0 = H * 0.4;
   const wv1 = H * 0.74;
   if (style.kind === "barn") {
@@ -852,7 +860,7 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
     interior: () => interior(ctx, f, style, look.inside, look.lod),
     decorate: () => decorate(ctx, f, style, color, look, workshop.tier),
     crown: () => {
-      roof(ctx, f, style, roofColor(color), look.lod);
+      roof(ctx, f, style, roofColor(color), look.lod, look.fine);
       if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3, look.lod);
       if (style.kind !== "hall" && workshop.tier === "hall") chimney(ctx, f, x + w * 0.2, y + d * 0.3, look.lod);
       if (style.kind === "mill" && !look.lod) sails(ctx, f);

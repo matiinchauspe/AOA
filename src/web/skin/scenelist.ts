@@ -11,7 +11,7 @@ import { carryFor, type Carry } from "./carry";
 import { mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, doorGlow, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, doorGlow, FINE_ZOOM, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { hash, TRIBELESS } from "./colors";
 import { coverOf } from "../../model/weeds";
@@ -277,6 +277,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const { size, camera, light } = view;
   const zoom = camera.zoom;
   const lod = zoom < LOD_ZOOM;
+  const fine = zoom >= FINE_ZOOM;
   /** Wind, dust and flags only move while decoration of step 1 is still drawn. */
   const swaying = (view.step ?? 0) < 1;
   const radius = islandRadius(village);
@@ -392,7 +393,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       depth,
       lights: windows ? [...windowGlows(workshop).map((at): LightSource => ({ kind: "window", at, radius: 34 })), { kind: "door", at: doorGlow(workshop), radius: 46, squash: 0.45, alpha: 0.3 }] : undefined,
       desks: inside && screenGlows(workshop, inside.desks).map(({ at, rgb }) => ({ at, rgb, k: open })),
-      item: world({ kind: "building", space: "world", workshop, look: { open, lit: windows, lod, highlight, inside }, scaffold: grownAt === undefined ? undefined : { f, age: (now - grownAt) / 1000 } }),
+      item: world({ kind: "building", space: "world", workshop, look: { open, lit: windows, lod, fine, highlight, inside }, scaffold: grownAt === undefined ? undefined : { f, age: (now - grownAt) / 1000 } }),
       occluder: { depth, shapes: silhouetteOf(f, styleFor(workshop), open).map((shape) => shape.map(asScreen)) },
       mark: open < 0.98 ? { kind: "flag", at: asScreen([px, py - open * ROOF_LIFT]), color: colorOf(workshop), depth, alpha: 1 - open } : undefined,
       buildings: [{ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) }],
@@ -467,7 +468,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       entries.push({
         depth: forgeDepth,
         lights,
-        item: world({ kind: "forge", space: "world", crew: forgeCrew, look: { open, lit, lod, working, staffed, seconds, hover: state.hover, selected: state.selected } }),
+        item: world({ kind: "forge", space: "world", crew: forgeCrew, look: { open, lit, lod, fine, working, staffed, seconds, hover: state.hover, selected: state.selected } }),
         occluder: { depth: forgeDepth, shapes: forgeSilhouette(open).map((shape) => shape.map(asScreen)) },
         buildings: forgeHits(forgeCrew, open).map((hit) => ({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) })),
       });
