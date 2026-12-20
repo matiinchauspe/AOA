@@ -78,6 +78,10 @@ describe("a tree's form", () => {
     expect(log.filter((c) => c.op === "fill" && c.fill === "rgba(0,0,0,.14)")).toHaveLength(4);
   });
 
+  test("every shape is filled with a colour, on either side of the origin", () => {
+    for (const kind of [0, 1]) for (const [x, y] of [[-9, -4], [-3, 7], [6, -8], [5, 5]]) expect(calls(kind, x!, y!).every((c) => c.op !== "fill" || /^(#|rgba)/.test(c.fill ?? ""))).toBe(true);
+  });
+
   test("blossoms come only to some oaks, and four at a time", () => {
     const blossoms = Array.from({ length: 40 }, (_, i) => calls(1, i * 1.7, i * 0.9).filter((c) => c.op === "fill" && c.fill === "#f29bb5").length);
     expect(new Set(blossoms)).toEqual(new Set([0, 4]));

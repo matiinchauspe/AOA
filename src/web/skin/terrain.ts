@@ -92,7 +92,7 @@ export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: numb
     ctx.rotate(lean);
     ctx.translate(-px, -py);
   }
-  if (round) oak(ctx, px, py, size, Math.round(x * 31 + y * 17));
+  if (round) oak(ctx, px, py, size, Math.abs(Math.round(x * 31 + y * 17)));
   else pine(ctx, px, py, size);
   if (lean !== 0) ctx.restore();
 }
