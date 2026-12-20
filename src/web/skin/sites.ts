@@ -253,7 +253,7 @@ const MIXES: readonly (readonly (readonly Species[])[])[] = (() => {
   }
   return out;
 })();
-/** Coprime with the number of mixes, so consecutive clearings are far apart in the list and none repeats before it runs out. */
+/** Coprime with the mix count, so no clearing repeats a mix before the list runs out. */
 const MIX_STRIDE = [7, 11, 13, 5].find((p) => MIXES.length % p !== 0)!;
 
 /** Which groups a clearing holds; an extra one holds two more. */

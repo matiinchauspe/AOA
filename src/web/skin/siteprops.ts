@@ -67,7 +67,7 @@ function drawMine(ctx: Ctx, m: Block) {
   }
 }
 
-/** The game of every hunting ground in view, `t` in seconds; with `still` each stands where it would at 0, never mid-stride. */
+/** `still` freezes each animal at its time-0 spot, never mid-stride. */
 export function gameProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t: number, still: boolean): Prop[] {
   const props: Prop[] = [];
   for (const site of sites) {

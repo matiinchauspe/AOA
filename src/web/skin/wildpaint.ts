@@ -32,7 +32,7 @@ const HARE: Pal = { back: "#7a6446", mid: "#a28866", light: "#c3a982", belly: "#
 
 const PAL: Record<Species, Pal> = { stag: DEER, doe: DOE, fawn: FAWN, boar: BOAR, hare: HARE };
 
-/** Half-plane clip in the part's own coordinates: a shape is clipped before it is projected, since `PixiDraw` pays a stencil mask for every `clip()`. */
+/** Half-plane clip before projecting: `PixiDraw` pays a stencil mask for every `clip()`. */
 function cut(pts: L[], side: (p: L) => number): L[] {
   const out: L[] = [];
   pts.forEach((a, i) => {

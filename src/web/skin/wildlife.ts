@@ -4,7 +4,7 @@ import { noise } from "./colors";
 export type Species = "stag" | "doe" | "fawn" | "boar" | "hare";
 export type PoseKind = "stand" | "walk" | "graze" | "alert";
 
-/** `step` is a small integer, so a still animal with the same pose draws the same commands frame to frame and Pixi keeps its drawing. */
+/** `step` stays a small integer so a still pose repeats its commands and Pixi keeps the drawing. */
 export interface Pose {
   kind: PoseKind;
   step: number;
