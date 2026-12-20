@@ -24,6 +24,7 @@ export interface ForgeLook {
   open: number;
   lit: boolean;
   lod: boolean;
+  fine: boolean;
   working: ReadonlySet<string>;
   staffed: ReadonlySet<string>;
   seconds: number;
@@ -305,10 +306,10 @@ function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   pieces.sort((a, b) => a.depth - b.depth).forEach((piece) => piece.draw());
 }
 
-function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
+function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean, fine: boolean) {
   const { x, w, H, rh } = FORGE_BODY;
-  roof(ctx, FORGE_BODY, STYLE, ROOF, lod);
-  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y);
+  roof(ctx, FORGE_BODY, STYLE, ROOF, lod, fine);
+  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y, lod);
   members.forEach((member, i) => pennant(ctx, iso(x + w / 2, bayMiddle(i, members.length), H + rh), colorOf(member)));
 }
 
@@ -374,10 +375,10 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
   const { x, w } = FORGE_BODY;
   const marked = members.findIndex((m) => m.project === look.selected);
   const hovered = members.findIndex((m) => m.project === look.hover);
-  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none" }, {
+  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, fine: look.fine, highlight: "none" }, {
     interior: () => interior(ctx, members, look),
     decorate: () => decorate(ctx, members, look),
-    crown: () => crown(ctx, members, look.lod),
+    crown: () => crown(ctx, members, look.lod, look.fine),
   });
   for (const [index, stroke, width] of [[hovered, "rgba(255,245,220,.85)", 2], [marked, "#f5c45e", 3]] as const) {
     if (index < 0) continue;
