@@ -26,6 +26,18 @@ function ellipse(ctx: Draw2D, p: Pt, rx: number, ry: number, fill: string) {
   ctx.fill();
 }
 
+/** One path and one fill for every ellipse of a tint: a redraw pays per fill, not per shape. */
+function ellipses(ctx: Draw2D, list: number[][], fill: string) {
+  if (!list.length) return;
+  ctx.beginPath();
+  for (const [x, y, rx, ry] of list) {
+    ctx.ellipse(x!, y!, rx!, ry!, 0, 0, Math.PI * 2);
+    ctx.closePath();
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
 function polygon(ctx: Draw2D, pts: Pt[], fill: string | CanvasGradient, stroke?: string, lw = 1) {
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
@@ -63,9 +75,12 @@ function oak(ctx: Draw2D, px: number, py: number, size: number, seed: number) {
     const a = (k / 7) * Math.PI * 2 + noise(seed + k);
     blobs.push([px + Math.cos(a) * 11 * size * (k ? 1 : 0), py - th + 4 - Math.sin(a) * 8 * size - 14 * size * (k ? 0.9 : 1.15)]);
   }
-  for (const [bx, by] of blobs) ellipse(ctx, [bx, by + 2], 15 * size, 11.5 * size, "rgba(0,0,0,.2)");
-  blobs.forEach(([bx, by], k) => ellipse(ctx, [bx, by], 14.5 * size, 11 * size, LEAF[(k + seed) % 3]!));
-  for (const [bx, by] of blobs) ellipse(ctx, [bx - 4 * size, by - 4 * size], 7 * size, 5 * size, LEAF[3]!);
+  ellipses(ctx, blobs.map(([bx, by]) => [bx, by + 2, 15 * size, 11.5 * size]), "rgba(0,0,0,.2)");
+  for (let tone = 0; tone < 3; tone++) {
+    const group = blobs.filter((_, k) => (k + seed) % 3 === tone);
+    ellipses(ctx, group.map(([bx, by]) => [bx, by, 14.5 * size, 11 * size]), LEAF[tone]!);
+  }
+  ellipses(ctx, blobs.map(([bx, by]) => [bx - 4 * size, by - 4 * size, 7 * size, 5 * size]), LEAF[3]!);
   if (noise(seed + 5) > 0.7) {
     for (let k = 0; k < 4; k++) ellipse(ctx, [px + (noise(seed + k) - 0.5) * 22 * size, py - th + 4 - 18 * size - noise(seed + 7 + k) * 12], 1.4, 1.4, "#f29bb5");
   }
