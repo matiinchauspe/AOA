@@ -91,7 +91,6 @@ export interface SceneState {
   plates?: Plates;
   grown?: ReadonlyMap<string, number>;
   now?: number;
-  /** The state ladder still reads `now`. */
   still?: boolean;
   hoverEntrance?: boolean;
 }
@@ -103,10 +102,8 @@ export interface Frame {
   weather?: Spell;
   labels: Labels;
   shown?: number;
-  /** In px from each screen edge. */
   insets?: Insets;
   cover?: Cover;
-  /** Drop steps the frame rate has turned off. */
   step?: number;
 }
 
