@@ -308,7 +308,7 @@ function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
 function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
   const { x, w, H, rh } = FORGE_BODY;
   roof(ctx, FORGE_BODY, STYLE, ROOF, lod);
-  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y);
+  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y, lod);
   members.forEach((member, i) => pennant(ctx, iso(x + w / 2, bayMiddle(i, members.length), H + rh), colorOf(member)));
 }
 

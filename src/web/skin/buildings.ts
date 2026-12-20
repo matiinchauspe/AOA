@@ -193,20 +193,123 @@ function doorStep(ctx: Ctx, f: Footprint, u: number, w: number) {
   fp(ctx, [iso(f.x + u - 0.14, yF + 0.34, 0), iso(f.x + u + w + 0.14, yF + 0.34, 0), iso(f.x + u + w + 0.14, yF + 0.34, 3), iso(f.x + u - 0.14, yF + 0.34, 3)], "#7d7466", "rgba(0,0,0,.35)", 0.8);
 }
 
-function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean) {
+const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Staggered shingle tiles; rows and columns follow the slope's pixel size, so a bigger roof gets finer tiles. */
+function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
+  const rows = Math.max(5, Math.min(12, Math.round(dist(e0, r0) / 9)));
+  const cols = Math.max(5, Math.min(12, Math.round(Math.max(dist(e0, e1), dist(r0, r1)) / 14)));
+  const seed = e0[0] * 0.13 + e0[1] * 0.07;
+  for (let i = 0; i < rows; i++) {
+    const a0 = lp(e0, r0, i / rows);
+    const a1 = lp(e1, r1, i / rows);
+    const b0 = lp(e0, r0, (i + 1) / rows);
+    const b1 = lp(e1, r1, (i + 1) / rows);
+    const off = (i % 2) * 0.5;
+    for (let c = 0; c < cols; c++) {
+      const s0 = (c + off) / cols;
+      const s1 = (c + off + 1) / cols;
+      if (s1 > 1.001) continue;
+      const n = noise(seed + i * 7.3 + c * 3.1);
+      fp(ctx, [lp(a0, a1, s0), lp(a0, a1, s1), lp(b0, b1, s1), lp(b0, b1, s0)], n < 0.5 ? `rgba(0,0,0,${(0.5 - n) * 0.22})` : `rgba(255,235,210,${(n - 0.5) * 0.18})`);
+    }
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(0,0,0,.3)";
+    ctx.lineWidth = 1.1;
+    seg(ctx, a0, a1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(0,0,0,.16)";
+    ctx.lineWidth = 0.8;
+    for (let c = 0; c <= cols; c++) {
+      const t = (c + off) / cols;
+      if (t <= 1) seg(ctx, lp(a0, a1, t), lp(b0, b1, t));
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(255,240,220,.14)";
+    seg(ctx, [a0[0], a0[1] + 1.2], [a1[0], a1[1] + 1.2]);
+    ctx.stroke();
+  }
+}
+
+/** `near` marks the slopes the camera sees; the others sit behind them and stay plain. */
+function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean, near = false) {
   fp(ctx, [e0, e1, r1, r0], shade(color, f), "rgba(25,12,6,.5)");
-  if (lod) return;
-  const rows = 7;
+  if (lod || !near) return;
+  shingles(ctx, e0, e1, r1, r0);
+  fp(ctx, [e0, e1, [e1[0], e1[1] + 3.5], [e0[0], e0[1] + 3.5]], shade(color, 0.45), "rgba(0,0,0,.4)", 0.8);
+}
+
+function roundVent(ctx: Ctx, at: Pt, lod: boolean) {
+  if (lod) {
+    ellipse(ctx, at[0], at[1], 5, 5, "#3b2616");
+    return;
+  }
+  ellipse(ctx, at[0], at[1], 3.8, 3.8, TRIM);
+  ellipse(ctx, at[0], at[1], 2.4, 2.4, "#3b2616");
+}
+
+/** Vertical boards on a gable end: `along(t)` is the wall point at fraction t, `up(t)` the same point at the rake's height. */
+function gableBoards(ctx: Ctx, along: (t: number) => Pt, up: (t: number) => Pt) {
   ctx.beginPath();
   ctx.strokeStyle = "rgba(0,0,0,.2)";
-  ctx.lineWidth = 1;
-  for (let i = 1; i < rows; i++) seg(ctx, lp(e0, r0, i / rows), lp(e1, r1, i / rows));
+  ctx.lineWidth = 0.9;
+  for (let k = 1; k < 8; k++) seg(ctx, along(k / 8), up(k / 8));
   ctx.stroke();
-  ctx.beginPath();
-  ctx.strokeStyle = "rgba(255,255,255,.18)";
-  ctx.lineWidth = 2;
-  seg(ctx, e0, e1);
-  ctx.stroke();
+}
+
+/** Barge boards on the rake, then the ridge cap, or hip caps and a finial on a pyramid roof. */
+function roofTrim(ctx: Ctx, f: Footprint, style: Style, color: string) {
+  const { x, y, w, d, H, rh } = f;
+  const top = H + rh;
+  const o = 0.28;
+  ctx.lineCap = "round";
+  const rake = (a: Pt, apex: Pt, b: Pt) => {
+    ctx.beginPath();
+    ctx.strokeStyle = shade(color, 0.6);
+    ctx.lineWidth = 3;
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(apex[0], apex[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+  };
+  const tent = (t: number) => H + (top - 1 - H) * (1 - Math.abs(2 * t - 1));
+  let ridge: Pt[][];
+  if (style.roof === "gableX") {
+    gableBoards(ctx, (t) => iso(x + w, y + d * t, H), (t) => iso(x + w, y + d * t, tent(t)));
+    roundVent(ctx, iso(x + w, y + d / 2, H + rh * 0.38), false);
+    rake(iso(x + w, y, H), iso(x + w, y + d / 2, top - 1), iso(x + w, y + d, H));
+    ridge = [[iso(x - o, y + d / 2, top), iso(x + w, y + d / 2, top)]];
+  } else if (style.roof === "gableY") {
+    gableBoards(ctx, (t) => iso(x + w * t, y + d, H), (t) => iso(x + w * t, y + d, tent(t)));
+    roundVent(ctx, iso(x + w / 2, y + d, H + rh * 0.45), false);
+    rake(iso(x, y + d, H), iso(x + w / 2, y + d, top - 1), iso(x + w, y + d, H));
+    ridge = [[iso(x + w / 2, y - o, top), iso(x + w / 2, y + d, top)]];
+  } else {
+    const apex = iso(x + w / 2, y + d / 2, top);
+    ridge = [iso(x - o, y + d + o, H - 4), iso(x + w + o, y + d + o, H - 4), iso(x + w + o, y - o, H - 4)].map((corner) => [corner, apex]);
+  }
+  const cap = mixHex(color, "#e9d9bd", 0.3);
+  for (const [stroke, lw] of [["rgba(0,0,0,.4)", 5.5], [cap, 3.4]] as const) {
+    ctx.beginPath();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    for (const [a, b] of ridge) seg(ctx, a!, b!);
+    ctx.stroke();
+  }
+  if (style.roof === "pyramid") {
+    const apex = iso(x + w / 2, y + d / 2, top);
+    ctx.beginPath();
+    ctx.strokeStyle = "#2b2520";
+    ctx.lineWidth = 1.6;
+    seg(ctx, apex, [apex[0], apex[1] - 11]);
+    ctx.stroke();
+    ellipse(ctx, apex[0], apex[1] - 12, 2.6, 2.6, "#e8c26a");
+  } else {
+    for (const [, b] of ridge) ellipse(ctx, b![0], b![1], 2.4, 2.4, cap);
+  }
+  ctx.lineCap = "butt";
 }
 
 export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: boolean) {
@@ -216,7 +319,7 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
   if (style.roof === "gableX") {
     slope(ctx, iso(x - o, y - o, H - 4), iso(x + w, y - o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 0.72, lod);
     fp(ctx, [iso(x + w, y, H), iso(x + w, y + d, H), iso(x + w, y + d / 2, top - 1)], shade(style.wall, style.kind === "hall" ? 0.85 : 0.68), OUTLINE);
-    slope(ctx, iso(x - o, y + d + o, H - 4), iso(x + w, y + d + o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 1, lod);
+    slope(ctx, iso(x - o, y + d + o, H - 4), iso(x + w, y + d + o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 1, lod, true);
     ctx.beginPath();
     ctx.strokeStyle = shade(color, 0.55);
     ctx.lineWidth = 3;
@@ -225,9 +328,8 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
   } else if (style.roof === "gableY") {
     slope(ctx, iso(x - o, y - o, H - 4), iso(x - o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.9, lod);
     fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w / 2, y + d, top - 1)], shade(style.wall, 0.88), OUTLINE);
-    const vent = iso(x + w / 2, y + d, H + rh * 0.45);
-    ellipse(ctx, vent[0], vent[1], 5, 5, "#3b2616");
-    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod);
+    if (lod) roundVent(ctx, iso(x + w / 2, y + d, H + rh * 0.45), true);
+    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod, true);
     ctx.beginPath();
     ctx.strokeStyle = shade(color, 0.5);
     ctx.lineWidth = 3;
@@ -238,16 +340,27 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
     const e = (a: number, b: number) => iso(a, b, H - 4);
     slope(ctx, e(x - o, y - o), e(x + w + o, y - o), apex, apex, color, 0.8, lod);
     slope(ctx, e(x - o, y + d + o), e(x - o, y - o), apex, apex, color, 0.9, lod);
-    slope(ctx, e(x - o, y + d + o), e(x + w + o, y + d + o), apex, apex, color, 1, lod);
-    slope(ctx, e(x + w + o, y + d + o), e(x + w + o, y - o), apex, apex, color, 0.7, lod);
+    slope(ctx, e(x - o, y + d + o), e(x + w + o, y + d + o), apex, apex, color, 1, lod, true);
+    slope(ctx, e(x + w + o, y + d + o), e(x + w + o, y - o), apex, apex, color, 0.7, lod, true);
   }
+  if (!lod) roofTrim(ctx, f, style, color);
 }
 
-export function chimney(ctx: Ctx, f: Footprint, cx: number, cy: number) {
+/** `lod` drops the brick courses along with the rest of the close-up detail. */
+export function chimney(ctx: Ctx, f: Footprint, cx: number, cy: number, lod: boolean) {
   const s = 0.22;
   const top = f.H + f.rh * 0.6;
   solid(ctx, cx - s, cy - s, f.H - 6, 2 * s, 2 * s, top - f.H + 22, "#8a5a44");
   solid(ctx, cx - s - 0.05, cy - s - 0.05, top + 14, 2 * s + 0.1, 2 * s + 0.1, 5, "#6b4434");
+  if (lod) return;
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(40,20,12,.3)";
+  ctx.lineWidth = 0.8;
+  for (let z = f.H - 2; z < top + 16; z += 4.5) {
+    seg(ctx, iso(cx - s, cy + s, z), iso(cx + s, cy + s, z));
+    seg(ctx, iso(cx + s, cy - s, z), iso(cx + s, cy + s, z));
+  }
+  ctx.stroke();
 }
 
 function hangSign(ctx: Ctx, f: Footprint, color: string) {
@@ -701,7 +814,8 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
     decorate: () => decorate(ctx, f, style, color, look, workshop.tier),
     crown: () => {
       roof(ctx, f, style, roofColor(color), look.lod);
-      if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3);
+      if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3, look.lod);
+      if (style.kind !== "hall" && workshop.tier === "hall") chimney(ctx, f, x + w * 0.2, y + d * 0.3, look.lod);
       if (style.kind === "mill" && !look.lod) sails(ctx, f);
     },
   });
