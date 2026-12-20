@@ -91,10 +91,93 @@ export function paintSoil(ctx: Ctx, R: number): void {
   ctx.stroke();
 }
 
+export type PatchKind = "sunlit" | "shade" | "earth" | "gravel";
+
+/** Position and radii in iso pixels. */
+export interface Patch {
+  kind: PatchKind;
+  at: Pt;
+  rx: number;
+  ry: number;
+}
+
+export interface Pebble {
+  at: Pt;
+  r: number;
+  tone: number;
+}
+
+export interface GroundTexture {
+  patches: Patch[];
+  pebbles: Pebble[];
+}
+
+export const PATCH_TONES: Record<PatchKind, { rgb: string; alpha: number }> = {
+  sunlit: { rgb: "176,204,104", alpha: 0.28 },
+  shade: { rgb: "46,86,30", alpha: 0.26 },
+  earth: { rgb: "139,107,68", alpha: 0.55 },
+  gravel: { rgb: "160,152,134", alpha: 0.5 },
+};
+
+const textures = new Map<number, GroundTexture>();
+
+/** Tones are blots with radial falloff, never cells: a grid of tinted tiles reads as squares. */
+export function groundTexture(R: number): GroundTexture {
+  const cached = textures.get(R);
+  if (cached) return cached;
+  const area = (2 * R * 2 * R) / 1600;
+  const at = (seed: number): Pt => iso((noise(seed) * 2 - 1) * R, (noise(seed * 1.37 + 9) * 2 - 1) * R);
+  const patches: Patch[] = [];
+  const pebbles: Pebble[] = [];
+  for (let i = 0; i < 30 * area; i++) {
+    const rx = 140 + noise(i + 12500) * 240;
+    patches.push({ kind: i % 2 ? "shade" : "sunlit", at: at(i + 12000), rx, ry: rx * 0.5 });
+  }
+  for (let i = 0; i < 40 * area; i++) {
+    const rx = 30 + noise(i + 13500) * 60;
+    const p = at(i + 13000);
+    patches.push({ kind: "earth", at: p, rx, ry: rx * 0.5 });
+    if (noise(i + 13700) < 0.5) pebbles.push({ at: [p[0] + rx * 0.55, p[1] + rx * 0.12], r: 1.6 + noise(i + 13800) * 1.6, tone: i % 3 });
+  }
+  for (let i = 0; i < 22 * area; i++) {
+    const rx = 18 + noise(i + 14500) * 30;
+    const [px, py] = at(i + 14000);
+    patches.push({ kind: "gravel", at: [px, py], rx, ry: rx * 0.5 });
+    for (let k = 0; k < 3 + noise(i + 14600) * 5; k++) {
+      pebbles.push({ at: [px + (noise(i * 7 + k + 14700) - 0.5) * rx * 1.3, py + (noise(i * 5 + k + 14800) - 0.5) * rx * 0.6], r: 1.4 + noise(i + k + 14900) * 2.2, tone: (i + k) % 3 });
+    }
+  }
+  const texture = { patches, pebbles };
+  textures.set(R, texture);
+  return texture;
+}
+
+function blot(ctx: Ctx, { kind, at, rx, ry }: Patch) {
+  const { rgb, alpha } = PATCH_TONES[kind];
+  ctx.save();
+  ctx.translate(at[0], at[1]);
+  ctx.scale(1, ry / rx);
+  const fall = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  fall.addColorStop(0, `rgba(${rgb},${alpha})`);
+  fall.addColorStop(0.55, `rgba(${rgb},${(alpha * 0.6).toFixed(3)})`);
+  fall.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = fall;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function pebble(ctx: Ctx, { at: [x, y], r, tone }: Pebble) {
+  ellipse(ctx, [x + 0.6, y + 0.5], r * 1.1, r * 0.55, "rgba(20,30,10,.22)");
+  ellipse(ctx, [x, y], r, r * 0.62, BANK_STONES[tone]!);
+  ellipse(ctx, [x - r * 0.3, y - r * 0.22], r * 0.45, r * 0.25, "rgba(255,255,255,.2)");
+}
+
 /**
   * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
   */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture): void {
   const R = radius;
   ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
   const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
@@ -116,6 +199,7 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
 
   const area = (2 * R * 2 * R) / 1600;
   const at = (seed: number): Pt => iso((noise(seed) * 2 - 1) * R, (noise(seed * 1.37 + 9) * 2 - 1) * R);
+  for (const patch of texture.patches) if (patch.kind === "sunlit" || patch.kind === "shade") blot(ctx, patch);
   for (let i = 0; i < 10 * area; i++) {
     const [px, py] = at(i + 3000);
     const rx = 120 + noise(i + 3500) * 220;
@@ -147,6 +231,8 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ellipse(ctx, [px, py], r, r * 0.5, "rgba(196,178,110,.20)");
     for (let j = 0; j < 8; j++) ellipse(ctx, [px + (noise(i * 11 + j) - 0.5) * r * 1.4, py + (noise(i * 13 + j) - 0.5) * r * 0.7], 2 + noise(i + j * 3) * 3, 1.2 + noise(i + j * 5) * 1.5, "rgba(205,190,125,.35)");
   }
+  for (const patch of texture.patches) if (patch.kind === "earth" || patch.kind === "gravel") blot(ctx, patch);
+  for (const stone of texture.pebbles) pebble(ctx, stone);
   const depth = forestDepth(R, village, fields);
   for (let i = 0; i < 1400 * area; i++) {
     const x = (noise(i + 11000) * 2 - 1) * R;

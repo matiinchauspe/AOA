@@ -213,7 +213,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
   const { items } = list;
   const ground = items.find((item): item is GroundItem => item.kind === "ground");
-  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields));
+  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields, ground.texture));
   const painted = engine.paintFrame({
     items,
     lamps,

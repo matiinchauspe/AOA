@@ -53,7 +53,7 @@ import { chimneyMouth, smokePuffs, type Puff } from "./smoke";
 import type { Caster } from "./shadows";
 import { markScale, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
-import { sceneryOf } from "./terrain";
+import { groundTexture, sceneryOf, type GroundTexture } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type SkyItem } from "./sky";
 
@@ -125,7 +125,7 @@ export type PlateItem =
   | Screen<{ kind: "cluster"; label: string; colors: string[]; at: Pt }>;
 
 type Paint =
-  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; lod: boolean }>
+  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Spot; lit: boolean }>
@@ -585,7 +585,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   }
 
   const items: SceneItem[] = sky.filter((item) => item.slot === "sky");
-  items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), lod }));
+  items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
   if (light.sun.strength > 0) items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));

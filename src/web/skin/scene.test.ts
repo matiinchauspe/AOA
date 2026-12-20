@@ -483,6 +483,20 @@ describe("a quality step turns decoration off, never information", () => {
     }
   });
 
+  test("the textured ground, grass tones, earth and stones, is information and stays whole at every step and zoom", () => {
+    for (const zoom of [0.25, 0.78, 3]) {
+      const texture = (step: number) => {
+        const ground = at(12, zoom, step).find((item) => item.kind === "ground");
+        expect(ground?.role).toBe("information");
+        return ground?.kind === "ground" ? ground.texture : undefined;
+      };
+      const full = texture(0)!;
+      expect(new Set(full.patches.map((patch) => patch.kind))).toEqual(new Set(["sunlit", "shade", "earth", "gravel"]));
+      expect(full.pebbles.length).toBeGreaterThan(0);
+      for (const step of [1, 2, 3, 4, 5]) expect(texture(step)).toBe(full);
+    }
+  });
+
   test("the full village still carries decoration of every step somewhere, so the drops above are real", () => {
     const steps = new Set(views.flatMap(({ hour, zoom }) => at(hour, zoom, 0).flatMap((item) => (item.role === "decoration" ? [item.step] : []))));
     expect([...steps].sort()).toEqual([1, 2, 3, 4, 5]);
