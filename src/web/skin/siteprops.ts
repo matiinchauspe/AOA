@@ -2,9 +2,11 @@ import { ellipse, seg, solid } from "./buildings";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { Prop } from "./props";
-import { shoreAt, type Block, type Game, type Lake, type Quarry, type Site } from "./sites";
+import { shoreAt, type Block, type Lake, type Quarry, type Site } from "./sites";
 import type { Draw2D } from "./draw2d";
 import { landContour } from "./waterform";
+import { paintBeast } from "./wildpaint";
+import { beastAt, stilled } from "./wildlife";
 
 type Ctx = Draw2D;
 
@@ -65,47 +67,23 @@ function drawMine(ctx: Ctx, m: Block) {
   }
 }
 
-function drawGame(ctx: Ctx, g: Game, i: number, t: number) {
-  const [px, py] = iso(g.at.x, g.at.y);
-  const clock = t * 0.5 + i * 2.7;
-  const turn = Math.sin(clock * 0.37) * 0.5;
-  const sx = g.face.x * Math.cos(turn) - g.face.y * Math.sin(turn);
-  const sy = g.face.x * Math.sin(turn) + g.face.y * Math.cos(turn);
-  const side = sx - sy >= 0 ? 1 : -1;
-  const grazing = Math.sin(clock) > -0.2;
-  const step = Math.sin(clock * 3) * (grazing ? 0 : 0.6);
-  ellipse(ctx, px, py, 7, 2.5, "rgba(0,0,0,.22)");
-  ctx.strokeStyle = "#5a3e26";
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  for (const dx of [-3.5, -2, 2.5, 4]) seg(ctx, [px + dx * side, py - 6], [px + dx * side + (dx > 0 ? step : -step), py]);
-  ctx.stroke();
-  ellipse(ctx, px, py - 7.5, 5.5, 2.8, "#9a6a3e");
-  ellipse(ctx, px - 4.8 * side, py - 8, 1.4, 1.2, "#f1e6d2");
-  const head: Pt = grazing ? [px + 6 * side, py - 3 + Math.sin(clock * 5) * 0.4] : [px + 6 * side, py - 14];
-  ctx.strokeStyle = "#8a5d35";
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  seg(ctx, [px + 3.5 * side, py - 8.5], head);
-  ctx.stroke();
-  ellipse(ctx, head[0] + 1 * side, head[1], 2.2, 1.5, "#8a5d35");
-  ctx.strokeStyle = "#e7d7b8";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  seg(ctx, [head[0] - 0.5 * side, head[1] - 1], [head[0] - 1.5 * side, head[1] - 4]);
-  seg(ctx, [head[0] + 0.5 * side, head[1] - 1], [head[0] + 1 * side, head[1] - 4]);
-  ctx.stroke();
+/** The game of every hunting ground in view, `t` in seconds; with `still` each stands where it would at 0, never mid-stride. */
+export function gameProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t: number, still: boolean): Prop[] {
+  const props: Prop[] = [];
+  for (const site of sites) {
+    if (site.kind !== "hunting" || !seen(iso(site.at.x, site.at.y))) continue;
+    for (const beast of site.game) {
+      const now = still ? stilled(beastAt(beast, 0)) : beastAt(beast, t);
+      props.push({ depth: now.x + now.y, draw: (ctx) => paintBeast(ctx, beast.sp, iso(now.x, now.y), now.heading, now.pose) });
+    }
+  }
+  return props;
 }
 
-/** `t` in seconds, for the game's idle motion. */
-export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t = 0): Prop[] {
+export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean): Prop[] {
   const props: Prop[] = [];
   for (const site of sites) {
     if (!seen(iso(site.at.x, site.at.y))) continue;
-    if (site.kind === "hunting") {
-      site.game.forEach((g, i) => props.push({ depth: g.at.x + g.at.y, draw: (ctx) => drawGame(ctx, g, i, t) }));
-      continue;
-    }
     if (site.kind !== "quarry") continue;
     props.push({ depth: depthOf(site.mine), draw: (ctx) => drawMine(ctx, site.mine), cast: blob(site.mine), foot: foot(site.mine) });
     site.chunks.forEach((b, i) => props.push({ depth: depthOf(b), draw: (ctx) => drawChunk(ctx, b, i, site.pocket.kind === "gold"), cast: blob(b), foot: foot(b) }));

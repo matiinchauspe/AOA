@@ -11,6 +11,7 @@ import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
 import { paintLake } from "./paintwater";
 import { sitesOf, type Ground, type Quarry } from "./sites";
+import { radiusAt } from "./waterform";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -471,14 +472,14 @@ function paintMeadow(ctx: Ctx, g: Ground) {
   const { x, y } = g.at;
   const seed = Math.round(x * 31 + y * 17);
   const n = g.big ? 40 : 28;
-  const rim = (a: number) => g.r * (0.95 + 0.05 * Math.sin(4 * a + seed));
+  const rim = (a: number) => radiusAt(g.radii, a) * g.r * (0.95 + 0.05 * Math.sin(4 * a + seed));
   polygon(ctx, ring(x, y, rim, n), "rgba(150,170,80,.55)");
   polygon(ctx, ring(x, y, (a) => rim(a) * 0.92, n), "rgba(0,0,0,0)", "rgba(170,140,90,.5)", 3);
   polygon(ctx, ring(x, y, (a) => rim(a) * 0.7, n), "rgba(170,190,95,.5)");
   ctx.lineWidth = 1;
   for (let i = 0; i < (g.big ? 120 : 50); i++) {
     const a = noise(seed + i * 1.3) * Math.PI * 2;
-    const d = Math.sqrt(noise(seed + i * 2.1)) * g.r * 0.75;
+    const d = Math.sqrt(noise(seed + i * 2.1)) * radiusAt(g.radii, a) * g.r * 0.75;
     const [px, py] = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
     ctx.strokeStyle = i % 3 ? "rgba(95,125,45,.7)" : "rgba(185,175,95,.7)";
     ctx.beginPath();

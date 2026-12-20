@@ -11,6 +11,7 @@ import { type Keep } from "./props";
 import { byLayout } from "./layoutKey";
 import { roadsOf, signpostsOf, strokesOf, type Roads, type Spot } from "./roads";
 import { HOLD, REST, STAND } from "./walks";
+import { beastAt, stilled, type Beast, type Seen, type Species } from "./wildlife";
 
 interface Box {
   x0: number;
@@ -81,17 +82,13 @@ export interface Quarry extends SiteBase {
   mine: Block;
 }
 
-export interface Game {
-  at: Spot;
-  /** A unit vector. */
-  face: Spot;
-}
-
 /** A meadow: nothing on it stands in the way, so a walker crosses it straight. */
 export interface Ground extends SiteBase {
   kind: "hunting";
   r: number;
-  game: Game[];
+  /** The clearing's edge as a fraction of `r` at evenly spaced angles; the longest is 1. */
+  radii: readonly number[];
+  game: Beast[];
 }
 
 export type Site = Lake | Quarry | Ground;
@@ -100,7 +97,9 @@ export const SHORE_AMP = 0.15;
 const MIN_SITE = 0.15;
 const LAKE = { target: 3, sand: 0.5 };
 const QUARRY = 3.6;
-const GROUND = 2.6;
+const GROUND = 3.3;
+/** A clearing is larger than the shared outskirts room, because it is a meadow and nothing grows on it. */
+const GROUND_ROOM = { fixed: 3.4, extra: 3.7 };
 const PIER_HALF = 0.25;
 const PIER_CLEARANCE = 0.7;
 const PIER_MID_CLEARANCE = 0.4;
@@ -223,25 +222,81 @@ function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
   return quarry;
 }
 
+const SHAPE_SAMPLES = 24;
+
+/** Sines at two, three and five times the angle make a lobed edge, scaled so the longest radius is 1. */
+function clearingRadii(seed: number): number[] {
+  const raw = Array.from({ length: SHAPE_SAMPLES }, (_, i) => {
+    const a = (i / SHAPE_SAMPLES) * Math.PI * 2;
+    return 1 + 0.09 * Math.sin(2 * a + noise(seed + 1) * 6.28) + 0.07 * Math.sin(3 * a + noise(seed + 2) * 6.28) + 0.04 * Math.sin(5 * a + noise(seed + 3) * 6.28);
+  });
+  const top = Math.max(...raw);
+  return raw.map((v) => v / top);
+}
+
+/** Deer are the most numerous; a group is one animal or a lead with a follower. */
+const GROUPS: readonly (readonly Species[])[] = [
+  ["stag"], ["doe", "fawn"], ["boar"], ["doe"], ["hare"], ["stag", "doe"],
+  ["boar", "boar"], ["fawn"], ["hare", "hare"], ["doe", "doe"], ["stag", "boar"], ["doe", "hare"],
+];
+const GROUP_STEP = 5;
+
+/** Which groups a clearing holds, picked by its number so no two clearings share a mix. */
+function mixOf(pocket: Pocket, big: boolean): (readonly Species[])[] {
+  const n = Number(pocket.id.match(/(\d+)$/)?.[1] ?? 0) + (big ? 4 : 0);
+  return Array.from({ length: big ? 4 : 2 }, (_, i) => GROUPS[(n + i * GROUP_STEP + (i > 1 ? 2 : 0)) % GROUPS.length]!);
+}
+
+const FOLLOW = { lag: 1.5, dx: 0.35, dy: 0.25 };
+
 function groundAt(pocket: Pocket, at: Spot, room: number): Ground {
   const big = pocket.id.startsWith("extra.");
   const r = Math.max(MIN_SITE, Math.min(GROUND, room - 0.05));
   const seed = seedOf(pocket);
-  const herd = big ? 6 : 3;
-  const game = Array.from({ length: herd }, (_, i): Game => {
-    const a = (i / herd) * Math.PI * 2 + noise(seed + i) * 1.2;
-    const d = r * (0.15 + 0.35 * noise(seed + i * 2.3));
-    const look = noise(seed + i * 4.1) * Math.PI * 2;
-    return { at: { x: at.x + Math.cos(a) * d, y: at.y + Math.sin(a) * d }, face: { x: Math.cos(look), y: Math.sin(look) } };
+  const radii = clearingRadii(seed);
+  const edge = (angle: number) => radiusAt(radii, angle) * r;
+  const clearance = (x: number, y: number) => Math.min(...Array.from({ length: 48 }, (_, i) => {
+    const a = (i / 48) * Math.PI * 2;
+    return Math.hypot(at.x + Math.cos(a) * edge(a) - x, at.y + Math.sin(a) * edge(a) - y);
+  }));
+  const groups = mixOf(pocket, big);
+  const game: Beast[] = [];
+  const base = noise(seed + 9) * Math.PI * 2;
+  groups.forEach((group, g) => {
+    const angle = base + (g / groups.length) * Math.PI * 2 + (noise(seed + g * 3.7) - 0.5) * 0.6;
+    const share = g % 2 === 0 ? 0.62 + 0.15 * noise(seed + g * 5.3) : 0.28 + 0.2 * noise(seed + g * 5.3);
+    const hx = at.x + Math.cos(angle) * edge(angle) * share;
+    const hy = at.y + Math.sin(angle) * edge(angle) * share;
+    const paired = group.length > 1;
+    // The legs run along the axes, so the corner of the walk's box must stay inside the clearing.
+    const reach = Math.max(0, Math.min(1.1, (clearance(hx, hy) * 0.92 - (paired ? 0.5 : 0)) / Math.SQRT2));
+    const lead: Beast = { sp: group[0]!, hx, hy, reach, seed: seed + g * 11 + 1 };
+    game.push(lead);
+    if (paired) game.push({ sp: group[1]!, hx, hy, reach, seed: seed + g * 11 + 2, follow: { lead, ...FOLLOW } });
   });
   const count = Math.max(pocket.spots, big ? 10 : 6);
   // Camera side first, so the hunters in view are the ones a small ground puts to work.
   const spots = Array.from({ length: count }, (_, k): WorkSpot => {
     const angle = Math.PI / 4 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * ((Math.PI * 2) / count);
-    const stand = { x: at.x + Math.cos(angle) * r * 0.85, y: at.y + Math.sin(angle) * r * 0.85 };
+    const stand = { x: at.x + Math.cos(angle) * edge(angle) * 0.85, y: at.y + Math.sin(angle) * edge(angle) * 0.85 };
     return { at: stand, look: at };
   });
-  return { kind: "hunting", pocket, at, big, r, reach: r, game, spots };
+  return { kind: "hunting", pocket, at, big, r, reach: r, radii, game, spots };
+}
+
+/** The animal nearest `from` at time `t`, where it stands now; undefined when the clearing holds none. */
+export function nearestGame(ground: Ground, from: Spot, t: number, still: boolean): Seen | undefined {
+  let best: Seen | undefined;
+  let bestD = Infinity;
+  for (const b of ground.game) {
+    const seen = still ? stilled(beastAt(b, 0)) : beastAt(b, t);
+    const d = Math.hypot(seen.x - from.x, seen.y - from.y);
+    if (d < bestD) {
+      best = seen;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 function fitInside(b: Block, at: Spot, r: number) {
@@ -277,10 +332,11 @@ export const sitesOf = byLayout((village): Map<string, Site> => {
   const roads = strokesOf(village).map(([a, b, pad]): [Spot, Spot, number] => [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, pad]);
   const clear = keepClear(village);
   for (const pocket of allPockets(village)) {
-    const room = pocket.id.startsWith("extra.") ? ROOM.extra : ROOM.fixed;
+    const extra = pocket.id.startsWith("extra.");
+    const room = extra ? ROOM.extra : ROOM.fixed;
     if (pocket.kind === "lake") sites.set(pocket.id, lakeAt(pocket, pocket.at, room, roads, clear));
     else if (pocket.kind === "quarry" || pocket.kind === "gold") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
-    else if (pocket.kind === "hunting") sites.set(pocket.id, groundAt(pocket, pocket.at, room));
+    else if (pocket.kind === "hunting") sites.set(pocket.id, groundAt(pocket, pocket.at, extra ? GROUND_ROOM.extra : GROUND_ROOM.fixed));
   }
   return sites;
 });

@@ -54,7 +54,7 @@ describe("sites", () => {
         expect(site.kind).toBe("hunting");
         expect(site.at).toEqual(p.at);
         expect(site.spots.length).toBeGreaterThanOrEqual(p.spots);
-        if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.at.x - site.at.x, g.at.y - site.at.y)).toBeLessThan(site.reach - 0.5);
+        if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.hx - site.at.x, g.hy - site.at.y)).toBeLessThan(site.reach);
       }
     }
   });

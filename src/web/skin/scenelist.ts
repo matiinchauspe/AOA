@@ -8,8 +8,8 @@ import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { campsOf, siteCampProps, withCamps } from "./camps";
 import { carryFor, type Carry } from "./carry";
-import { mineMouth, siteProps } from "./siteprops";
-import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
+import { gameProps, mineMouth, siteProps } from "./siteprops";
+import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -496,8 +496,9 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   if (!lod) {
     critterProps(scenery.ambient, seconds, grounded).forEach((prop) => stand(prop, { role: "decoration", step: 1 }));
     pierProps(scenery.ambient, grounded).forEach((prop) => stand(prop));
+    gameProps(worked.values(), visible, seconds, still).forEach((prop) => stand(prop, { role: "decoration", step: 1 }));
   }
-  siteProps(worked.values(), visible, seconds).forEach((prop) => stand(prop));
+  siteProps(worked.values(), visible).forEach((prop) => stand(prop));
   siteCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
   for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
@@ -514,7 +515,11 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     if (!site) return undefined;
     const worksite = worked.get(site);
     if (worksite) {
-      const { look } = spotAt(worksite, apprentice.work!.n);
+      const { at, look } = spotAt(worksite, apprentice.work!.n);
+      if (worksite.kind === "hunting" && !lod && swaying) {
+        const game = nearestGame(worksite, at, seconds, still);
+        if (game) return iso(game.x, game.y);
+      }
       return iso(look.x, look.y, worksite.kind === "quarry" ? 10 : 0);
     }
     const center = centerOf(site, village.world);
