@@ -15,9 +15,10 @@ import { isLabel, isStanding, type GroundItem, type Label, type Standing, type W
 import type { Spot } from "./roads";
 import { BOARD_FONTS, boardSize, type Labels, type SceneList, type WorldItem } from "./scenelist";
 import { drawLakeLife } from "./siteprops";
+import { drawDust } from "./dust";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
-import { paintGround } from "./terrain";
+import { paintGround, tree } from "./terrain";
 import { drawWornPaths } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
@@ -214,7 +215,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
   const { items } = list;
   const ground = items.find((item): item is GroundItem => item.kind === "ground");
-  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields, ground.texture));
+  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields, ground.texture, ground.trees));
   const painted = engine.paintFrame({
     items,
     lamps,
@@ -250,6 +251,8 @@ function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined)
       drawBuilding(ctx, item.workshop, item.look);
       if (item.scaffold) drawScaffold(ctx, item.scaffold.f, item.scaffold.age);
       return;
+    case "dust":
+      return drawDust(ctx, item.puffs);
     case "smoke":
       return drawSmoke(ctx, item.puffs, item.dark, item.warm, item.day);
     case "prop":
@@ -298,6 +301,8 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
   switch (item.kind) {
     case "path-wear":
       return drawWornPaths(ctx, item.paths, item.lod);
+    case "wind":
+      return tree(ctx, item.tree.x, item.tree.y, item.tree.size, item.tree.kind, item.lean);
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
     case "owner-line":

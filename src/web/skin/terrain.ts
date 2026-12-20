@@ -1,6 +1,7 @@
 import { sitesInUse, spotOf, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
+import type { Draw2D } from "./draw2d";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
@@ -17,14 +18,14 @@ const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
 
 type Ctx = CanvasRenderingContext2D;
 
-function ellipse(ctx: Ctx, p: Pt, rx: number, ry: number, fill: string) {
+function ellipse(ctx: Draw2D, p: Pt, rx: number, ry: number, fill: string) {
   ctx.beginPath();
   ctx.ellipse(p[0], p[1], rx, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function polygon(ctx: Ctx, pts: Pt[], fill: string | CanvasGradient, stroke?: string, lw = 1) {
+function polygon(ctx: Draw2D, pts: Pt[], fill: string | CanvasGradient, stroke?: string, lw = 1) {
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.closePath();
@@ -45,12 +46,19 @@ function distToSegment(px: number, py: number, a: Pt, b: Pt): number {
   return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
 }
 
-function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
+/** The shadow ignores `lean` so it keeps lying flat on the ground while the crown tilts. */
+export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number, lean = 0) {
   const [px, py] = iso(x, y);
   ctx.beginPath();
   ctx.ellipse(px + 2, py, 12 * size, 5 * size, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(20,30,10,.25)";
   ctx.fill();
+  if (lean !== 0) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(lean);
+    ctx.translate(-px, -py);
+  }
   ctx.fillStyle = "#5a3b24";
   ctx.fillRect(px - 2 * size, py - 12 * size, 4 * size, 12 * size);
   if (kind % 2 === 0) {
@@ -64,6 +72,7 @@ function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
       ellipse(ctx, [px + (i % 2 ? 5 : -5) * size, py - (22 + i * 4) * size], (12 - i) * size, (10 - i * 0.7) * size, LEAF[i]!);
     }
   }
+  if (lean !== 0) ctx.restore();
 }
 
 export function soilOf(R: number): { faces: { pts: Pt[]; fill: string }[]; strata: Pt[][] } {
@@ -177,7 +186,7 @@ function pebble(ctx: Ctx, { at: [x, y], r, tone }: Pebble) {
 /**
   * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
   */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture): void {
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture, trees = true): void {
   const R = radius;
   ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
   const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
@@ -272,7 +281,7 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 
   paintGrounding(ctx, village, frame.scale);
-  paintForest(ctx, R, village, fields);
+  paintForest(ctx, village, trees);
 }
 
 const plot = (f: Pick<Footprint, "x" | "y" | "w" | "d">, pad: number): Pt[] => [
@@ -400,11 +409,9 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
 }
 
-function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x: number; y: number }[]) {
-  for (const tr of forestPlan(R, village, fields)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
-  const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
-  groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
-  for (const grove of groves) for (const t of standOf(grove)) tree(ctx, t.x, t.y, t.size, t.kind);
+/** Left out of the bake while the wind item draws them live. */
+function paintForest(ctx: Ctx, village: Village, trees: boolean) {
+  if (trees) for (const tr of treesOf(village)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
   for (const site of sitesOf(village).values()) {
     if (site.kind === "lake") paintLake(ctx, site);
     else if (site.kind === "hunting") paintMeadow(ctx, site);
@@ -442,9 +449,12 @@ export function sceneryOf(village: Village): Scenery[] {
   return sceneryPlan(islandRadius(village), keepClear(village), ground.roads, sites, village.workshops.length);
 }
 
+/** In paint order, so a tree drawn live lands where the baked one did. */
 export const treesOf = byLayout((village): Tree[] => {
   const fields = sceneryOf(village).filter((s) => s.kind === "field");
-  return [...forestPlan(islandRadius(village), village, fields), ...inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest").flatMap(standOf)];
+  const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
+  groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
+  return [...forestPlan(islandRadius(village), village, fields), ...groves.flatMap(standOf)];
 });
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>

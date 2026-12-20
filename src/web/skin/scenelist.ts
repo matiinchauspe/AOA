@@ -51,9 +51,11 @@ import { layoutKey } from "./layoutKey";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, smokePuffs, type Puff } from "./smoke";
 import type { Caster } from "./shadows";
-import { markScale, type Mark, type Occluder } from "./marks";
+import { markScale, waveAt, type Mark, type Occluder } from "./marks";
 import { ownerOf, type Owner } from "./owner";
-import { groundTexture, sceneryOf, type GroundTexture } from "./terrain";
+import { dustPuffs, type Dust } from "./dust";
+import { groundTexture, sceneryOf, treesOf, type GroundTexture, type Tree } from "./terrain";
+import { leanAt, WIND_ZOOM } from "./wind";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 import type { Spell } from "./weather";
 import { wornPaths, type WornPath } from "./wear";
@@ -128,8 +130,9 @@ export type PlateItem =
   | Screen<{ kind: "cluster"; label: string; colors: string[]; at: Pt }>;
 
 type Paint =
-  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean }>
+  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean; trees: boolean }>
   | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
+  | World<{ kind: "wind"; tree: Tree; lean: number }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Spot; lit: boolean }>
@@ -137,6 +140,7 @@ type Paint =
   | World<{ kind: "gate"; gate: Gate }>
   | World<{ kind: "owner-yard"; owner: Owner }>
   | World<{ kind: "building"; workshop: Workshop; look: BuildingLook; scaffold?: { f: Footprint; age: number } }>
+  | World<{ kind: "dust"; puffs: Dust[] }>
   | World<{ kind: "smoke"; puffs: Puff[]; dark: boolean; warm: number; day: number }>
   | World<{ kind: "prop"; prop: Prop }>
   | World<{ kind: "forge"; crew: Workshop[]; look: ForgeLook }>
@@ -265,6 +269,8 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const { size, camera, light } = view;
   const zoom = camera.zoom;
   const lod = zoom < LOD_ZOOM;
+  /** Wind, dust and flags only move while decoration of step 1 is still drawn. */
+  const swaying = (view.step ?? 0) < 1;
   const radius = islandRadius(village);
   const bounds = islandBounds(radius);
 
@@ -508,6 +514,11 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
+    const track = standing.walk ?? (standing.carry?.phase !== "gather" ? standing.carry?.track : undefined);
+    if (swaying && !still && !lod && track) {
+      const puffs = dustPuffs(track, now);
+      if (puffs.length > 0) entries.push({ depth: spot.x + spot.y, item: world({ kind: "dust", space: "world", puffs }, { role: "decoration", step: 1 }) });
+    }
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
     const depth = spot.x + spot.y + 0.01;
     const [sx, sy] = asScreen(p);
@@ -584,16 +595,22 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const occluders: Occluder[] = [];
   for (const entry of entries) {
     if (entry.occluder) occluders.push(entry.occluder);
-    if (entry.mark) marks.push(entry.mark);
+    if (entry.mark) marks.push(swaying && !still && !lod ? { ...entry.mark, wave: waveAt(seconds, entry.mark.depth) } : entry.mark);
     if (entry.buildings) buildings.push(...entry.buildings);
     if (entry.person) people.push(entry.person);
   }
 
   const items: SceneItem[] = sky.filter((item) => item.slot === "sky");
-  items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod }));
+  items.push(world({ kind: "ground", space: "world", key: swaying ? `${key}|bare` : key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod, trees: !swaying }));
   const worn = wornPaths(village);
   if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
+  if (swaying) {
+    const sway = !still && zoom >= WIND_ZOOM;
+    for (const tree of treesOf(village)) {
+      if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds) : 0 }, { role: "decoration", step: 1 }));
+    }
+  }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
   if (light.sun.strength > 0) items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));
   for (const entry of entries) if (entry.item) items.push(entry.item);

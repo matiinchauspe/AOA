@@ -27,8 +27,10 @@ function cloth(ctx: Ctx, color: string, scale: number, path: () => void) {
   ctx.stroke();
 }
 
-export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number) {
+/** `wave` runs -1 to 1 and bends the cloth's free edge down or up, so a still mark is wave 0. */
+export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number, wave = 0) {
   const [x, y] = at;
+  const w = wave * scale;
   ctx.save();
   ctx.lineCap = "round";
   ctx.strokeStyle = MARK_DARK;
@@ -40,17 +42,18 @@ export function drawFlag(ctx: Ctx, at: Pt, color: string, scale: number) {
   cloth(ctx, color, scale, () => {
     ctx.beginPath();
     ctx.moveTo(x, y - 34 * scale);
-    ctx.quadraticCurveTo(x + 11 * scale, y - 36 * scale, x + 23 * scale, y - 31 * scale);
-    ctx.lineTo(x + 23 * scale, y - 20 * scale);
-    ctx.quadraticCurveTo(x + 11 * scale, y - 25 * scale, x, y - 22 * scale);
+    ctx.quadraticCurveTo(x + 11 * scale, y - 36 * scale - 3 * w, x + 23 * scale, y - 31 * scale + 2.5 * w);
+    ctx.lineTo(x + 23 * scale, y - 20 * scale + 2.5 * w);
+    ctx.quadraticCurveTo(x + 11 * scale, y - 25 * scale - 3 * w, x, y - 22 * scale);
     ctx.closePath();
   });
   ctx.restore();
 }
 
 /** Smaller than a workshop's flag, so a building still reads as the larger. */
-export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number) {
+export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number, wave = 0) {
   const [x, y] = at;
+  const w = wave * scale;
   ctx.save();
   ctx.lineCap = "round";
   ctx.strokeStyle = MARK_DARK;
@@ -62,7 +65,7 @@ export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number) {
   cloth(ctx, color, scale, () => {
     ctx.beginPath();
     ctx.moveTo(x, y - 20 * scale);
-    ctx.lineTo(x + 14 * scale, y - 16 * scale);
+    ctx.lineTo(x + 14 * scale, y - 16 * scale + 2 * w);
     ctx.lineTo(x, y - 11 * scale);
     ctx.closePath();
   });
@@ -76,7 +79,12 @@ export interface Mark {
   color: string;
   depth: number;
   alpha: number;
+  wave?: number;
 }
+
+const WAVE_STEPS = 8;
+
+export const waveAt = (seconds: number, depth: number): number => Math.round(Math.sin(seconds * 2.4 + depth * 0.9) * WAVE_STEPS) / WAVE_STEPS;
 
 /** `shapes` are in screen pixels. */
 export interface Occluder {
@@ -118,7 +126,7 @@ export function drawMarks(ctx: Ctx, marks: readonly Mark[], occluders: readonly 
       ctx.clip("evenodd");
     }
     ctx.globalAlpha = mark.alpha;
-    (mark.kind === "flag" ? drawFlag : drawBanner)(ctx, mark.at, mark.color, scale);
+    (mark.kind === "flag" ? drawFlag : drawBanner)(ctx, mark.at, mark.color, scale, mark.wave);
     ctx.restore();
   }
 }

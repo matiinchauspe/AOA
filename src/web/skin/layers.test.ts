@@ -19,7 +19,7 @@ describe("LAYERS", () => {
   });
 
   test("screen-space items and the ground belong to no village layer", () => {
-    for (const kind of ["ground", "marks", "board", "rising", "shadows", "lake-life"]) expect(kinds("village")).not.toContain(kind);
+    for (const kind of ["ground", "marks", "board", "rising", "shadows", "lake-life", "wind"]) expect(kinds("village")).not.toContain(kind);
   });
 
   test("labels hold the six screen-space kinds, none of them a village kind", () => {

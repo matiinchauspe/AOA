@@ -529,6 +529,59 @@ describe("a quality step turns decoration off, never information", () => {
   });
 });
 
+describe("wind, dust and flags are decoration that moves", () => {
+  const at = (step: number, state: Partial<SceneState> = {}, zoom = 1.6) =>
+    sceneList(village, { open: new Map(), now: NOON, ...state }, { size: SIZE, camera: { x: 0, y: 0, zoom }, light: skyAt(12), labels, step }, measure).items;
+  const walker = village.apprentices[0]!;
+  const walks = new Map([[walker.id, { apprentice: walker, color: "#c33", path: [{ x: -3, y: 0 }, { x: 3, y: 0 }], start: NOON - 1500, duration: 6000, leaving: false, dest: "x" }]]);
+  const trees = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "wind" ? [item] : []));
+  const ground = (items: SceneItem[]) => items.find((item) => item.kind === "ground");
+
+  test("the trees that sway and the dust a walker raises are decoration, dropped from step 1", () => {
+    const full = at(0, { walks });
+    for (const kind of ["wind", "dust"] as const) {
+      const found = full.filter((item) => item.kind === kind);
+      expect(found.length).toBeGreaterThan(0);
+      for (const item of found) expect(item.role === "decoration" && item.step).toBe(1);
+      for (const step of [1, 2, 3, 4, 5]) expect(at(step, { walks }).some((item) => item.kind === kind)).toBe(false);
+    }
+  });
+
+  test("while the trees sway the ground is baked without them, and from step 1 it carries them again", () => {
+    const keyOf = (items: SceneItem[]) => (ground(items) as { key: string }).key;
+    expect(keyOf(at(0))).toEndWith("|bare");
+    for (const step of [1, 3, 5]) expect(keyOf(at(step))).not.toEndWith("|bare");
+  });
+
+  test("a tree leans in the wind, and not at all when the camera is far", () => {
+    expect(trees(at(0)).some((item) => item.lean !== 0)).toBe(true);
+    expect(trees(at(0, {}, 0.45)).every((item) => item.lean === 0)).toBe(true);
+  });
+
+  test("under reduced motion the trees stand straight, no dust rises and the flags hang", () => {
+    const still = at(0, { walks, still: true });
+    expect(trees(still).length).toBeGreaterThan(0);
+    expect(trees(still).every((item) => item.lean === 0)).toBe(true);
+    expect(still.some((item) => item.kind === "dust")).toBe(false);
+    const marks = still.flatMap((item) => (item.kind === "marks" ? item.marks : []));
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((mark) => !mark.wave)).toBe(true);
+  });
+
+  test("flutter is an attribute of the information item, which stays information at every step", () => {
+    for (const step of [0, 5]) {
+      const marks = at(step).filter((item) => item.kind === "marks");
+      expect(marks.every((item) => item.role === "information")).toBe(true);
+    }
+    expect(at(0).flatMap((item) => (item.kind === "marks" ? item.marks : [])).some((mark) => mark.wave)).toBe(true);
+  });
+
+  test("the lake's waves are decoration of step 2", () => {
+    const life = at(0).find((item) => item.kind === "lake-life");
+    expect(life?.role === "decoration" && life.step).toBe(2);
+  });
+});
+
 describe("night lights", () => {
   const sheet: Sheet = new Map([
     ["busy", { forge: false, repo: "o/busy" }],

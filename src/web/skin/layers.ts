@@ -1,5 +1,5 @@
 const BUILDINGS = ["building", "smoke", "forge", "lean-to"] as const;
-const PROPS = ["prop", "lantern", "signpost", "gate", "owner-yard"] as const;
+const PROPS = ["prop", "lantern", "signpost", "gate", "owner-yard", "dust"] as const;
 const AGENTS = ["apprentice"] as const;
 const LABELS = ["marks", "workshop-plate", "plaque", "tag", "cluster", "caption"] as const;
 const SKY = ["night", "shadows", "cloud-shadows", "flock", "butterfly", "tint", "grade", "clouds", "rain", "fog", "firefly", "glow", "lamps", "desk", "vignette"] as const;
