@@ -5,7 +5,7 @@ import { ANTLER_FOLLOW, hareRig, quadRig, type HareRig, type Heading, type L, ty
 type Ctx = Draw2D;
 
 /** The rig is drawn about twice the size of the village's people, so the whole animal is scaled down. */
-export const GAME_SCALE = 0.6;
+export const GAME_SCALE = 0.9;
 /** Outlines are drawn in rig pixels, and the scale thins them, so they start thicker. */
 const OUTLINE = 1.2;
 const OUT = "#2e1c10";
