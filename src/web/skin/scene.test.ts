@@ -578,6 +578,53 @@ describe("wind, dust and flags are decoration that moves", () => {
     expect(at(0).flatMap((item) => (item.kind === "marks" ? item.marks : [])).some((mark) => mark.wave)).toBe(true);
   });
 
+  test("a lake's reeds are drawn live as decoration of step 1, and baked into the ground from there on", () => {
+    const reeds = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "reeds" ? [item] : []));
+    const full = reeds(at(0));
+    expect(full.length).toBeGreaterThan(0);
+    for (const item of full) expect(item.role === "decoration" && item.step).toBe(1);
+    for (const step of [1, 2, 3, 4, 5]) expect(reeds(at(step))).toHaveLength(0);
+    expect(full.every((item) => item.seconds !== undefined)).toBe(true);
+  });
+
+  test("the reeds stand straight when the camera is far or motion is reduced", () => {
+    const reeds = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "reeds" ? [item] : []));
+    for (const items of [at(0, {}, 0.45), at(0, { still: true })]) {
+      expect(reeds(items).length).toBeGreaterThan(0);
+      expect(reeds(items).every((item) => item.seconds === undefined)).toBe(true);
+    }
+  });
+
+  test("a gust pushes the smoke over time, and under reduced motion or from step 1 it hangs at its mean", () => {
+    const smokeX = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "smoke" ? item.puffs.map((p) => p.x - item.mouth[0]) : []));
+    expect(smokeX(at(0)).length).toBeGreaterThan(0);
+    expect(smokeX(at(0))).not.toEqual(smokeX(at(0, { now: NOON + 9000 })));
+    expect(smokeX(at(0, { still: true }))).toEqual(smokeX(at(1, { still: true })));
+    expect(smokeX(at(1))).toEqual(smokeX(at(1, { now: NOON })));
+  });
+
+  test("the bushes lean in the wind, and stand straight under reduced motion, at step 1 or when the camera is far", () => {
+    const tilts = (items: SceneItem[]) => {
+      let rotated = 0;
+      const ctx = new Proxy({} as Record<string, unknown>, {
+        get: (target, key) => {
+          if (key === "rotate") return () => void rotated++;
+          if (typeof key === "string" && key.startsWith("create")) return () => ({ addColorStop() {} });
+          return key in target ? target[key as string] : () => {};
+        },
+        set: (target, key, value) => {
+          target[key as string] = value;
+          return true;
+        },
+      });
+      for (const item of items) if (item.kind === "prop") item.prop.draw(ctx as unknown as Draw2D);
+      return rotated;
+    };
+    expect(tilts(at(0))).toBeGreaterThan(tilts(at(0, { still: true })));
+    expect(tilts(at(1))).toBe(tilts(at(0, { still: true })));
+    expect(tilts(at(0, {}, 0.45))).toBe(tilts(at(0, { still: true }, 0.45)));
+  });
+
   test("the lake's waves are decoration of step 2", () => {
     const life = at(0).find((item) => item.kind === "lake-life");
     expect(life?.role === "decoration" && life.step).toBe(2);

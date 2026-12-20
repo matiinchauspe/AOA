@@ -1,6 +1,7 @@
 import { iso, type Pt } from "./iso";
 import type { Footprint } from "./layout";
 import type { Draw2D } from "./draw2d";
+import { GUST_MEAN } from "./wind";
 
 type Ctx = Draw2D;
 
@@ -28,13 +29,17 @@ export interface Puff {
   alpha: number;
 }
 
-export function smokePuffs(mouth: Pt, now: number, seed: number, plume: Exclude<Plume, "none">, dark: boolean): Puff[] {
+/** Pixels a puff drifts by the end of its life: `calm` with no wind, plus `push` at a gust of 1. */
+const DRIFT = { calm: 10, push: 31 };
+
+/** At the mean gust a puff drifts 30 pixels, as it did before the plume followed the wind. */
+export function smokePuffs(mouth: Pt, now: number, seed: number, plume: Exclude<Plume, "none">, dark: boolean, gust = GUST_MEAN): Puff[] {
   const { puffs, rise, r0, grow, sway, alpha } = SHAPE[plume];
   return Array.from({ length: puffs }, (_, i) => {
     const t = now / CYCLE_MS + seed + i / puffs;
     const k = t - Math.floor(t);
     return {
-      x: mouth[0] + k * 30 + Math.sin(k * 6 + seed * 9) * sway,
+      x: mouth[0] + k * (DRIFT.calm + DRIFT.push * gust) + Math.sin(k * 6 + seed * 9) * sway,
       y: mouth[1] - k * rise,
       r: r0 + k * grow,
       k,
