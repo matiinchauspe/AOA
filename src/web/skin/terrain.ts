@@ -117,10 +117,29 @@ export interface Pebble {
   tone: number;
 }
 
+export interface Blade {
+  at: Pt;
+  /** Tip offset from the foot. */
+  tip: Pt;
+  tone: number;
+}
+
+export interface FlowerDot {
+  at: Pt;
+  tone: number;
+}
+
 export interface GroundTexture {
   patches: Patch[];
   pebbles: Pebble[];
+  /** Per-tile detail, thin enough to stay crisp where the bake is upscaled, and never dropped by a quality step. */
+  blades: Blade[];
+  stones: Pebble[];
+  dots: FlowerDot[];
 }
+
+const BLADE_TONES = ["#5a8636", "#86b558", "#6c9a42", "#9bc067"];
+const DOT_TONES = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff"];
 
 export const PATCH_TONES: Record<PatchKind, { rgb: string; alpha: number }> = {
   sunlit: { rgb: "176,204,104", alpha: 0.28 },
@@ -157,7 +176,27 @@ export function groundTexture(R: number): GroundTexture {
       pebbles.push({ at: [px + (noise(i * 7 + k + 14700) - 0.5) * rx * 1.3, py + (noise(i * 5 + k + 14800) - 0.5) * rx * 0.6], r: 1.4 + noise(i + k + 14900) * 2.2, tone: (i + k) % 3 });
     }
   }
-  const texture = { patches, pebbles };
+  const blades: Blade[] = [];
+  const stones: Pebble[] = [];
+  const dots: FlowerDot[] = [];
+  const lo = -Math.ceil(R);
+  const hi = Math.ceil(R);
+  for (let i = lo; i < hi; i++)
+    for (let j = lo; j < hi; j++) {
+      const rnd = (k: number) => noise(i * 91 + j * 53 + k * 7.3);
+      const spot = (k: number): Pt => iso(i + 0.1 + rnd(k) * 0.8, j + 0.1 + rnd(k + 40) * 0.8);
+      if (rnd(7) < 0.5)
+        for (let b = 0; b < 4; b++) {
+          const foot = spot(10 + b);
+          blades.push({ at: foot, tip: [(rnd(30 + b) - 0.5) * 3, -(3 + rnd(20 + b) * 4)], tone: b });
+        }
+      if (rnd(8) < 0.11) {
+        const [x, y] = spot(12);
+        for (let k = 0; k < 3; k++) stones.push({ at: [x + k * 3 - 3, y + (k % 2) * 1.5], r: 2.4 + rnd(k) * 1.6, tone: k });
+      }
+      if (rnd(9) < 0.07) dots.push({ at: spot(14), tone: Math.floor(rnd(15) * 4) });
+    }
+  const texture = { patches, pebbles, blades, stones, dots };
   textures.set(R, texture);
   return texture;
 }
@@ -243,6 +282,7 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
   }
   for (const patch of texture.patches) if (patch.kind === "earth" || patch.kind === "gravel") blot(ctx, patch);
   for (const stone of texture.pebbles) pebble(ctx, stone);
+  for (const stone of texture.stones) ellipse(ctx, stone.at, stone.r, stone.r * 0.55, BANK_STONES[stone.tone]!);
   const depth = forestDepth(R, village, fields);
   for (let i = 0; i < 1400 * area; i++) {
     const x = (noise(i + 11000) * 2 - 1) * R;
@@ -278,6 +318,15 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
       ellipse(ctx, q, 1.4, 1.1, color);
     }
   }
+  ctx.lineWidth = 1.2;
+  for (const { at: [x, y], tip, tone } of texture.blades) {
+    ctx.strokeStyle = BLADE_TONES[tone]!;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + tip[0], y + tip[1]);
+    ctx.stroke();
+  }
+  for (const { at, tone } of texture.dots) ellipse(ctx, at, 1.5, 1, DOT_TONES[tone]!);
   ctx.restore();
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 

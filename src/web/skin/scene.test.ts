@@ -521,6 +521,12 @@ describe("a quality step turns decoration off, never information", () => {
       const full = texture(0)!;
       expect(new Set(full.patches.map((patch) => patch.kind))).toEqual(new Set(["sunlit", "shade", "earth", "gravel"]));
       expect(full.pebbles.length).toBeGreaterThan(0);
+      const tiles = full.blades.length / 2;
+      expect(tiles).toBeGreaterThan(0);
+      expect(full.stones.length / 3 / tiles).toBeGreaterThan(0.08);
+      expect(full.stones.length / 3 / tiles).toBeLessThan(0.14);
+      expect(full.dots.length / tiles).toBeGreaterThan(0.05);
+      expect(full.dots.length / tiles).toBeLessThan(0.09);
       for (const step of [1, 2, 3, 4, 5]) expect(texture(step)).toBe(full);
     }
   });
