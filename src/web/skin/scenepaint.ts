@@ -18,6 +18,7 @@ import { drawLakeLife } from "./siteprops";
 import { drawDust } from "./dust";
 import { drawSkyItem } from "./skypaint";
 import { drawSmoke } from "./smoke";
+import { drawWeeds, patchesOf } from "./weeds";
 import { paintGround, tree } from "./terrain";
 import { drawWornPaths } from "./wear";
 
@@ -251,6 +252,8 @@ function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined)
       drawBuilding(ctx, item.workshop, item.look);
       if (item.scaffold) drawScaffold(ctx, item.scaffold.f, item.scaffold.age);
       return;
+    case "weeds":
+      return drawWeeds(ctx, patchesOf(item.f, item.style, item.seed), item.cover, item.open, item.lod);
     case "dust":
       return drawDust(ctx, item.puffs);
     case "smoke":

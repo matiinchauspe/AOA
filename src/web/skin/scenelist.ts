@@ -13,7 +13,8 @@ import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt, type Site } from "./
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
-import { TRIBELESS } from "./colors";
+import { hash, TRIBELESS } from "./colors";
+import { coverOf } from "../../model/weeds";
 import { lanternsLit, type Light, type Sun } from "./daylight";
 import { DESKS, screenOf } from "./desks";
 import { FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows, type ForgeLook, type Station } from "./forge";
@@ -30,6 +31,7 @@ import {
   islandRadius,
   leanToAt,
   styleFor,
+  type Style,
   SQUARE_HALF,
   OUTSKIRTS_HALF,
   apprenticeSpots,
@@ -140,6 +142,7 @@ type Paint =
   | World<{ kind: "gate"; gate: Gate }>
   | World<{ kind: "owner-yard"; owner: Owner }>
   | World<{ kind: "building"; workshop: Workshop; look: BuildingLook; scaffold?: { f: Footprint; age: number } }>
+  | World<{ kind: "weeds"; project: string; f: Footprint; style: Style; seed: number; cover: number; open: number; lod: boolean }>
   | World<{ kind: "dust"; puffs: Dust[] }>
   | World<{ kind: "smoke"; puffs: Puff[]; mouth: Pt; plume: Exclude<Plume, "none">; dark: boolean; warm: number; day: number }>
   | World<{ kind: "prop"; prop: Prop }>
@@ -174,6 +177,10 @@ const DETAIL_ZOOM = 0.7;
 const FORGE_CROWD = "\u0000forge";
 
 const INFORMATION = { role: "information" } as const;
+
+/** Rounded, so a village that grew no further gives the painter the same item and it keeps what it drew. */
+const COVER_STEP = 0.05;
+const coverStep = (cover: number) => Math.round(cover / COVER_STEP) * COVER_STEP;
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
@@ -402,6 +409,8 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       },
     });
     plated.add(workshop.project);
+    const cover = coverStep(coverOf(now, village.memory?.lastActive[workshop.project], village.memory?.receding?.[workshop.project]));
+    if (cover > 0) entries.push({ depth: depth + 0.4, item: world({ kind: "weeds", space: "world", project: workshop.project, f, style: styleFor(workshop), seed: hash(workshop.project) % 1000, cover, open, lod }) });
   }
 
   const feet = new Map<string, Pt>();

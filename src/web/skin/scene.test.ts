@@ -18,6 +18,7 @@ import { toScreen } from "./camera";
 import { iso, type Pt } from "./iso";
 import { footprintOf, forgeMembers, styleFor } from "./layout";
 import { chimneyMouth } from "./smoke";
+import { RECEDES_MS, WEEK_MS } from "../../model/weeds";
 import { forgeGlows } from "./forge";
 import { drawCaption, type Measure } from "./plates";
 import { pick, type PlateHit } from "./pick";
@@ -728,5 +729,56 @@ describe("a workshop's chimney smokes by the agents working inside", () => {
   test("an agent that waits, or has ended, adds no smoke", () => {
     expect(plumeWith([agent(0, { ended: false, waitingForHuman: true }), agent(1, { ended: true, waitingForHuman: false })])).toEqual([]);
     expect(plumeWith([agent(0, working), agent(1, { ended: false, waitingForHuman: true })])[0]!.plume).toBe("thread");
+  });
+});
+
+describe("weeds grow on a forgotten workshop", () => {
+  const shop = village.workshops.find((w) => !w.inForge)!;
+  const quiet = (memory: NonNullable<Village["memory"]>): Village => ({ ...village, memory });
+  const weedsAt = (from: Village, step = 0, zoom = 1) =>
+    sceneList(from, { open: new Map(), now: NOON }, { size: SIZE, camera: { x: 0, y: 0, zoom }, light: skyAt(12), labels, step }, measure).items.flatMap((item) =>
+      item.kind === "weeds" ? [item] : [],
+    );
+  const idleFor = (weeks: number) => quiet({ wear: {}, lastActive: { [shop.project]: NOON - weeks * WEEK_MS } });
+
+  test("none before 2 weeks, and none for a workshop the village has no clock for", () => {
+    expect(weedsAt(idleFor(0))).toEqual([]);
+    expect(weedsAt(idleFor(2))).toEqual([]);
+    expect(weedsAt(village)).toEqual([]);
+    expect(weedsAt(quiet({ wear: {}, lastActive: {} }))).toEqual([]);
+  });
+
+  test("grow from 2 weeks to full cover at 4, on that workshop only", () => {
+    const cover = (weeks: number) => weedsAt(idleFor(weeks)).map((item) => [item.project, item.cover]);
+    expect(cover(2.5)).toEqual([[shop.project, 0.25]]);
+    expect(cover(3)).toEqual([[shop.project, 0.5]]);
+    expect(cover(4)).toEqual([[shop.project, 1]]);
+    expect(cover(9)).toEqual([[shop.project, 1]]);
+  });
+
+  test("recede after new activity, over days", () => {
+    const back = (days: number) =>
+      weedsAt(quiet({ wear: {}, lastActive: { [shop.project]: NOON - days * 86_400_000 }, receding: { [shop.project]: { from: 1, at: NOON - days * 86_400_000 } } })).map((item) => item.cover);
+    expect(back(0)).toEqual([1]);
+    expect(back(1)).toEqual([0.65]);
+    expect(back(RECEDES_MS / 86_400_000 / 2)).toEqual([0.5]);
+    expect(back(RECEDES_MS / 86_400_000)).toEqual([]);
+  });
+
+  test("are information, drawn at every quality step, in the far view too", () => {
+    for (const zoom of [0.25, 1, 1.6]) {
+      for (const step of [0, 1, 2, 3, 4, 5]) {
+        const [item] = weedsAt(idleFor(3), step, zoom);
+        expect(item!.role).toBe("information");
+      }
+    }
+    expect(weedsAt(idleFor(3), 0, 0.25)[0]!.lod).toBe(true);
+    expect(weedsAt(idleFor(3), 0, 1)[0]!.lod).toBe(false);
+  });
+
+  test("the forge's workshops have no building of their own to overgrow", () => {
+    const station: Workshop = { project: "anvil", name: "anvil", plot: forgePlot(0), inForge: true, tier: "cabin" };
+    const forged: Village = { ...village, workshops: [...village.workshops, station], memory: { wear: {}, lastActive: { anvil: NOON - 4 * WEEK_MS } } };
+    expect(weedsAt(forged)).toEqual([]);
   });
 });

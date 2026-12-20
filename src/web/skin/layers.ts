@@ -1,4 +1,4 @@
-const BUILDINGS = ["building", "smoke", "forge", "lean-to"] as const;
+const BUILDINGS = ["building", "weeds", "smoke", "forge", "lean-to"] as const;
 const PROPS = ["prop", "lantern", "signpost", "gate", "owner-yard", "dust"] as const;
 const AGENTS = ["apprentice"] as const;
 const LABELS = ["marks", "workshop-plate", "plaque", "tag", "cluster", "caption"] as const;
