@@ -3,6 +3,7 @@ import type { Workshop } from "../../model/village";
 import { drawBuilding, FINE_ZOOM, type BuildingLook } from "./buildings";
 import type { Draw2D } from "./draw2d";
 import { drawForge } from "./forge";
+import { stillKeyOf } from "./scenepaint";
 import { LOD_ZOOM } from "./scenelist";
 
 const shop = (kind: string, tier: Workshop["tier"]): Workshop => ({ project: kind, name: kind, plot: { x: 6, y: 6 }, inForge: false, tier, building: kind });
@@ -110,5 +111,28 @@ describe("the Forge's close-up detail", () => {
   test("shows its shingle tiles only past the threshold", () => {
     expect(startsWith(forge(FIT).colors, TILE_LIGHT)).toBe(false);
     expect(startsWith(forge(CLOSE).colors, TILE_LIGHT)).toBe(true);
+  });
+});
+
+describe("the key a still building is kept under", () => {
+  const item = (workshop: Workshop, over: Partial<BuildingLook> = {}, scaffold?: { f: never; age: number }) =>
+    ({ kind: "building", space: "world", workshop, look: { ...look(FIT), open: 0, ...over }, scaffold }) as unknown as Parameters<typeof stillKeyOf>[0];
+  const cabin = shop("house", "cabin");
+
+  test("is the same for the same workshop and look, and differs for each thing the painter reads", () => {
+    const key = stillKeyOf(item(cabin));
+    expect(key).toBeDefined();
+    expect(stillKeyOf(item({ ...cabin }))).toBe(key!);
+    expect(stillKeyOf(item({ ...cabin, tier: "hall" }))).not.toBe(key!);
+    expect(stillKeyOf(item({ ...cabin, color: "#123456" }))).not.toBe(key!);
+    expect(stillKeyOf(item(cabin, { fine: true }))).not.toBe(key!);
+    expect(stillKeyOf(item(cabin, { lod: true }))).not.toBe(key!);
+    expect(stillKeyOf(item(cabin, { lit: false }))).not.toBe(key!);
+    expect(stillKeyOf(item(cabin, { highlight: "hover" }))).not.toBe(key!);
+  });
+
+  test("is absent while the building opens or has a scaffold", () => {
+    expect(stillKeyOf(item(cabin, { open: 0.4 }))).toBeUndefined();
+    expect(stillKeyOf(item(cabin, {}, { f: {} as never, age: 1 }))).toBeUndefined();
   });
 });

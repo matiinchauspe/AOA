@@ -35,6 +35,12 @@ interface Held {
   frame: number;
 }
 
+interface Memo {
+  held: Held;
+  flat: number;
+  gradients: string[];
+}
+
 interface Run {
   group: Container;
   roots: Container[];
@@ -138,6 +144,8 @@ export class PixiDraw implements Draw2D {
   private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
   private readonly images = new Map<HTMLCanvasElement, Texture>();
+  private readonly memos = new Map<string, Memo>();
+  private recording: { gradients: string[]; volatile: boolean } | undefined;
   private measurer: CanvasRenderingContext2D | undefined;
 
   begin() {
@@ -155,6 +163,7 @@ export class PixiDraw implements Draw2D {
   end() {
     this.place();
     for (const [first, run] of this.runs) if (run.frame !== this.frame) run.group.destroy(), this.runs.delete(first);
+    for (const [key, memo] of this.memos) if (memo.held.frame !== this.frame) this.memos.delete(key);
     for (const [hash, list] of this.held) {
       const kept = list.filter((h) => h.frame === this.frame || (h.root.destroy({ children: true }), false));
       if (kept.length === 0) this.held.delete(hash);
@@ -194,17 +203,34 @@ export class PixiDraw implements Draw2D {
     return holder;
   }
 
-  /** Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor re-tessellates it. */
-  paint(draw: (ctx: this) => void) {
+  /**
+   * Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor re-tessellates it.
+   * An item given a `key` that names everything its painter reads is not even painted again while that key and the
+   * curve flattening step hold and last frame kept it: recording and comparing it is the cost left once Pixi reuses it.
+   */
+  paint(draw: (ctx: this) => void, key?: string) {
     const segment = this.into();
+    const memo = key === undefined ? undefined : this.memos.get(key);
+    if (memo && memo.flat === this.flat && memo.held.frame === this.frame - 1 && !memo.held.root.destroyed) {
+      memo.held.frame = this.frame;
+      for (const name of memo.gradients) {
+        const gradient = this.gradients.get(name);
+        if (gradient) gradient.frame = this.frame;
+      }
+      this.kept.push(memo.held.root);
+      return;
+    }
     const nodes: Node[] = [];
     this.item = this.target = nodes;
     this.g = undefined;
+    const recording = key === undefined ? undefined : { gradients: [], volatile: false };
+    this.recording = recording;
     try {
       draw(this);
     } finally {
       this.item = this.target = undefined;
       this.g = undefined;
+      this.recording = undefined;
     }
     if (nodes.length === 0) return;
     const hash = hashOf(nodes, 0x811c9dc5);
@@ -213,15 +239,16 @@ export class PixiDraw implements Draw2D {
     if (held) {
       held.frame = this.frame;
       this.kept.push(held.root);
-      return;
+    } else {
+      const root = new Container();
+      build(nodes, root);
+      held = { nodes, root, frame: this.frame };
+      if (list) list.push(held);
+      else this.held.set(hash, [held]);
+      this.place();
+      segment.addChild(root);
     }
-    const root = new Container();
-    build(nodes, root);
-    held = { nodes, root, frame: this.frame };
-    if (list) list.push(held);
-    else this.held.set(hash, [held]);
-    this.place();
-    segment.addChild(root);
+    if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, gradients: recording.gradients });
   }
 
   /**
@@ -322,6 +349,7 @@ export class PixiDraw implements Draw2D {
   }
 
   getTransform() {
+    if (this.recording) this.recording.volatile = true;
     const [a, b, c, d, e, f] = times(this.base, this.m);
     return new DOMMatrix([a, b, c, d, e, f]);
   }
@@ -535,6 +563,7 @@ export class PixiDraw implements Draw2D {
   }
 
   private word(text: string, x: number, y: number, outline: boolean) {
+    if (this.recording) this.recording.volatile = true;
     const paint = outline ? this.strokeStyle : this.fillStyle;
     if (typeof paint !== "string" || text === "") return;
     const scale = scaleOf(this.m) * this.detail;
@@ -674,6 +703,7 @@ export class PixiDraw implements Draw2D {
   private gradientOf({ kind, args, stops }: StopGradient): FillGradient {
     const m = this.m;
     const key = `${kind}|${args.join(",")}|${m.map((v) => v.toFixed(3)).join(",")}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
+    this.recording?.gradients.push(key);
     const known = this.gradients.get(key);
     if (known) {
       known.frame = this.frame;

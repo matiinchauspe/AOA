@@ -209,6 +209,13 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
   ctx.restore();
 }
 
+/** A closed building with no scaffold paints from its workshop and four flags alone; anything else repaints each frame. */
+export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
+  if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
+  const { lit, lod, fine, highlight } = item.look;
+  return `building|${JSON.stringify(item.workshop)}|${lit}|${lod}|${fine}|${highlight}`;
+}
+
 export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, engine }: Painter) {
   if (!engine) return;
   const zoom = camera.zoom;
@@ -229,6 +236,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
     terrain: surface ? { canvas: surface, version: bake.version } : undefined,
     clouds: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr],
     draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
+    keyOf: (item) => ("slot" in item ? undefined : stillKeyOf(item)),
   });
   if (!painted) return;
   // A copy, not a blend: the 2D canvas only carries Pixi's frame for hit-testing and readback.

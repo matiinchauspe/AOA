@@ -241,6 +241,68 @@ describe("PixiDraw", () => {
     expect(second[1]).not.toBe(first[1]!);
   });
 
+  describe("an item given a key", () => {
+    const counted = (n: { painted: number }, color = "#c33") => (c: PixiDraw) => {
+      n.painted++;
+      square(color)(c);
+    };
+    const keyed = (ctx: PixiDraw, world: typeof WORLD, key: string, painter: (c: PixiDraw) => void) => {
+      ctx.begin();
+      const segment = ctx.open(world);
+      ctx.paint(painter, key);
+      ctx.end();
+      return segment.children.flatMap((child) => (child.isRenderGroup ? child.children : [child]));
+    };
+
+    test("is not painted again while its key holds, and keeps the same display objects", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      const [first] = keyed(ctx, WORLD, "a", counted(n));
+      const [second] = keyed(ctx, { ...WORLD, e: 99 }, "a", counted(n));
+      expect(n.painted).toBe(1);
+      expect(second).toBe(first!);
+    });
+
+    test("is painted again when its key changes", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      const [first] = keyed(ctx, WORLD, "a", counted(n));
+      const [second] = keyed(ctx, WORLD, "b", counted(n, "#3c3"));
+      expect(n.painted).toBe(2);
+      expect(second).not.toBe(first!);
+    });
+
+    test("is painted again when the curve flattening step changes", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      keyed(ctx, WORLD, "a", counted(n));
+      keyed(ctx, { ...WORLD, scale: 8 }, "a", counted(n));
+      expect(n.painted).toBe(2);
+    });
+
+    test("is painted again after a frame that skipped it", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      keyed(ctx, WORLD, "a", counted(n));
+      frame(ctx, WORLD);
+      keyed(ctx, WORLD, "a", counted(n));
+      expect(n.painted).toBe(2);
+    });
+
+    test("is painted every frame when it reads the device transform", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      const reading = (c: PixiDraw) => {
+        n.painted++;
+        c.getTransform();
+        square("#c33")(c);
+      };
+      keyed(ctx, WORLD, "a", reading);
+      keyed(ctx, WORLD, "a", reading);
+      expect(n.painted).toBe(2);
+    });
+  });
+
   test("an item filled with a gradient is kept from frame to frame", () => {
     // Pixi bakes a gradient on a canvas, which Bun lacks; a blank one is enough to build it.
     const adapter = DOMAdapter.get();
