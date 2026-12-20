@@ -14,8 +14,8 @@ export const ROOF_LIFT = 44;
 export const OUTLINE = "rgba(30,18,10,.45)";
 
 /**
- * Shingle tiles and wall courses cost a path per tile and per block, and they are unreadable at the
- * zoom a village is first shown at (about 0.36). Below this they only slow the pan down.
+ * Tiles and courses cost a path per tile and per block. The village opens near zoom 0.36, where they
+ * blur into the shade; shot at 0.6 and 0.8 they are still faint, and from 1 they read as tiles and stones.
  */
 export const FINE_ZOOM = 1;
 
