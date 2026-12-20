@@ -16,7 +16,8 @@ import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
 import { iso, type Pt } from "./iso";
-import { footprintOf, forgeMembers } from "./layout";
+import { footprintOf, forgeMembers, styleFor } from "./layout";
+import { chimneyMouth } from "./smoke";
 import { forgeGlows } from "./forge";
 import { drawCaption, type Measure } from "./plates";
 import { pick, type PlateHit } from "./pick";
@@ -696,5 +697,36 @@ describe("the sun's shadows", () => {
 
   test("are gone at night", () => {
     for (const hour of [22, 3]) expect(shadowsAt(hour)).toEqual([]);
+  });
+});
+
+describe("a workshop's chimney smokes by the agents working inside", () => {
+  const home = village.workshops.find((w) => !w.inForge && styleFor(w).kind !== "hall")!;
+  const f = footprintOf(home);
+  const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
+  const agent = (i: number, facts: { ended: boolean; waitingForHuman: boolean }) => ({ id: `${home.project}-smoke-${i}`, project: home.project, place: "workshop" as const, nameplate: home.project, facts });
+  const working = { ended: false, waitingForHuman: false };
+  const plumeWith = (crew: ReturnType<typeof agent>[]) => {
+    const others = village.apprentices.filter((a) => a.project !== home.project);
+    const { items } = listAt({ x: 0, y: 0, zoom: 1 }, 12, { ...village, apprentices: [...others, ...crew] });
+    return items.flatMap((item) => (item.kind === "smoke" && item.mouth[0] === mouth[0] && item.mouth[1] === mouth[1] ? [item] : []));
+  };
+
+  test("an empty workshop draws no smoke at all", () => {
+    expect(plumeWith([])).toEqual([]);
+  });
+
+  test("one working agent draws a thread, several a column, both information", () => {
+    const [thread] = plumeWith([agent(0, working)]);
+    const [column] = plumeWith([agent(0, working), agent(1, working), agent(2, working)]);
+    expect(thread!.plume).toBe("thread");
+    expect(column!.plume).toBe("column");
+    expect(thread!.role).toBe("information");
+    expect(column!.role).toBe("information");
+  });
+
+  test("an agent that waits, or has ended, adds no smoke", () => {
+    expect(plumeWith([agent(0, { ended: false, waitingForHuman: true }), agent(1, { ended: true, waitingForHuman: false })])).toEqual([]);
+    expect(plumeWith([agent(0, working), agent(1, { ended: false, waitingForHuman: true })])[0]!.plume).toBe("thread");
   });
 });

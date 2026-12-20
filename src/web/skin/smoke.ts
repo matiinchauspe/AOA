@@ -4,8 +4,16 @@ import type { Draw2D } from "./draw2d";
 
 type Ctx = Draw2D;
 
-const RISE = 96;
 const CYCLE_MS = 6200;
+
+export type Plume = "none" | "thread" | "column";
+
+export const plumeOf = (working: number): Plume => (working <= 0 ? "none" : working === 1 ? "thread" : "column");
+
+const SHAPE = {
+  thread: { puffs: 4, rise: 78, r0: 2, grow: 5.5, sway: 2.5, alpha: 0.7 },
+  column: { puffs: 9, rise: 112, r0: 4, grow: 15, sway: 4, alpha: 0.92 },
+} as const;
 
 /** A chimney's mouth in world pixels, matching where `chimney` stops drawing. */
 export function chimneyMouth(f: Footprint, cx: number, cy: number): Pt {
@@ -20,16 +28,17 @@ export interface Puff {
   alpha: number;
 }
 
-export function smokePuffs(mouth: Pt, now: number, seed: number, puffs: number, dark: boolean): Puff[] {
+export function smokePuffs(mouth: Pt, now: number, seed: number, plume: Exclude<Plume, "none">, dark: boolean): Puff[] {
+  const { puffs, rise, r0, grow, sway, alpha } = SHAPE[plume];
   return Array.from({ length: puffs }, (_, i) => {
     const t = now / CYCLE_MS + seed + i / puffs;
     const k = t - Math.floor(t);
     return {
-      x: mouth[0] + k * 30 + Math.sin(k * 6 + seed * 9) * 4,
-      y: mouth[1] - k * RISE,
-      r: 3.5 + k * 13,
+      x: mouth[0] + k * 30 + Math.sin(k * 6 + seed * 9) * sway,
+      y: mouth[1] - k * rise,
+      r: r0 + k * grow,
       k,
-      alpha: (dark ? 0.9 : 0.92) * (1 - k) * Math.min(1, k / 0.1),
+      alpha: (dark ? alpha - 0.02 : alpha) * (1 - k) * Math.min(1, k / 0.1),
     };
   });
 }
