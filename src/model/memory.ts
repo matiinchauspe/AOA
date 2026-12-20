@@ -1,18 +1,23 @@
 import type { BoardSession } from "./board";
 import type { Apprentice } from "./village";
+import { overgrowth, RECEDES_MS, type Receding } from "./weeds";
 
 /** What the village remembers between runs, since Tenaza's board shows an ended session for only 24 h. */
 export interface Memory {
   /** Walks along a workshop's path, decayed to `at`. */
   paths: Record<string, { use: number; at: number }>;
-  /** In ms. */
+  /** ms; the day first seen if never active. */
   active: Record<string, number>;
+  /** The cover a workshop's weeds had when activity returned, so they clear over days instead of at once. */
+  receding: Record<string, Receding>;
 }
 
 export interface VillageMemory {
   /** 0..1, holding only the paths worn enough to show. */
   wear: Record<string, number>;
   lastActive: Record<string, number>;
+  /** Only the recessions still under way. */
+  receding?: Record<string, Receding>;
 }
 
 const DAY_MS = 86_400_000;
@@ -23,7 +28,7 @@ export const WEAR_SCALE = 30;
 /** Below this a path looks unworn, so it is not sent. */
 const FAINT = 0.02;
 
-export const emptyMemory = (): Memory => ({ paths: {}, active: {} });
+export const emptyMemory = (): Memory => ({ paths: {}, active: {}, receding: {} });
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
@@ -37,7 +42,7 @@ export function parseMemory(text: string | undefined): Memory {
     return memory;
   }
   if (typeof raw !== "object" || raw === null) return memory;
-  const { paths, active } = raw as { paths?: unknown; active?: unknown };
+  const { paths, active, receding } = raw as { paths?: unknown; active?: unknown; receding?: unknown };
   if (typeof paths === "object" && paths !== null) {
     for (const [project, entry] of Object.entries(paths)) {
       const { use, at } = (entry ?? {}) as { use?: unknown; at?: unknown };
@@ -46,6 +51,12 @@ export function parseMemory(text: string | undefined): Memory {
   }
   if (typeof active === "object" && active !== null) {
     for (const [project, at] of Object.entries(active)) if (finite(at)) memory.active[project] = at;
+  }
+  if (typeof receding === "object" && receding !== null) {
+    for (const [project, entry] of Object.entries(receding)) {
+      const { from, at } = (entry ?? {}) as { from?: unknown; at?: unknown };
+      if (finite(from) && finite(at) && from > 0) memory.receding[project] = { from: Math.min(1, from), at };
+    }
   }
   return memory;
 }
@@ -97,26 +108,42 @@ export function withTrips(memory: Memory, trips: readonly string[], now: number)
 
 export function seenSessions(memory: Memory, sessions: readonly BoardSession[], keyOf: (session: BoardSession) => string | undefined): Memory {
   let active = memory.active;
+  let receding = memory.receding;
   for (const session of sessions) {
     const key = keyOf(session);
     if (key === undefined) continue;
     for (const stamp of [session.lastEventTs, session.endedAt, session.startedAt]) {
       const at = stamp === undefined ? NaN : Date.parse(stamp);
-      if (Number.isFinite(at) && at > (active[key] ?? -Infinity)) active = { ...active, [key]: at };
+      const was = active[key];
+      if (!Number.isFinite(at) || (was !== undefined && at <= was)) continue;
+      active = { ...active, [key]: at };
+      // Cover is read off the idle stretch this activity ends, so only a workshop that had begun to grow weeds has any to clear.
+      const from = was === undefined ? 0 : overgrowth(at - was);
+      if (from > 0) receding = { ...receding, [key]: { from, at } };
     }
   }
-  return active === memory.active ? memory : { ...memory, active };
+  return active === memory.active ? memory : { ...memory, active, receding };
+}
+
+/** The idle clock of a workshop nobody has worked since aldea began to remember starts the day it is first seen. */
+export function seenWorkshops(memory: Memory, projects: readonly string[], now: number): Memory {
+  const fresh = projects.filter((project) => memory.active[project] === undefined);
+  if (fresh.length === 0) return memory;
+  return { ...memory, active: { ...memory.active, ...Object.fromEntries(fresh.map((project) => [project, now])) } };
 }
 
 /** Wear is rounded, since the page is sent a new village whenever this changes. */
 export function viewOf(memory: Memory, projects: readonly string[], now: number): VillageMemory {
   const wear: Record<string, number> = {};
   const lastActive: Record<string, number> = {};
+  const receding: Record<string, Receding> = {};
   for (const project of projects) {
     const w = wearOf(useAt(memory.paths[project], now));
     if (w >= FAINT) wear[project] = Math.round(w * 100) / 100;
     const at = memory.active[project];
     if (at !== undefined) lastActive[project] = at;
+    const clearing = memory.receding[project];
+    if (clearing !== undefined && now - clearing.at < RECEDES_MS) receding[project] = clearing;
   }
-  return { wear, lastActive };
+  return { wear, lastActive, receding };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BoardSession } from "./board";
-import { emptyMemory, HALF_LIFE_MS, parseMemory, seenSessions, tripsBetween, useAt, viewOf, walked, wearOf, withTrips } from "./memory";
+import { emptyMemory, HALF_LIFE_MS, parseMemory, seenSessions, seenWorkshops, tripsBetween, useAt, viewOf, walked, wearOf, withTrips } from "./memory";
+import { coverOf, RECEDES_MS, WEEK_MS } from "./weeds";
 import type { Apprentice } from "./village";
 
 const apprentice = (id: string, project: string, extra: Partial<Apprentice> = {}): Apprentice => ({
@@ -128,6 +129,52 @@ describe("last activity", () => {
   });
 });
 
+describe("the idle clock", () => {
+  const key = (s: BoardSession) => s.project;
+  const NOW = Date.parse("2026-12-20T12:00:00.000Z");
+  const stamp = (ms: number) => new Date(ms).toISOString();
+
+  test("starts for a workshop the first time it is seen, and never moves back on a later sighting", () => {
+    const first = seenWorkshops(emptyMemory(), ["alpha"], NOW);
+    expect(first.active).toEqual({ alpha: NOW });
+    expect(seenWorkshops(first, ["alpha"], NOW + WEEK_MS)).toBe(first);
+  });
+
+  test("a stamp from a session wins over the first sighting, so history is not hidden", () => {
+    const seen = seenSessions(emptyMemory(), [{ id: "a", project: "alpha", lastEventTs: stamp(NOW - 3600_000) }], key);
+    expect(seenWorkshops(seen, ["alpha", "beta"], NOW).active).toEqual({ alpha: NOW - 3600_000, beta: NOW });
+  });
+
+  test("activity after 3 idle weeks leaves the cover it had, to recede from", () => {
+    const idle = { ...emptyMemory(), active: { alpha: NOW - 3 * WEEK_MS } };
+    const back = seenSessions(idle, [{ id: "a", project: "alpha", lastEventTs: stamp(NOW) }], key);
+    expect(back.receding.alpha).toEqual({ from: 0.5, at: NOW });
+    expect(viewOf(back, ["alpha"], NOW).receding).toEqual({ alpha: { from: 0.5, at: NOW } });
+    expect(coverOf(NOW, back.active.alpha, back.receding.alpha)).toBe(0.5);
+    expect(coverOf(NOW + RECEDES_MS / 2, back.active.alpha, back.receding.alpha)).toBeCloseTo(0.25, 10);
+  });
+
+  test("activity that never let weeds grow leaves nothing to recede, and steady activity does not restart a recession", () => {
+    const fresh = seenSessions({ ...emptyMemory(), active: { alpha: NOW - WEEK_MS } }, [{ id: "a", project: "alpha", lastEventTs: stamp(NOW) }], key);
+    expect(fresh.receding).toEqual({});
+    const idle = { ...emptyMemory(), active: { alpha: NOW - 4 * WEEK_MS } };
+    const back = seenSessions(idle, [{ id: "a", project: "alpha", lastEventTs: stamp(NOW) }], key);
+    const later = seenSessions(back, [{ id: "a", project: "alpha", lastEventTs: stamp(NOW + 60_000) }], key);
+    expect(later.receding.alpha).toEqual({ from: 1, at: NOW });
+  });
+
+  test("a recession over is not sent", () => {
+    const memory = { ...emptyMemory(), active: { alpha: NOW }, receding: { alpha: { from: 1, at: NOW - 2 * RECEDES_MS } } };
+    expect(viewOf(memory, ["alpha"], NOW).receding).toEqual({});
+  });
+
+  test("a file from before the clock, or with a mangled recession, still reads", () => {
+    expect(parseMemory('{"paths":{},"active":{"a":5}}').receding).toEqual({});
+    const read = parseMemory('{"paths":{},"active":{},"receding":{"a":{"from":0.5,"at":9},"b":{"from":"x","at":1},"c":null,"d":{"from":2,"at":3}}}');
+    expect(read.receding).toEqual({ a: { from: 0.5, at: 9 }, d: { from: 1, at: 3 } });
+  });
+});
+
 describe("a corrupt or missing file", () => {
   const fresh = emptyMemory();
 
@@ -147,11 +194,11 @@ describe("a corrupt or missing file", () => {
       paths: { good: { use: 3, at: 10 }, str: { use: "3", at: 10 }, neg: { use: -1, at: 10 }, nul: null, nan: { use: null, at: 1 }, num: 5 },
       active: { good: 20, bad: "yesterday", nul: null },
     });
-    expect(parseMemory(text)).toEqual({ paths: { good: { use: 3, at: 10 } }, active: { good: 20 } });
+    expect(parseMemory(text)).toEqual({ paths: { good: { use: 3, at: 10 } }, active: { good: 20 }, receding: {} });
   });
 
   test("a paths or active of the wrong shape is ignored on its own", () => {
-    expect(parseMemory('{"paths":[1],"active":{"a":4}}')).toEqual({ paths: {}, active: { a: 4 } });
+    expect(parseMemory('{"paths":[1],"active":{"a":4}}')).toEqual({ paths: {}, active: { a: 4 }, receding: {} });
     expect(parseMemory('{"paths":"x","active":7}')).toEqual(fresh);
   });
 });

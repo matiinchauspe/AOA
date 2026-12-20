@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Board } from "../model/board";
-import { parseMemory, seenSessions, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
+import { parseMemory, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
 import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
@@ -104,6 +104,7 @@ export function createWorld(options: WorldOptions) {
     const before = memory;
     memory = withTrips(memory, tripsBetween(wasHere?.apprentices, village.apprentices), at);
     memory = seenSessions(memory, sessions, (s) => (outside.has(s.project) ? undefined : (sheetKey(s.project, sheet) ?? s.project)));
+    memory = seenWorkshops(memory, village.workshops.map((w) => w.project), at);
     if (memory !== before) {
       unsaved = true;
       saving ??= setTimeout(saveMemory, MEMORY_SAVE_MS);

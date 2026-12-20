@@ -131,7 +131,7 @@ describe("the village's memory", () => {
     return dir;
   };
   const at = (project: string, extra: object = {}) => ({ id: "a", project, lastEventTs: "2026-12-14T10:00:00.000Z", ...extra });
-  const memoryOf = (w: { snapshot(): { village: { memory?: { wear: Record<string, number>; lastActive: Record<string, number> } } } | undefined }) => w.snapshot()!.village.memory!;
+  const memoryOf = (w: { snapshot(): { village: { memory?: { wear: Record<string, number>; lastActive: Record<string, number>; receding?: Record<string, { from: number; at: number }> } } } | undefined }) => w.snapshot()!.village.memory!;
 
   function walkMany(created: ReturnType<typeof createWorld>, project: string, trips: number) {
     created.setBoard({ sessions: [at(project)] });
@@ -171,6 +171,34 @@ describe("the village's memory", () => {
     const second = make(dir);
     second.setBoard({ sessions: [at("beta", { id: "b" }), at("alpha", { id: "c", lastEventTs: "2026-12-10T00:00:00.000Z" })] });
     expect(memoryOf(second).lastActive.alpha).toBe(Date.parse("2026-12-15T09:00:00.000Z"));
+  });
+
+  describe("the idle clock", () => {
+    const NOW = 1_800_000_000_000;
+    const WEEK = 7 * 86_400_000;
+
+    test("starts the day a workshop is first seen, and a restart keeps it", () => {
+      const dir = home();
+      const first = make(dir);
+      first.setBoard({ sessions: [at("alpha", { lastEventTs: undefined })] });
+      expect(memoryOf(first).lastActive.alpha).toBe(NOW);
+      first.stop();
+      const second = make(dir);
+      second.setBoard({ sessions: [at("alpha", { lastEventTs: undefined })] });
+      expect(memoryOf(second).lastActive.alpha).toBe(NOW);
+    });
+
+    test("activity back at a workshop idle for 3 weeks leaves its cover to recede from, and the restart keeps that too", () => {
+      const dir = home();
+      writeFileSync(join(dir, "memory.json"), JSON.stringify({ paths: {}, active: { alpha: NOW - 3 * WEEK } }));
+      const first = make(dir);
+      first.setBoard({ sessions: [at("alpha", { lastEventTs: new Date(NOW).toISOString() })] });
+      expect(memoryOf(first).receding?.alpha).toEqual({ from: 0.5, at: NOW });
+      first.stop();
+      const second = make(dir);
+      second.setBoard({ sessions: [at("alpha", { lastEventTs: new Date(NOW).toISOString() })] });
+      expect(memoryOf(second).receding?.alpha).toEqual({ from: 0.5, at: NOW });
+    });
   });
 
   test("a corrupt file starts fresh and the village still builds", () => {
