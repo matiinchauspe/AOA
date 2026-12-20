@@ -560,6 +560,22 @@ describe("wind, dust and flags are decoration that moves", () => {
     expect(trees(at(0, {}, 0.45)).every((item) => item.lean === 0)).toBe(true);
   });
 
+  test("a tree's item changes only when its lean step does", () => {
+    const frames = [0, 700, 1300, 2900, 5100, 8300].map((ms) => trees(at(0, { now: NOON + ms })));
+    let same = 0;
+    let moved = 0;
+    for (let i = 0; i < frames[0]!.length; i++) {
+      for (const [p, q] of frames.flatMap((a, j) => frames.slice(j + 1).map((b) => [a[i]!, b[i]!] as const))) {
+        if (p.lean === q.lean) {
+          expect({ ...q, lean: 0 }).toEqual({ ...p, lean: 0 });
+          same++;
+        } else moved++;
+      }
+    }
+    expect(same).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(0);
+  });
+
   test("under reduced motion the trees stand straight, no dust rises and the flags hang", () => {
     const still = at(0, { walks, still: true });
     expect(trees(still).length).toBeGreaterThan(0);

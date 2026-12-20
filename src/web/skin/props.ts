@@ -9,6 +9,8 @@ import type { Draw2D } from "./draw2d";
 
 type Ctx = Draw2D;
 
+export const LEAF = ["#2f6127", "#3b7631", "#4a8a3c", "#5c9c48"];
+
 export interface Prop {
   depth: number;
   draw(ctx: Ctx): void;
@@ -128,9 +130,7 @@ function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean, l
     ctx.rotate(lean);
     ctx.translate(-px, -py);
   }
-  ellipse(ctx, px + 2 * s, py - 5 * s, 7 * s, 5.5 * s, "#2f6127");
-  ellipse(ctx, px - 3 * s, py - 6 * s, 6 * s, 5 * s, "#3b7631");
-  ellipse(ctx, px + 1 * s, py - 9 * s, 5.5 * s, 4.5 * s, "#4a8a3c");
+  for (let k = 0; k < 4; k++) ellipse(ctx, px + (k - 1.5) * 5 * s, py - (4 + (k % 2) * 3) * s, 7 * s, 5.5 * s, LEAF[(k + 1) % 4]!);
   if (berries) for (let i = 0; i < 4; i++) ellipse(ctx, px + (noise(i + x) - 0.5) * 10 * s, py - 5 * s - noise(i * 2 + y) * 6 * s, 1.2, 1.2, "#e8506a");
   if (lean !== 0) ctx.restore();
 }
