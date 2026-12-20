@@ -8,7 +8,9 @@ import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear,
 import { forgePlan, yardPlan, yardProps } from "./props";
 import { roadsOf, strokesOf, type Spot } from "./roads";
 import { marketBox, marketsFor, spotOf } from "../../model/pockets";
-import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
+import { ANTLER_FOLLOW, beastAt, quadRig } from "./wildlife";
+import { radiusAt } from "./waterform";
+import { allPockets, nearestGame, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
 
@@ -57,6 +59,50 @@ describe("sites", () => {
         if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.hx - site.at.x, g.hy - site.at.y)).toBeLessThan(site.reach);
       }
     }
+  });
+
+  const grounds = (v: Village) => [...sitesOf(v).values()].flatMap((s) => (s.kind === "hunting" ? [s] : []));
+  const mixOf = (g: ReturnType<typeof grounds>[number]) => g.game.map((b) => b.sp).sort().join(",");
+
+  test("each hunting ground mixes deer with boar or hare, and no two grounds repeat the same mix", () => {
+    for (const v of CITIES) {
+      const all = grounds(v);
+      expect(new Set(all.map(mixOf)).size).toBe(all.length);
+      for (const g of all) expect(g.game.length).toBeGreaterThanOrEqual(2);
+    }
+    const species = new Set(CITIES.flatMap((v) => grounds(v).flatMap((g) => g.game.map((b) => b.sp))));
+    expect([...species].sort()).toEqual(["boar", "doe", "fawn", "hare", "stag"]);
+  });
+
+  test("the clearing is irregular and the game never leaves it", () => {
+    for (const v of CITIES) {
+      for (const g of grounds(v)) {
+        expect(Math.max(...g.radii) - Math.min(...g.radii)).toBeGreaterThan(0.15);
+        expect(Math.max(...g.radii)).toBeCloseTo(1, 9);
+        for (let t = 0; t < 900; t += 3.7) {
+          for (const b of g.game) {
+            const s = beastAt(b, t);
+            const edge = radiusAt(g.radii, Math.atan2(s.y - g.at.y, s.x - g.at.x)) * g.r;
+            expect(Math.hypot(s.x - g.at.x, s.y - g.at.y)).toBeLessThan(edge);
+          }
+        }
+      }
+    }
+  });
+
+  test("a hunter faces the nearest animal as it stands now", () => {
+    const g = grounds(CITIES[0]!)[0]!;
+    for (const t of [0, 40, 123.5]) {
+      const from = g.spots[0]!.at;
+      const seen = nearestGame(g, from, t, false)!;
+      const dist = (s: { x: number; y: number }) => Math.hypot(s.x - from.x, s.y - from.y);
+      for (const b of g.game) expect(dist(seen)).toBeLessThanOrEqual(dist(beastAt(b, t)) + 1e-9);
+    }
+  });
+
+  test("a grazing stag's antlers stay well off the horizontal", () => {
+    const rig = quadRig("stag", [0, 0], 0, { kind: "graze", step: 0 });
+    expect(Math.abs(rig.tilt * ANTLER_FOLLOW)).toBeLessThan((30 * Math.PI) / 180);
   });
 
   test("the crowded city opens extra quarries, lakes and hunting grounds", () => {

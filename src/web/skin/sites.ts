@@ -239,12 +239,28 @@ const GROUPS: readonly (readonly Species[])[] = [
   ["stag"], ["doe", "fawn"], ["boar"], ["doe"], ["hare"], ["stag", "doe"],
   ["boar", "boar"], ["fawn"], ["hare", "hare"], ["doe", "doe"], ["stag", "boar"], ["doe", "hare"],
 ];
-const GROUP_STEP = 5;
+/** Every pair of groups with a different set of animals, so a clearing's number picks a mix no other clearing has. */
+const MIXES: readonly (readonly (readonly Species[])[])[] = (() => {
+  const seen = new Set<string>();
+  const out: (readonly Species[])[][] = [];
+  for (let i = 0; i < GROUPS.length; i++) {
+    for (let j = i + 1; j < GROUPS.length; j++) {
+      const key = [...GROUPS[i]!, ...GROUPS[j]!].sort().join();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push([GROUPS[i]!, GROUPS[j]!]);
+    }
+  }
+  return out;
+})();
+/** Coprime with the number of mixes, so consecutive clearings are far apart in the list and none repeats before it runs out. */
+const MIX_STRIDE = [7, 11, 13, 5].find((p) => MIXES.length % p !== 0)!;
 
-/** Which groups a clearing holds, picked by its number so no two clearings share a mix. */
+/** Which groups a clearing holds; an extra one holds two more. */
 function mixOf(pocket: Pocket, big: boolean): (readonly Species[])[] {
-  const n = Number(pocket.id.match(/(\d+)$/)?.[1] ?? 0) + (big ? 4 : 0);
-  return Array.from({ length: big ? 4 : 2 }, (_, i) => GROUPS[(n + i * GROUP_STEP + (i > 1 ? 2 : 0)) % GROUPS.length]!);
+  const n = Number(pocket.id.match(/(\d+)$/)?.[1] ?? 0);
+  const pair = MIXES[(n * MIX_STRIDE + (big ? 31 : 0)) % MIXES.length]!;
+  return big ? [...pair, GROUPS[(n * 3 + 1) % GROUPS.length]!, GROUPS[(n * 5 + 2) % GROUPS.length]!] : [...pair];
 }
 
 const FOLLOW = { lag: 1.5, dx: 0.35, dy: 0.25 };

@@ -5,6 +5,8 @@ import { buildVillage, forgePlot, type Village, type Workshop } from "../../mode
 import * as ambient from "./ambient";
 import { buildingDepth, doorGlow, windowGlows } from "./buildings";
 import * as plaza from "./plaza";
+import * as siteprops from "./siteprops";
+import * as wildpaint from "./wildpaint";
 import { skyAt } from "./daylight";
 import type { Draw2D } from "./draw2d";
 import { baseOf, isNative, type WorldEngine } from "./engine";
@@ -16,6 +18,7 @@ import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
 import { iso, type Pt } from "./iso";
+import { sitesOf } from "./sites";
 import { footprintOf, forgeMembers, styleFor } from "./layout";
 import { chimneyMouth } from "./smoke";
 import { RECEDES_MS, WEEK_MS } from "../../model/weeds";
@@ -528,6 +531,44 @@ describe("a quality step turns decoration off, never information", () => {
   test("the full village still carries decoration of every step somewhere, so the drops above are real", () => {
     const steps = new Set(views.flatMap(({ hour, zoom }) => at(hour, zoom, 0).flatMap((item) => (item.role === "decoration" ? [item.step] : []))));
     expect([...steps].sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("the hunting ground's game", () => {
+  const ground = [...sitesOf(village).values()].find((s) => s.kind === "hunting")!;
+  const [gx, gy] = iso(ground.at.x, ground.at.y);
+  const at = (step: number, still = false, zoom = 1.6) =>
+    sceneList(village, { open: new Map(), now: NOON, still }, { size: SIZE, camera: { x: gx, y: gy, zoom }, light: skyAt(12), labels, step }, measure).items;
+
+  test("is decoration of step 1, so the first quality step drops every animal", () => {
+    const game = spyOn(siteprops, "gameProps");
+    at(0);
+    const made = game.mock.results.flatMap((r) => r.value as { draw: unknown }[]);
+    game.mockRestore();
+    expect(made.length).toBeGreaterThan(0);
+    const props = (step: number) => at(step).filter((item) => item.kind === "prop" && item.role === "decoration" && item.step === 1).length;
+    expect(props(0)).toBeGreaterThanOrEqual(made.length);
+    expect(props(1)).toBe(0);
+  });
+
+  test("never walks with reduced motion, whatever the clock says", () => {
+    const paint = spyOn(wildpaint, "paintBeast").mockImplementation(() => {});
+    const sites = [...sitesOf(village).values()];
+    const props = siteprops.gameProps(sites, () => true, 123.4, true);
+    const { ctx } = recorder();
+    for (const prop of props) prop.draw(ctx);
+    const poses = paint.mock.calls.map((c) => c[4].kind);
+    paint.mockRestore();
+    expect(poses.length).toBeGreaterThan(0);
+    expect(poses).not.toContain("walk");
+  });
+
+  test("is not built at all while the view is zoomed out past the level of detail", () => {
+    const game = spyOn(siteprops, "gameProps");
+    at(0, false, 0.2);
+    const calls = game.mock.calls.length;
+    game.mockRestore();
+    expect(calls).toBe(0);
   });
 });
 
