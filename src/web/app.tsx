@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, pullCount, waitingByProject } from "../model/plates";
@@ -21,6 +21,7 @@ import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
 import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
+import { parseIdle, withIdle } from "./skin/devidle";
 import { parseWeather } from "./skin/weather";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
 import { AgentHead } from "./rail/AgentHead";
@@ -75,6 +76,7 @@ export function App() {
   const [roofsOff, setRoofsOff] = useState(false);
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
   const [weather] = useState(() => parseWeather(window.location.search));
+  const [devIdle] = useState(() => parseIdle(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted(storage()));
   const [overlay, setOverlay] = useState<"sheet" | "history" | undefined>();
@@ -89,6 +91,7 @@ export function App() {
   };
 
   const village = state.status === "up" ? state.village : undefined;
+  const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
   const plates = usePlates(state.status === "up");
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
@@ -263,7 +266,7 @@ export function App() {
       <div className="stage" data-rail={railOpen} data-resizing={rail.dragging} style={{ "--rail-width": `${rail.width}px` } as CSSProperties}>
         <main className="world">
           <VillageCanvas
-            village={village}
+            village={overgrown}
             plates={plates}
             lang={lang}
             roofsOff={roofsOff}
