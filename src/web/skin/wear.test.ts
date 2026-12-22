@@ -34,6 +34,6 @@ describe("path wear", () => {
   });
 
   test("lays no earth over the Square's paving", () => {
-    expect(points.filter((p) => onPaving(p, -0.05)).length).toBe(0);
+    expect(points.filter((p) => onPaving(p, 0.25)).length).toBe(0);
   });
 });

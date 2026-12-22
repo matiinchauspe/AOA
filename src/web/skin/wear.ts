@@ -68,9 +68,12 @@ function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
   return [...out, ...edgesOf(plan, into, wear).map((edge) => ({ ...edge, from: tail(n - 1) }))];
 }
 
-/** The Square's edge is round, so earth is pushed back out to it instead of cut by a line. */
+/** Loose flags lie this far past the Square's outline. */
+const LOOSE_FLAGS = 0.3;
+
+/** The Square's edge is round, so earth is pushed back out past it instead of cut by a line. */
 const cutAt = (edges: readonly Edge[], layer: Layer) => (poly: TilePt[], i: number) =>
-  edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map(offPaving);
+  edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map((p) => offPaving(p, LOOSE_FLAGS));
 
 function worn(plan: Plan, way: Way, wear: number): WornPath {
   const to = way.pts.length - 1;
