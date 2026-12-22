@@ -1,8 +1,12 @@
-import { ellipse, seg, solid } from "./buildings";
+import { boulder, rockMass } from "./crag";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
+import { keptProps } from "./keptprops";
+import { lanternAt, mouthOf } from "./minemouth";
 import type { Prop } from "./props";
+import { isGold } from "./rockgeo";
 import { shoreAt, type Block, type Lake, type Quarry, type Site } from "./sites";
+import type { LightSource } from "./sky";
 import type { Draw2D } from "./draw2d";
 import { landContour } from "./waterform";
 import { paintBeast } from "./wildpaint";
@@ -10,62 +14,9 @@ import { beastAt, stilled } from "./wildlife";
 
 type Ctx = Draw2D;
 
-const CHUNK = ["#8c8880", "#99948a", "#85817a"];
-const GOLD_CHUNK = ["#c9a227", "#d9b43a", "#b8921f"];
 const foot = (b: Block) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.d });
 const depthOf = (b: Block) => b.x + b.w / 2 + b.y + b.d / 2;
-const blob = (b: Block) => ({ kind: "blob" as const, x: b.x + b.w / 2, y: b.y + b.d / 2, reach: b.h / 40, half: Math.max(b.w, b.d) * 18 });
-
-function drawChunk(ctx: Ctx, b: Block, i: number, gold: boolean) {
-  solid(ctx, b.x, b.y, 0, b.w, b.d, b.h, (gold ? GOLD_CHUNK : CHUNK)[i % 3]!);
-  ctx.strokeStyle = "rgba(60,50,40,.3)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let v = 8; v < b.h; v += 9) seg(ctx, iso(b.x, b.y + b.d, v), iso(b.x + b.w, b.y + b.d, v + (((i + v) % 3) - 1)));
-  for (let v = 10; v < b.h; v += 11) seg(ctx, iso(b.x + b.w, b.y, v), iso(b.x + b.w, b.y + b.d, v + ((i + v) % 2)));
-  ctx.stroke();
-  const top = iso(b.x + b.w / 2, b.y + b.d / 2, b.h);
-  ellipse(ctx, top[0], top[1], 9 * b.w, 3 * b.w, "rgba(90,130,60,.6)");
-}
-
-function drawBoulder(ctx: Ctx, b: Block) {
-  solid(ctx, b.x, b.y, 0, b.w, b.d, b.h, "#8f8a80");
-  solid(ctx, b.x + b.w * 0.25, b.y + b.d * 0.3, b.h, b.w * 0.5, b.d * 0.5, 5, "#a39e94");
-}
-
-function drawMine(ctx: Ctx, m: Block) {
-  solid(ctx, m.x, m.y, 0, m.w, m.d, m.h, "#7f7a70");
-  solid(ctx, m.x + m.w * 0.12, m.y + m.d * 0.1, m.h, m.w * 0.7, m.d * 0.7, m.h * 0.25, "#8c8679");
-  const top = iso(m.x + m.w * 0.47, m.y + m.d * 0.45, m.h * 1.25);
-  ellipse(ctx, top[0], top[1], 12 * m.w, 4.5 * m.w, "rgba(80,125,55,.7)");
-  const y = m.y + m.d;
-  const u0 = m.x + m.w * 0.3;
-  const u1 = m.x + m.w * 0.7;
-  const tall = Math.min(m.h * 0.62, 30);
-  const face = (u: number, v: number) => iso(u, y, v);
-  ctx.beginPath();
-  [face(u0, 0), face(u1, 0), face(u1, tall * 0.85), face((u0 + u1) / 2, tall), face(u0, tall * 0.85)].forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
-  ctx.closePath();
-  ctx.fillStyle = "#1e1712";
-  ctx.fill();
-  const post = 0.07;
-  solid(ctx, u0 - post, y, 0, post, 0.06, tall, "#6b4a2b");
-  solid(ctx, u1, y, 0, post, 0.06, tall, "#6b4a2b");
-  solid(ctx, u0 - post * 2, y, tall, u1 - u0 + post * 4, 0.08, 4, "#5a3b24");
-  ctx.strokeStyle = "#4a3a2c";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const u of [u0 + (u1 - u0) * 0.3, u0 + (u1 - u0) * 0.7]) seg(ctx, iso(u, y), iso(u, y + 0.45));
-  for (let k = 0.08; k < 0.45; k += 0.12) seg(ctx, iso(u0 + (u1 - u0) * 0.22, y + k), iso(u0 + (u1 - u0) * 0.78, y + k));
-  ctx.stroke();
-  const cw = (u1 - u0) * 0.6;
-  const cx = (u0 + u1) / 2 - cw / 2;
-  solid(ctx, cx, y + 0.2, 1, cw, 0.22, 6, "#5a3b24");
-  for (let i = 0; i < 3; i++) {
-    const p = iso(cx + cw * (0.25 + i * 0.25), y + 0.31, 8);
-    ellipse(ctx, p[0], p[1], 2.2, 1.4, i % 2 ? "#a39e94" : "#77716a");
-  }
-}
+const shadowOf = (b: Block) => ({ kind: "blob" as const, x: b.x + b.w / 2, y: b.y + b.d / 2, reach: b.h / 40, half: Math.max(b.w, b.d) * 18 });
 
 /** `still` freezes each animal at its time-0 spot, never mid-stride. */
 export function gameProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t: number, still: boolean): Prop[] {
@@ -80,19 +31,43 @@ export function gameProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t: nu
   return props;
 }
 
+/** The mine and chunks are one drawing; every block still casts its own shadow and covers its own ground. */
+function rockProps(q: Quarry): Prop[] {
+  const mass = rockMass(q);
+  const rock = [q.mine, ...q.chunks];
+  const depths = rock.map(depthOf);
+  const depth = (Math.min(...depths) + Math.max(...depths)) / 2;
+  return [
+    ...rock.map((b, i): Prop => ({ depth, draw: i ? () => {} : (ctx) => mass.draw(ctx), cast: shadowOf(b), foot: foot(b) })),
+    ...q.boulders.map((b): Prop => {
+      const sheet = boulder(b, isGold(q));
+      return { depth: depthOf(b), draw: (ctx) => sheet.draw(ctx), cast: shadowOf(b), foot: foot(b) };
+    }),
+  ];
+}
+
 export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean): Prop[] {
   const props: Prop[] = [];
   for (const site of sites) {
-    if (!seen(iso(site.at.x, site.at.y))) continue;
-    if (site.kind !== "quarry") continue;
-    props.push({ depth: depthOf(site.mine), draw: (ctx) => drawMine(ctx, site.mine), cast: blob(site.mine), foot: foot(site.mine) });
-    site.chunks.forEach((b, i) => props.push({ depth: depthOf(b), draw: (ctx) => drawChunk(ctx, b, i, site.pocket.kind === "gold"), cast: blob(b), foot: foot(b) }));
-    for (const b of site.boulders) props.push({ depth: depthOf(b), draw: (ctx) => drawBoulder(ctx, b), foot: foot(b) });
+    if (site.kind !== "quarry" || !seen(iso(site.at.x, site.at.y))) continue;
+    // A site's blocks follow from where it stands and how wide it is, so those name its drawing.
+    props.push(...keptProps(site, `rock|${site.pocket.id}|${site.at.x},${site.at.y}|${site.r}`, () => rockProps(site)));
   }
   return props;
 }
 
-export const mineMouth = (q: Quarry): Pt => iso(q.mine.x + q.mine.w / 2, q.mine.y + q.mine.d + 0.1, 8);
+/** The lantern, the dark of the tunnel and the light it spills on the ground. */
+export function mineLights(q: Quarry): LightSource[] {
+  const mouth = mouthOf(q.mine);
+  const lamp = lanternAt(q.mine);
+  const mid = (mouth.u0 + mouth.u1) / 2;
+  return [
+    { kind: "mine", at: lamp, radius: 36, alpha: 0.5 },
+    { kind: "mine", at: lamp, radius: 4.5, alpha: 0.6, rgb: "255,225,160", soft: true, haze: false },
+    { kind: "mine", at: iso(mid, mouth.y - 0.1, mouth.tall * 0.4), radius: 20, alpha: 0.35, rgb: "255,160,80", haze: false },
+    { kind: "mine", at: iso(mid + 0.1, mouth.y + 0.4), radius: 44, alpha: 0.26, rgb: "255,170,90", squash: 0.45, haze: false },
+  ];
+}
 
 /** Clips to everything but the land patches, so ripples and foam never cross an island or a peninsula. */
 function clipOutOfLand(ctx: Ctx, lake: Lake, cx: number, cy: number, wide: number) {

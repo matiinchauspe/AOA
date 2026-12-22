@@ -10,6 +10,7 @@ import { LEAF, sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
 import { paintLake } from "./paintwater";
+import { quarryEdge } from "./rockfloor";
 import { sitesOf, type Ground, type Quarry } from "./sites";
 import { radiusAt } from "./waterform";
 
@@ -580,31 +581,6 @@ function paintMeadow(ctx: Ctx, g: Ground) {
 }
 
 function paintQuarry(ctx: Ctx, q: Quarry) {
-  const { x, y } = q.at;
-  const seed = Math.round(x * 31 + y * 17);
-  const n = q.big ? 40 : 24;
-  const rim = (a: number) => q.r * (0.96 + 0.04 * Math.sin(3 * a + seed));
-  polygon(ctx, ring(x, y, rim, n), "#8f8676");
-  polygon(ctx, ring(x, y, (a) => rim(a) - 0.12, n), "#a39a89");
-  polygon(ctx, ring(x + 0.12 * q.r, y + 0.12 * q.r, (a) => rim(a) * 0.62, n), "#b0a796");
-  for (let i = 0; i < (q.big ? 140 : 40); i++) {
-    const a = noise(seed + i * 1.3) * Math.PI * 2;
-    const d = Math.sqrt(noise(seed + i * 2.1)) * q.r * 0.92;
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ellipse(ctx, p, 0.8 + noise(seed + i) * 1.6, 0.5 + noise(seed + i + 3) * 0.8, i % 3 ? "rgba(110,100,85,.45)" : "rgba(225,218,200,.55)");
-  }
-  ctx.strokeStyle = "rgba(80,70,58,.35)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i < (q.big ? 9 : 3); i++) {
-    const a = noise(seed + i * 9.1) * Math.PI * 2;
-    const d = noise(seed + i * 4.7) * q.r * 0.7;
-    const from = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ctx.moveTo(from[0], from[1]);
-    ctx.lineTo(from[0] + (noise(seed + i) - 0.5) * 18, from[1] + (noise(seed + i + 1) - 0.5) * 7);
-    ctx.lineTo(from[0] + (noise(seed + i + 2) - 0.5) * 26, from[1] + (noise(seed + i + 3) - 0.5) * 10);
-  }
-  ctx.stroke();
-  const [mx, my] = iso(q.mine.x + q.mine.w / 2, q.mine.y + q.mine.d + 0.35);
-  ellipse(ctx, [mx, my], 14 * Math.max(0.6, q.mine.w), 5 * Math.max(0.6, q.mine.w), "rgba(60,50,40,.28)");
+  // The bitmap is blurred up close, so it holds only wide colour; edges and gravel are the sharp floor's.
+  for (const [k, fill] of [[1.05, "rgba(110,100,80,.35)"], [1, "rgba(110,100,80,.35)"], [0.97, "#968c7b"]] as const) polygon(ctx, quarryEdge(q, k), fill);
 }
