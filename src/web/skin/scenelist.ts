@@ -6,7 +6,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
-import { campsOf, siteCampProps, withCamps } from "./camps";
+import { campsOf, withCamps } from "./camps";
 import { carryFor, type Carry } from "./carry";
 import { gameProps, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
@@ -49,6 +49,7 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, tagBox, workshopBox, type Measure, type WorkshopSign } from "./plates";
 import { marketProps } from "./market";
+import { workCampProps } from "./workcamps";
 import { campOutline, campProps, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
@@ -501,7 +502,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     gameProps(worked.values(), visible, seconds, still).forEach((prop) => stand(prop, { role: "decoration", step: 1 }));
   }
   siteProps(worked.values(), visible).forEach((prop) => stand(prop));
-  siteCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
+  workCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
   for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
     if (!grounded(iso(item.x, item.y))) return;
