@@ -378,29 +378,6 @@ export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
 const discPoints = (cx: number, cy: number, r: number): Pt[] =>
   Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
 
-function field(ctx: Ctx, x: number, y: number, w: number, d: number, ripe: boolean) {
-  fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], "#7d5e36");
-  ctx.lineCap = "round";
-  for (let i = 0.18; i < w; i += 0.3) {
-    ctx.strokeStyle = "#5f4426";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    seg(ctx, iso(x + i, y + 0.15), iso(x + i, y + d - 0.15));
-    ctx.stroke();
-    ctx.strokeStyle = ripe ? "#d1b24c" : "#8fb14a";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    seg(ctx, iso(x + i, y + 0.15, 2), iso(x + i, y + d - 0.15, 2));
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  fence(ctx, [x - 0.2, y - 0.2], [x + w + 0.2, y - 0.2]);
-  fence(ctx, [x - 0.2, y - 0.2], [x - 0.2, y + d + 0.2]);
-  fence(ctx, [x - 0.2, y + d + 0.2], [x + w + 0.2, y + d + 0.2]);
-  fence(ctx, [x + w + 0.2, y - 0.2], [x + w + 0.2, y + d + 0.2]);
-}
-
 export type SceneryKind = "field" | "stump" | "boulder" | "bush";
 
 export interface Scenery {
@@ -470,17 +447,16 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   return placed;
 }
 
-/** `lean` only moves a bush: the field, stump and boulder stay where they stand. */
+/** Every kind but the field, which `fieldProps` draws. `lean` only moves a bush. */
 export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   const { kind, x, y } = item;
   const draw = (ctx: Ctx) => {
-    if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
-    else if (kind === "stump") stump(ctx, x, y);
+    if (kind === "stump") stump(ctx, x, y);
     else if (kind === "boulder") boulder(ctx, x, y);
     else drawBush(ctx, x, y, 1, index % 3 === 0, lean);
   };
-  const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
-  return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
+  const cast = kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
+  return { depth: x + y, draw, cast };
 }
 
 export function clearingOf(at: { x: number; y: number }, half: number): { pts: Pt[]; fill: string }[] {

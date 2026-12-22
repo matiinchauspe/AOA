@@ -4,7 +4,7 @@ import type { Draw2D } from "./draw2d";
 import type { Pt } from "./iso";
 
 export const LINE = "rgba(24,14,8,.75)";
-export const FINE = "rgba(34,22,10,.5)";
+
 export const SOFT = "rgba(30,24,8,.085)";
 
 export function polys(ctx: Draw2D, list: readonly (readonly Pt[])[], fill: string | null, stroke?: string, width = 0.8) {
@@ -88,5 +88,3 @@ export function bar(a: Pt, b: Pt, w0: number, w1 = w0): Pt[] {
   const [nx, ny] = [-(b[1] - a[1]) / len / 2, (b[0] - a[0]) / len / 2];
   return [[a[0] + nx * w0, a[1] + ny * w0], [b[0] + nx * w1, b[1] + ny * w1], [b[0] - nx * w1, b[1] - ny * w1], [a[0] - nx * w0, a[1] - ny * w0]];
 }
-
-export const pickOf = <T>(list: readonly T[], v: number): T => list[Math.min(list.length - 1, Math.floor(v * list.length))]!;

@@ -21,6 +21,7 @@ import { FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hea
 import { groundFrame, type GroundFrame } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { gateScene } from "./gate";
+import { fieldProps } from "./fields";
 import {
   footprintOf,
   FORGE_BODY,
@@ -332,7 +333,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
   const drawn = Math.min(radius, view.shown ?? radius);
-  // What stands on the ground not yet grown in would float over the dark; a field's fence reaches 1.5 past its middle.
+  // What stands on the ground not yet grown in would float over the dark; a field's stone edge reaches 1.5 past its middle.
   const onGrown = (p: Pt) => {
     const [a, b] = [(p[0] * 2) / TW, (p[1] * 2) / TH];
     return drawn >= radius || Math.max(Math.abs(a + b), Math.abs(b - a)) / 2 <= drawn - 1.5;
@@ -503,7 +504,9 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   siteCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
   for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
-    if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i, item.kind === "bush" && blowing && zoom >= WIND_ZOOM ? leanAt(item.x, item.y, seconds, SWAY.bush) : 0));
+    if (!grounded(iso(item.x, item.y))) return;
+    if (item.kind === "field") fieldProps(item, i).forEach((prop) => stand(prop));
+    else stand(sceneryProp(item, i, item.kind === "bush" && blowing && zoom >= WIND_ZOOM ? leanAt(item.x, item.y, seconds, SWAY.bush) : 0));
   });
   if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach((prop) => stand(prop));
   const spots = apprenticeSpots(village);

@@ -3,7 +3,7 @@ import type { Camera, Size } from "./camera";
 import { drawFarFigure, drawFigure } from "./figure";
 import { drawForge, drawLeanTo, drawPlaque } from "./forge";
 import type { GroundBake } from "./ground";
-import { iso, type Pt } from "./iso";
+import { iso } from "./iso";
 import { drawLampPost } from "./lamppost";
 import { drawScaffold, drawLevelUpLabel } from "./levelup";
 import { drawMarks } from "./marks";
@@ -12,7 +12,7 @@ import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_
 import type { Draw2D } from "./draw2d";
 import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine } from "./engine";
 import type { Spot } from "./roads";
-import { type Labels, type SceneList, type WorldItem } from "./scenelist";
+import { type SceneList, type WorldItem } from "./scenelist";
 import { drawLakeLife } from "./siteprops";
 import { drawDust } from "./dust";
 import { drawSkyItem } from "./skypaint";
