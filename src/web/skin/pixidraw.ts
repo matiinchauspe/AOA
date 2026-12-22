@@ -207,7 +207,7 @@ export class PixiDraw implements Draw2D {
    * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
    * A `key` must name everything the painter reads: while it and the curve flattening step hold, the painter is not run.
    * `passing` says the key changes within a few frames, so curves one step off are kept until it does.
-   * `batched` is for a still item of many small shapes: from 400 vertices Pixi would give its `Graphics` a draw call of its own.
+   * `batched`: from 400 vertices Pixi gives a `Graphics` a draw call of its own.
    */
   paint(draw: (ctx: this) => void, key?: string, passing = false, batched = false) {
     const segment = this.into();
