@@ -21,7 +21,7 @@ describe("isStanding", () => {
   const item = (fields: object) => fields as SceneItem;
 
   test("a world item of a village kind stands on the ground", () => {
-    for (const kind of ["building", "smoke", "forge", "lean-to", "prop", "lantern", "signpost", "gate", "owner-yard", "apprentice"]) {
+    for (const kind of ["building", "smoke", "forge", "lean-to", "prop", "lantern", "signpost", "owner-yard", "apprentice"]) {
       expect(isStanding(item({ kind, space: "world" }))).toBe(true);
     }
   });

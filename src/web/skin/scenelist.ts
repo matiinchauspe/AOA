@@ -20,13 +20,13 @@ import { DESKS, screenOf } from "./desks";
 import { FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows, type ForgeLook, type Station } from "./forge";
 import { groundFrame, type GroundFrame } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
+import { gateScene } from "./gate";
 import {
   footprintOf,
   FORGE_BODY,
   forgeMembers,
   gateOf,
   type Footprint,
-  type Gate,
   type Post,
   islandBounds,
   islandRadius,
@@ -141,7 +141,6 @@ type Paint =
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Post; lit: boolean }>
   | World<{ kind: "signpost"; at: Spot }>
-  | World<{ kind: "gate"; gate: Gate }>
   | World<{ kind: "owner-yard"; owner: Owner }>
   | World<{ kind: "building"; workshop: Workshop; look: BuildingLook; scaffold?: { f: Footprint; age: number } }>
   | World<{ kind: "weeds"; project: string; f: Footprint; style: Style; seed: number; cover: number; open: number; lod: boolean }>
@@ -357,7 +356,6 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   if (!lod) for (const sign of signpostsOf(village)) if (grounded(iso(sign.x, sign.y))) entries.push({ depth: sign.x + sign.y, item: world({ kind: "signpost", space: "world", at: sign }) });
   // The lamps are the gate's outermost parts, so the whole gate is on grown ground once they are.
   const gateUp = gate.lamps.every((lamp) => onGrown(iso(lamp.x, lamp.y)));
-  if (gateUp && visible(iso(gate.g.x, gate.g.y))) entries.push({ depth: gate.g.x + gate.g.y + 0.4, item: world({ kind: "gate", space: "world", gate }) });
 
   const forgeCrew = forgeMembers(village.workshops);
   // Lights not positioned by item draw order.
@@ -442,6 +440,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     if (lod || styleFor(workshop).kind === "hall") continue;
     smoke(buildingDepth(workshop) + 0.5, chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3), [f.x + f.w * 0.78, f.y + f.d * 0.3], f.x * 0.37 + f.y * 0.11, plumeOf(crewWorking.get(workshop.project) ?? 0), false);
   }
+  if (gateUp && visible(iso(gate.g.x, gate.g.y))) gateScene(village).forEach((prop) => stand(prop));
   plazaProps(ambientMs).forEach((prop) => stand(prop, prop.drop ? { role: "decoration", step: prop.drop } : INFORMATION));
   marketProps(marketsFor(village.world), ambientMs, (m) => grounded(iso(m.at.x, m.at.y))).forEach((prop) => stand(prop));
   if (!lod) {

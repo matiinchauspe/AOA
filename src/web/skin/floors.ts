@@ -1,9 +1,13 @@
 import type { Village } from "../../model/village";
+import { gateFloor } from "./gate";
+import { gateOf } from "./layout";
 import { byLayout } from "./layoutKey";
 import type { SurfaceOp } from "./surface";
 
 /** Later floors lie over earlier ones. */
-const FLOORS: readonly ((village: Village, lod: boolean) => SurfaceOp[])[] = [];
+const FLOORS: readonly ((village: Village, lod: boolean) => SurfaceOp[])[] = [
+  (village, lod) => (lod ? [] : gateFloor(gateOf(village))),
+];
 
 const near = byLayout((village) => FLOORS.flatMap((floor) => floor(village, false)));
 const far = byLayout((village) => FLOORS.flatMap((floor) => floor(village, true)));
