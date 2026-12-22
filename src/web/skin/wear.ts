@@ -106,7 +106,7 @@ function worn(plan: Plan, way: Way, wear: number): WornPath {
 }
 
 const cache = new WeakMap<Village, WornPath[]>();
-/** The board hands a new village on every change, most of them no change of wear: the same wear keeps the same array, and its paint. */
+/** Most board updates leave the wear alone: handing back the same array keeps its paint. */
 const lastOf = new WeakMap<Plan, { levels: string; out: WornPath[] }>();
 
 /** The avenue is paved and never wears. */

@@ -205,7 +205,7 @@ function wearIdOf(paths: readonly WornPath[]): number {
   return id;
 }
 
-/** Worn paths, a tree, a lamp post and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
+/** Items whose key names all they paint from; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "prop") return item.prop.still;
   if (item.kind === "path-wear") return `path-wear|${wearIdOf(item.paths)}|${item.lod}`;
