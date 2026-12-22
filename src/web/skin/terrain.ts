@@ -169,7 +169,7 @@ export interface FlowerDot {
 export interface GroundTexture {
   patches: Patch[];
   pebbles: Pebble[];
-  /** Per-tile detail, thin enough to stay crisp where the bake is upscaled, and never dropped by a quality step. */
+  /** Baked into the ground, so it costs nothing per frame and no quality step drops it. */
   blades: Blade[];
   stones: Pebble[];
   dots: FlowerDot[];
