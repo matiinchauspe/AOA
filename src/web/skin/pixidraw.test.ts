@@ -68,6 +68,16 @@ function bounds({ root }: { root: Container }) {
 }
 
 describe("PixiDraw", () => {
+  test("an item asked to batch keeps a large graphic in Pixi's batches", () => {
+    const ctx = new PixiDraw();
+    ctx.begin();
+    const segment = ctx.open(WORLD);
+    ctx.paint(disc, undefined, false, true);
+    ctx.paint(square("#c33"));
+    const [large, small] = segment.children.map((root) => root.children[0] as Graphics);
+    expect([large!.context.batchMode, small!.context.batchMode]).toEqual(["batch", "auto"]);
+  });
+
   test("a transformed rect lands where Canvas would put it", () => {
     const ctx = drawn((c) => {
       c.translate(5, 7);

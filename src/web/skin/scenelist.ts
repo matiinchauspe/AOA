@@ -27,6 +27,7 @@ import {
   gateOf,
   type Footprint,
   type Gate,
+  type Post,
   islandBounds,
   islandRadius,
   leanToAt,
@@ -138,7 +139,7 @@ type Paint =
   | World<{ kind: "reeds"; lake: Lake; seconds?: number }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
-  | World<{ kind: "lantern"; at: Spot; lit: boolean }>
+  | World<{ kind: "lantern"; at: Post; lit: boolean }>
   | World<{ kind: "signpost"; at: Spot }>
   | World<{ kind: "gate"; gate: Gate }>
   | World<{ kind: "owner-yard"; owner: Owner }>

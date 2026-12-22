@@ -231,15 +231,22 @@ export function gateOf(village: Village): Gate {
   };
 }
 
-export function lanterns(village: Village): { x: number; y: number }[] {
-  const posts: { x: number; y: number }[] = [];
+/** A lamp post; `kind` marks the ones that get the grander model. */
+export interface Post {
+  x: number;
+  y: number;
+  kind?: "square" | "gate";
+}
+
+export function lanterns(village: Village): Post[] {
+  const posts: Post[] = [];
   const c = SQUARE_HALF + 0.4;
   for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
     // The avenue runs the x = y diagonal, so the south corner steps off it instead of standing on the road.
     const off = sx === 1 && sy === 1 ? 0.6 : 0;
-    posts.push({ x: sx * c + off, y: sy * c - off });
+    posts.push({ x: sx * c + off, y: sy * c - off, kind: "square" });
   }
-  posts.push(...gateOf(village).lamps);
+  posts.push(...gateOf(village).lamps.map((lamp): Post => ({ ...lamp, kind: "gate" })));
   for (const w of village.workshops) {
     if (w.inForge) continue;
     const f = footprintOf(w);

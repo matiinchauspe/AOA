@@ -85,6 +85,8 @@ export class PixiSky {
     [0, 1],
     [1, 0],
   ]);
+  /** Flat at its rim as well as its centre: a linear fall leaves a ring to the eye where it ends. */
+  private readonly softGlow = radial(Array.from({ length: 9 }, (_, i): Stops[number] => [i / 8, 1 - (i / 8) ** 2 * (3 - i / 4)]));
   private readonly shadow = radial(SHADOW_STOPS);
   private readonly fog = radial([
     [0, 0.85],
@@ -142,8 +144,8 @@ export class PixiSky {
     }
   }
 
-  private light(into: Container, x: number, y: number, radius: number, squash: number, alpha: number, rgb: string) {
-    const sprite = this.sprites.take(into, this.glow, "add");
+  private light(into: Container, x: number, y: number, radius: number, squash: number, alpha: number, rgb: string, texture = this.glow) {
+    const sprite = this.sprites.take(into, texture, "add");
     sprite.tint = hexOf(rgb);
     sprite.alpha = alpha;
     sprite.position.set(x, y);
@@ -153,7 +155,7 @@ export class PixiSky {
   glowOf(into: Container, item: Item<"glow">, dpr: number) {
     const [x, y] = [item.at[0] * dpr, item.at[1] * dpr];
     if (item.haze) this.light(into, x, y, item.haze.radius * dpr, item.squash, item.haze.alpha, item.rgb);
-    this.light(into, x, y, item.radius * dpr, item.squash, item.alpha, item.rgb);
+    this.light(into, x, y, item.radius * dpr, item.squash, item.alpha, item.rgb, item.soft ? this.softGlow : this.glow);
   }
 
   lamps(into: Container, item: Item<"lamps">, lamps: readonly number[], size: Size, dpr: number) {
@@ -257,7 +259,7 @@ export class PixiSky {
     this.puffs.destroy();
     this.veil.root.destroy();
     this.veil.layer.destroy(true);
-    for (const texture of [this.glow, this.shadow, this.fog, this.streak, ...this.feathers.values(), ...[...this.grades.values()].map((g) => g.texture)]) texture.destroy(true);
+    for (const texture of [this.glow, this.softGlow, this.shadow, this.fog, this.streak, ...this.feathers.values(), ...[...this.grades.values()].map((g) => g.texture)]) texture.destroy(true);
     this.vignette?.texture.destroy(true);
   }
 }

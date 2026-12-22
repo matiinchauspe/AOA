@@ -3,7 +3,8 @@ import { toScreen, type Camera, type Size } from "./camera";
 import { cloudBodiesAt, cloudShadowsAt, type CloudBodies, type ShadowPuff } from "./clouds";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { iso, type Pt } from "./iso";
-import { HALO, lamplight } from "./lamplight";
+import { HALO, lampGlows } from "./lamplight";
+import type { Post } from "./layout";
 import { squareGlows } from "./plaza";
 import { banksAt, dropsAt, veilOf, type Bank, type Drop, type Spell, type Veil } from "./weather";
 
@@ -53,7 +54,7 @@ type Paint =
   | { kind: "rain"; slot: "screen"; veil: Veil; drops: Drop[] }
   | { kind: "fog"; slot: "screen"; veil: Veil; banks: Bank[] }
   | { kind: "firefly"; slot: "screen"; at: Pt; radius: number; k: number }
-  | { kind: "glow"; slot: "screen"; of: GlowOf; at: Pt; radius: number; alpha: number; rgb: string; squash: number; haze?: { radius: number; alpha: number } }
+  | { kind: "glow"; slot: "screen"; of: GlowOf; at: Pt; radius: number; alpha: number; rgb: string; squash: number; haze?: { radius: number; alpha: number }; soft?: true }
   | { kind: "lamps"; slot: "screen"; radius: number; alpha: number; rgb: string }
   | { kind: "desk"; slot: "screen"; at: Pt; radius: number; alpha: number; rgb: string }
   | { kind: "vignette"; slot: "screen"; alpha: number };
@@ -70,7 +71,7 @@ export interface SkyInput {
   visible: (p: Pt) => boolean;
   ambient: Pick<Ambient, "clouds" | "flocks" | "fireflies">;
   butterflies: readonly Butterfly[];
-  posts: readonly { x: number; y: number }[];
+  posts: readonly Post[];
   lights: readonly LightSource[];
   desks: readonly DeskScreen[];
   /** The clock's, never the village's: weather means nothing about the projects. */
@@ -113,23 +114,20 @@ export function skyList(input: SkyInput): SkyItem[] {
   if (lanternsLit(light)) {
     const bugs = lod ? [] : input.ambient.fireflies.map((f) => fireflyAt(f, seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
     for (const f of bugs) items.push({ kind: "firefly", slot: "screen", at: asScreen(iso(f.x, f.y, f.z)), radius: Math.max(1, 1.4 * zoom), k: f.k, ...drop(1) });
-    const spot = (of: GlowOf, at: Pt, r: number, alpha: number, rgb: string, squash = 1, hazes = false) => {
+    const spot = (of: GlowOf, at: Pt, r: number, alpha: number, rgb: string, squash = 1, hazes = false, soft?: true) => {
       const [sx, sy] = asScreen(at);
       const haze = finish && hazes ? alpha * finish.halo : 0;
       const rr = r * zoom;
       const reach = haze > 0 ? rr * HALO : rr;
       if (sx < -reach || sy < -reach * squash || sx > size.width + reach || sy > size.height + reach * squash) return;
       const role = TELLING.has(of) ? INFORMATION : drop(of === "firefly" ? 1 : 4);
-      items.push({ kind: "glow", slot: "screen", of, at: [sx, sy], radius: rr, alpha, rgb, squash, haze: haze > 0 ? { radius: reach, alpha: haze } : undefined, ...role });
+      items.push({ kind: "glow", slot: "screen", of, at: [sx, sy], radius: rr, alpha, rgb, squash, haze: haze > 0 ? { radius: reach, alpha: haze } : undefined, soft, ...role });
     };
     for (const { kind, at, radius: r, haze, alpha, rgb, squash } of input.lights) spot(kind, at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
     for (const f of bugs) spot("firefly", iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
     items.push({ kind: "lamps", slot: "screen", radius: 14 * zoom, alpha: 0.55 * n, rgb: "255,205,120", ...drop(4) });
-    const { pool, head } = lamplight(n);
-    // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
     for (const post of input.posts) {
-      spot("pool", iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
-      spot("head", iso(post.x, post.y, head.z), head.radius, head.alpha, "255,190,110");
+      for (const { of, at, radius: r, alpha, rgb, squash, soft } of lampGlows(post, n)) spot(of, at, r, alpha, rgb, squash, false, soft);
     }
     for (const g of squareGlows(n)) spot("square", g.at, g.radius, g.alpha, g.rgb, g.squash);
   }

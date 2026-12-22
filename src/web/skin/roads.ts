@@ -1,7 +1,7 @@
 import { marketBody, marketsFor, sitesInUse, type Pocket } from "../../model/pockets";
 import { FORGE_BOX, scatterIndexOf, seedOf, seeded } from "../../model/scatter";
 import type { Village } from "../../model/village";
-import { entrance, footprintOf, FORGE_DOOR, lanterns, rimPoint } from "./layout";
+import { entrance, footprintOf, FORGE_DOOR, lanterns, rimPoint, type Post } from "./layout";
 import { byLayout } from "./layoutKey";
 import { avenueControls, Heap, nearestOn, needed, pathOf, positionOn, smooth, startingAt, type Spot } from "./paths";
 
@@ -308,7 +308,7 @@ export const groundFeatures = byLayout((village: Village): Features => {
 const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
 
-export const postsOf = byLayout((village: Village): Spot[] => {
+export const postsOf = byLayout((village: Village): Post[] => {
   const strokes = strokesOf(village);
   return rawPosts(village).filter((p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
 });
@@ -335,7 +335,7 @@ function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, nu
   return Math.hypot(p.x - a[0] - t * dx, p.y - a[1] - t * dy);
 }
 
-function rawPosts(village: Village): Spot[] {
+function rawPosts(village: Village): Post[] {
   const posts = lanterns(village);
   const gate = entrance(village);
   const line = roadsOf(village).avenue;
