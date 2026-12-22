@@ -58,13 +58,13 @@ function line(ctx: Draw2D, pts: Pt[], color: string, width: number) {
 }
 
 function candle(ctx: Draw2D, p: At, u: number, base: number, h: number, s: number, lit: boolean) {
-  fp(ctx, [p(u - 1.2 * s, base), p(u + 1.2 * s, base), p(u + 1.2 * s, base + h * 0.34), p(u - 1.2 * s, base + h * 0.34)], lit ? "#ffdf9c" : "#fbf3dc", "rgba(90,70,40,.45)", 0.4);
+  fp(ctx, [p(u - 1.2 * s, base), p(u + 1.2 * s, base), p(u + 1.2 * s, base + h * 0.34), p(u - 1.2 * s, base + h * 0.34)], lit ? "#ffd256" : "#fbf3dc", "rgba(90,70,40,.45)", 0.4);
   const [fx, fy] = p(u, base + h * 0.54);
-  ellipse(ctx, fx, fy, 1.5 * s, 2.5 * s, lit ? "#fff6d8" : "#ee9a35");
+  ellipse(ctx, fx, fy, 1.5 * s, 2.5 * s, lit ? "#ffe25a" : "#ee9a35");
   if (!lit) ellipse(ctx, fx, fy + 0.7 * s, 0.7 * s, 1.2 * s, "#fbe08c");
 }
 
-/** Six-sided glass round a candle. */
+/** Six-sided glass round a candle. Lit panes carry no blue: the night tint greys a pale one once the glow drops. */
 function glazing(ctx: Draw2D, p: At, { u, v, s }: Head, lit: boolean) {
   const r = 5 * s;
   const h = 10 * s;
@@ -73,9 +73,9 @@ function glazing(ctx: Draw2D, p: At, { u, v, s }: Head, lit: boolean) {
   const left: Pt[] = [p(u - r, v), p(u - c, f), p(u - c, g), p(u - r, t)];
   const front: Pt[] = [p(u - c, f), p(u + c, f), p(u + c, g), p(u - c, g)];
   const right: Pt[] = [p(u + c, f), p(u + r, v), p(u + r, t), p(u + c, g)];
-  fp(ctx, left, lit ? "#ffdc92" : "#dce8de");
-  fp(ctx, front, lit ? "#ffd27a" : "#b9cdc6");
-  fp(ctx, right, lit ? "#eaa94e" : "#8aa19e");
+  fp(ctx, left, lit ? "#ffbe2e" : "#dce8de");
+  fp(ctx, front, lit ? "#ffac10" : "#b9cdc6");
+  fp(ctx, right, lit ? "#e68a00" : "#8aa19e");
   candle(ctx, p, u, f + 0.4, h, s, lit);
   if (!lit) line(ctx, [p(u - c * 0.75, f + h * 0.5), p(u - c * 0.1, f + h * 0.86)], "rgba(255,255,255,.8)", 0.8 * s);
   for (const pane of [left, right, front]) fp(ctx, pane, null, IRON_DARK, 1.05 * s);
