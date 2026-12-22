@@ -107,7 +107,7 @@ export function push(out: Pt[][], poly: readonly TilePt[], radius: number): void
   if (cut.length > 2) out.push(cut.map((p) => iso(p.x, p.y)));
 }
 
-/** The strip between samples `from` and `to` in filled pieces, from `lo(i)` to `hi(i)` across the way; nothing where it has no width. */
+/** Pieces share their edges, so an opaque fill shows no seam. */
 export function band(way: Way, from: number, to: number, lo: (i: number) => number, hi: (i: number) => number, radius: number): Pt[][] {
   const out: Pt[][] = [];
   const last = Math.min(to, way.pts.length - 1);
@@ -153,7 +153,7 @@ export interface Fitted {
   seed: number;
 }
 
-/** Stones fitted against each other over a strip `length` by twice `half`: each is the ground nearest its own jittered centre, less the joint. */
+/** Each stone takes the ground nearest its own jittered centre, so none overlap. */
 export function fitted(length: number, half: number, long: number, across: number, joint: number, seed: number): Fitted[] {
   const rows = Math.ceil(length / long);
   const wide = (half * 2) / across;
