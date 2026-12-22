@@ -70,7 +70,7 @@ export function soil(f: Plot, grow: number, colors: { rim: string; earth: string
   ];
 }
 
-/** A few props in all, by depth, so a passer-by sorts well and the field stays cheap. `front` is the near left side and the near right. */
+/** Few props, by depth: a passer-by sorts well, cheaply. `front` is the near left side and the near right. */
 export function fieldOf(f: Plot, back: readonly Prop[], pieces: readonly Prop[], front: readonly [readonly Prop[], readonly Prop[]]): Prop[] {
   const near = f.x + f.y;
   const together = (list: readonly Prop[], depth: number): Prop[] => (list.length ? [{ depth, draw: (ctx) => list.forEach((p) => p.draw(ctx)) }] : []);

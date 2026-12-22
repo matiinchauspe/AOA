@@ -20,7 +20,6 @@ const HANG = "#4a3220";
 const HOVER = "#f5c45e";
 
 /** Its corners stay inside the box: clicks use the box. */
-/** Its corners stay inside the box: clicks use the box. */
 function plate(x: number, y: number, w: number, h: number): Pt[] {
   const c = 6;
   return [[x + c, y], [x + w - c, y], [x + w - c, y + 2.4], [x + w - 2.4, y + c], [x + w, y + c], [x + w, y + h - c], [x + w - 2.4, y + h - c], [x + w - c, y + h - 2.4], [x + w - c, y + h], [x + c, y + h], [x + c, y + h - 2.4], [x + 2.4, y + h - c], [x, y + h - c], [x, y + c], [x + 2.4, y + c], [x + c, y + 2.4]];
