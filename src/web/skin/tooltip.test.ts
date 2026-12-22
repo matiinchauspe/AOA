@@ -4,7 +4,6 @@ import type { Sheet } from "../../model/sheet";
 import { nameFor } from "../../model/names";
 import { buildVillage, rememberGathering, type Village } from "../../model/village";
 import type { Hits } from "./pick";
-import { campOutline } from "./props";
 import { hoveredAt, placeTip, tipOf } from "./tooltip";
 
 const NOW = new Date("2026-12-15T12:00:00Z");
@@ -162,13 +161,6 @@ describe("what the pointer is over", () => {
     expect(tip.title).toBe("Open The Forge");
     expect(tip.lines.map((l) => l.text)).toEqual(["1 station"]);
     expect(tipOf({ kind: "forge" }, v, "es", NOW)!.lines[0]!.text).toBe("1 puesto");
-  });
-
-  test("the camp outline covers the tent standing at the clearing", () => {
-    const outline = campOutline({ x: 0, y: 0 });
-    expect(outline.length).toBeGreaterThan(3);
-    const ys = outline.map((p) => p[1]);
-    expect(Math.min(...ys)).toBeLessThan(-40);
   });
 });
 

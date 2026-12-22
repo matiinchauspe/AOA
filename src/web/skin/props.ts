@@ -375,9 +375,6 @@ export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   return plan;
 }
 
-const discPoints = (cx: number, cy: number, r: number): Pt[] =>
-  Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
-
 function field(ctx: Ctx, x: number, y: number, w: number, d: number, ripe: boolean) {
   fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], "#7d5e36");
   ctx.lineCap = "round";
@@ -481,75 +478,4 @@ export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   };
   const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
   return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
-}
-
-export function clearingOf(at: { x: number; y: number }, half: number): { pts: Pt[]; fill: string }[] {
-  return [
-    { pts: discPoints(at.x, at.y, half), fill: "#a08c62" },
-    { pts: discPoints(at.x, at.y, half * 0.66), fill: "#b09b6e" },
-  ];
-}
-
-const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });
-/** Taller than the ridge, so the guy ropes and the flap count too. */
-const TENT_PICK_H = 48;
-
-export function campOutline(at: { x: number; y: number }): Pt[] {
-  const { x, y, w, d } = tentOf(at);
-  const h = TENT_PICK_H;
-  return [iso(x, y, h), iso(x + w, y, h), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, h)];
-}
-
-export function campProps(at: { x: number; y: number }, now: number): Prop[] {
-  const tent = tentOf(at);
-  const fire = { x: at.x + 0.8, y: at.y + 0.6 };
-  const tentDraw = (ctx: Ctx) => {
-    const { x, y, w, d } = tent;
-    const r1 = iso(x, y + d / 2, 40);
-    const r2 = iso(x + w, y + d / 2, 40);
-    fp(ctx, [iso(x + w, y), iso(x + w, y + d), r2], "#9c7a4b", "rgba(40,25,10,.5)");
-    fp(ctx, [iso(x, y + d), iso(x + w, y + d), r2, r1], "#d9b98a", "rgba(40,25,10,.5)");
-    ctx.save();
-    ctx.beginPath();
-    for (const p of [iso(x, y + d), iso(x + w, y + d), r2, r1]) ctx.lineTo(p[0], p[1]);
-    ctx.closePath();
-    ctx.clip();
-    ctx.strokeStyle = "rgba(170,70,40,.45)";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    for (let i = 0.3; i < w; i += 0.6) seg(ctx, iso(x + i, y + d), iso(x + i, y + d / 2, 40));
-    ctx.stroke();
-    ctx.restore();
-    fp(ctx, [iso(x + w / 2 - 0.35, y + d), iso(x + w / 2 + 0.35, y + d), iso(x + w / 2, y + d * 0.6, 30)], "#3b2616");
-    ctx.strokeStyle = "#5b3a1e";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    seg(ctx, r1, [r1[0] - 6, r1[1] - 8]);
-    seg(ctx, r2, [r2[0] + 6, r2[1] - 8]);
-    ctx.stroke();
-  };
-  const fireDraw = (ctx: Ctx) => {
-    const [fx, fy] = iso(fire.x, fire.y);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ellipse(ctx, fx + Math.cos(a) * 13, fy + Math.sin(a) * 6.5, 4, 2.4, "#7d756b");
-    }
-    ctx.fillStyle = "#4a2f1b";
-    ctx.fillRect(fx - 9, fy - 3, 18, 3);
-    for (let i = 0; i < 3; i++) {
-      const h = 12 + Math.sin(now / 90 + i * 2) * 4;
-      ctx.beginPath();
-      ctx.moveTo(fx - 7 + i * 5, fy);
-      ctx.quadraticCurveTo(fx - 5 + i * 5, fy - h * 0.6, fx - 3.5 + i * 5, fy - h);
-      ctx.quadraticCurveTo(fx - 2 + i * 5, fy - h * 0.5, fx + i * 5, fy);
-      ctx.fillStyle = i === 1 ? "#ffd35a" : "#ff8a1f";
-      ctx.fill();
-    }
-  };
-  return [
-    { depth: tent.x + tent.y + 0.6, draw: tentDraw },
-    { depth: fire.x + fire.y, draw: fireDraw },
-    { depth: at.x + at.y + 1.2, draw: (ctx) => crate(ctx, at.x - 0.2, at.y + 1.8) },
-    { depth: at.x + at.y + 1.6, draw: (ctx) => woodpile(ctx, at.x + 1.8, at.y - 0.4) },
-  ];
 }

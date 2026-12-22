@@ -7,6 +7,7 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { campsOf, siteCampProps, withCamps } from "./camps";
+import { campLights, campOutline, campProps, campSmoke } from "./outskirtscamp";
 import { carryFor, type Carry } from "./carry";
 import { gameProps, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
@@ -48,7 +49,7 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, tagBox, workshopBox, type Measure, type WorkshopSign } from "./plates";
 import { marketProps } from "./market";
-import { campOutline, campProps, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
+import { forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
 import { OVEN_CHIMNEY, OVEN_SMOKE_DEPTH, ovenFire, ovenMouth, plazaProps } from "./plaza";
@@ -506,7 +507,14 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i, item.kind === "bush" && blowing && zoom >= WIND_ZOOM ? leanAt(item.x, item.y, seconds, SWAY.bush) : 0));
   });
-  if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach((prop) => stand(prop));
+  if (grounded(iso(village.outskirts.x, village.outskirts.y))) {
+    campProps(village.outskirts, ambientMs).forEach((prop) => stand(prop));
+    if (!lod) {
+      const fire = campSmoke(village.outskirts);
+      smoke(fire.depth, fire.mouth, fire.tile, 0.71, "thread", false);
+      if (lit) early.push(...campLights(village.outskirts, ambientMs));
+    }
+  }
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, gold: view.labels.gold, lake: view.labels.lake, hunting: view.labels.hunting, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
