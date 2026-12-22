@@ -693,8 +693,10 @@ describe("wind, dust and flags are decoration that moves", () => {
       for (const item of items) if (item.kind === "prop") item.prop.draw(ctx as unknown as Draw2D);
       return rotated;
     };
-    expect(tilts(at(0))).toBeGreaterThan(tilts(at(0, { still: true })));
-    expect(tilts(at(1))).toBe(tilts(at(0, { still: true })));
+    // Far enough out to hold a bush wherever the roads leave one to stand.
+    const near = 0.8;
+    expect(tilts(at(0, {}, near))).toBeGreaterThan(tilts(at(0, { still: true }, near)));
+    expect(tilts(at(1, {}, near))).toBe(tilts(at(0, { still: true }, near)));
     expect(tilts(at(0, {}, 0.45))).toBe(tilts(at(0, { still: true }, 0.45)));
   });
 

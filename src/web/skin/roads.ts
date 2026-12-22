@@ -1,7 +1,7 @@
 import { marketBody, marketsFor, sitesInUse, type Pocket } from "../../model/pockets";
 import { FORGE_BOX, scatterIndexOf, seedOf, seeded } from "../../model/scatter";
 import type { Village } from "../../model/village";
-import { entrance, footprintOf, FORGE_DOOR, lanterns, rimPoint } from "./layout";
+import { entrance, footprintOf, FORGE_DOOR, islandRadius, lanterns, rimPoint } from "./layout";
 import { byLayout } from "./layoutKey";
 import { avenueControls, Heap, nearestOn, needed, pathOf, positionOn, smooth, startingAt, type Spot } from "./paths";
 
@@ -99,9 +99,9 @@ function build(village: Village): Roads {
   const crossings: Spot[] = [];
   const laneIds = new Map<number, number[]>();
   const own = village.workshops.filter((w) => !w.inForge).map((w) => ({ w, slot: scatterIndexOf(w.plot) }));
-  const occupied = new Set(own.map((o) => o.slot));
+  const occupied = new Map(own.map((o) => [o.slot, o.w]));
   const bare = (slot: number) => slot < 0 || pathOf(slot).join === "none";
-  const slots = needed([...occupied].filter((i) => !bare(i)));
+  const slots = needed([...occupied.keys()].filter((i) => !bare(i)));
   // A path nobody lives on is drawn only from where the first path meets it, so none starts in the grass.
   const entry = new Map<number, { at: number; point: Spot }>();
   for (const slot of slots) {
@@ -125,7 +125,9 @@ function build(village: Village): Roads {
     const among = join === "avenue" ? avenueIds : typeof join === "number" ? laneIds.get(join) ?? [0] : [0];
     connect(graph, end, nearest(graph, graph.nodes[end]!, among));
     laneIds.set(slot, ids);
-    lanes.push(line);
+    const home = occupied.get(slot);
+    // Drawn only, outside the graph: a route that passed the wall would double back on its way out.
+    lanes.push(home ? [{ x: home.plot.x, y: home.plot.y + footprintOf(home).d / 2 }, ...line] : line);
     laneSlots.push(slot);
   }
 
@@ -181,8 +183,11 @@ function build(village: Village): Roads {
     } else cross(id, straight ?? byDistance[0]!);
   }
 
+  const corner = islandRadius(village);
+
   return {
-    avenue,
+    // Paved past the rim, where arrivals appear, so the avenue ends at the island's edge.
+    avenue: [...avenue, { x: corner, y: corner }],
     lanes,
     laneSlots,
     footpaths,
