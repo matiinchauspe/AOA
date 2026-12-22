@@ -4,9 +4,10 @@ import type { Draw2D } from "./draw2d";
 import { iso, TH, TW, type Pt } from "./iso";
 import { pathOf } from "./paths";
 import { roadsOf, type Spot } from "./roads";
-import { planOf, type Plan } from "./roadplan";
-import { band, rag, ribbon, type Way } from "./roadshapes";
-import { stonesAlong } from "./squarepaving";
+import { wheel } from "./lanepaint";
+import { KERB_OUT, owned, planOf, type Plan } from "./roadplan";
+import { band, gap, rag, ribbon, STEP as SAMPLE, trim, type TilePt, type Way } from "./roadshapes";
+import { offPaving, stonesAlong } from "./squarepaving";
 import { trace } from "./surface";
 
 export interface WornPath {
@@ -26,24 +27,72 @@ export interface WornPath {
 const STEP = 0.05;
 const RUTS_FROM = 0.35;
 
+type Layer = "halo" | "bare";
+
+/** A straight edge the wear stops at: it keeps `off` tiles to the `n` side of `p`, over samples from `from` on. */
+interface Edge {
+  p: TilePt;
+  n: TilePt;
+  from: number;
+  off: (layer: Layer) => number;
+}
+
+const haloHalf = (way: Way, i: number, side: -1 | 1, wear: number) => way.half[side < 0 ? 0 : 1][i]! * 1.05 + wear * (0.06 + 0.14 * rag(way, i, side, 8));
+const bareHalf = (way: Way, i: number, side: -1 | 1, wear: number) => way.half[side < 0 ? 0 : 1][i]! * (0.36 + wear * 0.46) * (0.8 + 0.4 * rag(way, i, side, 9));
+
+const nearest = (pts: readonly TilePt[], p: TilePt) => pts.reduce((best, q, i) => (gap(q, p) < gap(pts[best]!, p) ? i : best), 0);
+
+/** The kerb, the Square's edge and the lanes it runs into: earth laid past one would cover stone, or lie twice. */
+function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
+  const out: Edge[] = [];
+  const n = way.pts.length;
+  const tail = (i: number) => Math.max(0, i - Math.ceil(3 / SAMPLE));
+  const beside = (line: Way, q: number, i: number) => {
+    const from = way.pts[Math.max(0, i - 7)]!;
+    const [p, nrm] = [line.pts[q]!, line.nrm[q]!];
+    const side: -1 | 1 = (from.x - p.x) * nrm.x + (from.y - p.y) * nrm.y < 0 ? -1 : 1;
+    return { side, p, n: { x: nrm.x * side, y: nrm.y * side } };
+  };
+  if (way.ends === "avenue" && way.stop < n) {
+    const { p, n: across } = beside(plan.avenue, nearest(plan.avenue.pts, way.pts[way.stop]!), way.stop);
+    out.push({ p, n: across, from: tail(way.stop), off: () => KERB_OUT + 0.03 });
+  }
+  const into = way.into;
+  if (!into) return out;
+  const q = nearest(into.pts, way.pts[n - 1]!);
+  // Only carrying on from the other's start: the two meet end to end.
+  if (q > 0) {
+    const { side, p, n: across } = beside(into, q, n - 1);
+    out.push({ p, n: across, from: tail(n - 1), off: (layer) => (layer === "halo" ? haloHalf : bareHalf)(into, q, side, wear) });
+  }
+  return [...out, ...edgesOf(plan, into, wear).map((edge) => ({ ...edge, from: tail(n - 1) }))];
+}
+
+/** The Square's edge is round, so earth is pushed back out to it instead of cut by a line. */
+const cutAt = (edges: readonly Edge[], layer: Layer) => (poly: TilePt[], i: number) =>
+  edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map(offPaving);
+
 function worn(plan: Plan, way: Way, wear: number): WornPath {
-  const half = (i: number, side: number) => way.half[side < 0 ? 0 : 1][i]!;
-  const to = Math.min(way.stop, way.pts.length) - 1;
-  const rut = 0.018 + wear * 0.024;
+  const to = way.pts.length - 1;
+  const edges = edgesOf(plan, way, wear);
+  const onBare = cutAt(edges, "bare");
   const ruts: Pt[][] = [];
   const lips: Pt[][] = [];
   if (wear >= RUTS_FROM) {
-    for (const side of [-0.17, 0.17]) {
-      ruts.push(...band(way, 3, to, (i) => side - rut, (i) => side + rut, plan.radius));
-      lips.push(...band(way, 3, to, (i) => side + rut, (i) => side + rut * 2.1, plan.radius));
+    const open = way.pts.map((p) => owned(plan, p, way));
+    for (const side of [-1, 1] as const) {
+      const { mid, worn } = wheel(way, side);
+      const w = (i: number) => (open[i] ? (0.012 + wear * 0.014) * worn(i) : 0);
+      ruts.push(...band(way, 0, to, (i) => mid(i) - w(i), (i) => mid(i) + w(i), plan.radius, onBare));
+      lips.push(...band(way, 0, to, (i) => mid(i) + w(i), (i) => mid(i) + w(i) * 2.1, plan.radius, onBare));
     }
   }
   return {
     kind: "lane",
-    pts: way.pts.slice(0, to + 1).map((p) => iso(p.x, p.y)),
+    pts: way.pts.slice(0, Math.min(way.stop, way.pts.length)).map((p) => iso(p.x, p.y)),
     wear,
-    halo: ribbon(way, 0, to, (i, side) => half(i, side) * 1.05 + wear * (0.06 + 0.14 * rag(way, i, side, 8)), plan.radius),
-    bare: ribbon(way, 0, to, (i, side) => half(i, side) * (0.36 + wear * 0.46) * (0.8 + 0.4 * rag(way, i, side, 9)), plan.radius),
+    halo: ribbon(way, 0, to, (i, side) => haloHalf(way, i, side, wear), plan.radius, cutAt(edges, "halo")),
+    bare: ribbon(way, 0, to, (i, side) => bareHalf(way, i, side, wear), plan.radius, onBare),
     ruts,
     lips,
   };
@@ -121,6 +170,6 @@ export function drawWornPaths(ctx: Draw2D, paths: readonly WornPath[], lod: bool
     fillAll(ctx, bare, `rgba(219,193,139,${0.12 + wear * 0.76})`);
     if (lod) continue;
     fillAll(ctx, ruts, `rgba(122,92,52,${0.25 + wear * 0.55})`);
-    fillAll(ctx, lips, `rgba(244,232,196,${0.2 + wear * 0.45})`);
+    fillAll(ctx, lips, `rgba(244,232,196,${0.12 + wear * 0.28})`);
   }
 }

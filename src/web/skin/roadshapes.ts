@@ -25,6 +25,8 @@ export interface Way {
   /** The foot of the front wall's middle, when the road starts at a house. */
   door?: TilePt;
   ends: "avenue" | "square" | "lane" | "rim";
+  /** The lane this one runs into. */
+  into?: Way;
   /** First sample on the avenue's paving or the Square's; the length when there is none. */
   stop: number;
 }
@@ -88,8 +90,8 @@ export const halfAt = (way: Way, s: number, side: number) => way.half[side < 0 ?
 /** Two scales of ragged edge, 0..1. */
 export const rag = (way: Way, i: number, side: number, layer: number) => 0.6 * drift(i * STEP * 1.9, way.seed + side * 5.3 + layer * 31) + 0.4 * drift(i * STEP * 5.5, way.seed + side * 9.1 + layer * 47);
 
-/** The part of a convex shape where x·a + y·b <= c. */
-function trim(poly: readonly TilePt[], a: number, b: number, c: number): TilePt[] {
+/** The part of a shape where x·a + y·b <= c. */
+export function trim(poly: readonly TilePt[], a: number, b: number, c: number): TilePt[] {
   const out: TilePt[] = [];
   poly.forEach((p, i) => {
     const q = poly[(i + 1) % poly.length]!;
@@ -108,19 +110,21 @@ export function push(out: Pt[][], poly: readonly TilePt[], radius: number): void
 }
 
 /** Pieces share their edges, so an opaque fill shows no seam. */
-export function band(way: Way, from: number, to: number, lo: (i: number) => number, hi: (i: number) => number, radius: number): Pt[][] {
+export function band(way: Way, from: number, to: number, lo: (i: number) => number, hi: (i: number) => number, radius: number, cut?: (poly: TilePt[], i: number) => TilePt[]): Pt[][] {
   const out: Pt[][] = [];
   const last = Math.min(to, way.pts.length - 1);
   const spot = (k: number, t: number): TilePt => ({ x: way.pts[k]!.x + way.nrm[k]!.x * t, y: way.pts[k]!.y + way.nrm[k]!.y * t });
   for (let i = Math.max(0, from); i < last; i += CHUNK) {
     const ks = Array.from({ length: Math.min(last, i + CHUNK) - i + 1 }, (_, k) => i + k);
     if (ks.every((k) => hi(k) - lo(k) < 0.004)) continue;
-    push(out, [...ks.map((k) => spot(k, lo(k))), ...ks.reverse().map((k) => spot(k, hi(k)))], radius);
+    const poly = [...ks.map((k) => spot(k, lo(k))), ...ks.reverse().map((k) => spot(k, hi(k)))];
+    push(out, cut ? cut(poly, i) : poly, radius);
   }
   return out;
 }
 
-export const ribbon = (way: Way, from: number, to: number, width: (i: number, side: -1 | 1) => number, radius: number): Pt[][] => band(way, from, to, (i) => -width(i, -1), (i) => width(i, 1), radius);
+export const ribbon = (way: Way, from: number, to: number, width: (i: number, side: -1 | 1) => number, radius: number, cut?: (poly: TilePt[], i: number) => TilePt[]): Pt[][] =>
+  band(way, from, to, (i) => -width(i, -1), (i) => width(i, 1), radius, cut);
 
 /** A lumpy round shape in tiles. */
 export function lump(c: TilePt, r: number, seed: number, corners = 7, long = 1): TilePt[] {

@@ -135,6 +135,13 @@ const wornReach = (a: number) => 4.25 + Math.sin(a * 3 + 1.1) * 0.14 + Math.sin(
 /** The paved edge in tiles, clockwise. */
 export const squareOutline: readonly TilePt[] = around(80, wornReach);
 
+/** `p`, or the spot on the paving's edge straight out from it. */
+export function offPaving(p: TilePt): TilePt {
+  const far = Math.hypot(p.x, p.y);
+  const edge = wornReach(Math.atan2(p.y, p.x));
+  return far >= edge || far === 0 ? p : { x: (p.x * edge) / far, y: (p.y * edge) / far };
+}
+
 /** `margin`: how far past the edge, in tiles, still counts. */
 export function onPaving(p: TilePt, margin = 0): boolean {
   return Math.hypot(p.x, p.y) < wornReach(Math.atan2(p.y, p.x)) + margin;

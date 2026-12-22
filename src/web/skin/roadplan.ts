@@ -132,6 +132,7 @@ function build(roads: Roads, village: Village): Plan {
     if (paved >= 0) way.stop = Math.min(way.stop, paved);
     const into = parents.get(way);
     const parent = into === undefined ? undefined : bySlot.get(into);
+    way.into = parent;
     // A lane that only carries on from another's start needs no flare.
     if (parent && gap(way.pts[n - 1]!, parent.pts[0]!) > 0.6) {
       for (let i = Math.max(0, n - Math.ceil(4 / STEP)); i < n; i++) {

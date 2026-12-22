@@ -50,6 +50,14 @@ function crownStrip(plan: Plan): Pt[][] {
   });
 }
 
+/** One wheel line: where it runs across the way, and how much of it shows, 0..1, so it comes and goes. */
+export function wheel(way: Way, side: -1 | 1) {
+  return {
+    mid: (i: number) => side * 0.17 + (drift(i * STEP * 0.7, way.seed + side * 2) - 0.5) * 0.07,
+    worn: (i: number) => (i * STEP < 0.5 ? 0 : Math.min(1, Math.max(0, (drift(i * STEP * 0.75, way.seed + side * 6.6) - 0.42) * 4))),
+  };
+}
+
 /** Two broken wheel lines, each with a lit far lip. */
 function ruts(plan: Plan): { deep: Pt[][]; lip: Pt[][] } {
   const [deep, lip]: [Pt[][], Pt[][]] = [[], []];
@@ -57,8 +65,8 @@ function ruts(plan: Plan): { deep: Pt[][]; lip: Pt[][] } {
     if (way.kind === "path") continue;
     const open = way.pts.map((p) => owned(plan, p, way));
     for (const side of [-1, 1] as const) {
-      const mid = (i: number) => side * 0.17 + (drift(i * STEP * 0.7, way.seed + side * 2) - 0.5) * 0.07;
-      const w = (i: number) => (i * STEP < 0.5 || !open[i] ? 0 : 0.019 * Math.min(1, Math.max(0, (drift(i * STEP * 0.75, way.seed + side * 6.6) - 0.42) * 4)));
+      const { mid, worn } = wheel(way, side);
+      const w = (i: number) => (open[i] ? 0.019 * worn(i) : 0);
       deep.push(...band(way, 0, way.stop - 1, (i) => mid(i) - w(i), (i) => mid(i) + w(i), plan.radius));
       lip.push(...band(way, 0, way.stop - 1, (i) => mid(i) + w(i), (i) => mid(i) + w(i) * 2.1, plan.radius));
     }
@@ -70,10 +78,10 @@ function ruts(plan: Plan): { deep: Pt[][]; lip: Pt[][] } {
 export function treadOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const { ways, radius } = plan;
   const core = ways.flatMap((way) =>
-    ribbon(way, 0, way.stop, (i, side) => {
+    ribbon(way, 0, way.pts.length, (i, side) => {
       const s = i * STEP;
       const here = Math.min(1, Math.max(0, (drift(s * 0.8, way.seed + 4) - 0.3) * 3.2));
-      const near = Math.max(0, 1 - s / 0.8, way.ends === "lane" ? 0 : 1 - Math.abs(stopOf(way) - s) / 0.9);
+      const near = Math.max(0, 1 - s / 0.8, way.ends === "lane" ? 0 : 1 - Math.max(0, stopOf(way) - s) / 0.9);
       return way.half[side < 0 ? 0 : 1][i]! * 0.42 * Math.max(here, near) * (0.75 + 0.5 * rag(way, i, side, 6));
     }, radius),
   );
