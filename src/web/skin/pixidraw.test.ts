@@ -295,6 +295,19 @@ describe("PixiDraw", () => {
       expect(n.painted).toBe(2);
     });
 
+    test("whose key is about to change keeps its curves across one flattening step, not two", () => {
+      const ctx = new PixiDraw();
+      const n = { painted: 0 };
+      const at = (scale: number) => {
+        ctx.begin();
+        ctx.open({ ...WORLD, scale });
+        ctx.paint(counted(n), "a", true);
+        ctx.end();
+        return n.painted;
+      };
+      expect([at(2), at(2.5), at(2), at(1.5), at(2), at(4)]).toEqual([1, 1, 1, 1, 1, 2]);
+    });
+
     test("is painted again after a frame that skipped it", () => {
       const ctx = new PixiDraw();
       const n = { painted: 0 };

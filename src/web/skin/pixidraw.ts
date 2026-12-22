@@ -206,11 +206,13 @@ export class PixiDraw implements Draw2D {
   /**
    * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
    * A `key` must name everything the painter reads: while it and the curve flattening step hold, the painter is not run.
+   * `passing` says the key changes within a few frames, so curves one step off are kept until it does.
    */
-  paint(draw: (ctx: this) => void, key?: string) {
+  paint(draw: (ctx: this) => void, key?: string, passing = false) {
     const segment = this.into();
     const memo = key === undefined ? undefined : this.memos.get(key);
-    if (memo && memo.flat === this.flat && memo.held.frame === this.frame - 1 && !memo.held.root.destroyed) {
+    const slack = passing ? 1.5 : 1;
+    if (memo && memo.flat <= this.flat * slack && this.flat <= memo.flat * slack && memo.held.frame === this.frame - 1 && !memo.held.root.destroyed) {
       memo.held.frame = this.frame;
       for (const name of memo.gradients) {
         const gradient = this.gradients.get(name);
