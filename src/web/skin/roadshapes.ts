@@ -191,7 +191,7 @@ export const polyOp = (polys: readonly (readonly Pt[])[], fill: string): Surface
 const SHADOW = "rgba(48,38,24,.38)";
 const ROOTS = "rgba(74,112,46,.75)";
 
-/** What stands on the ground, without the soft marks under it: painted a second time these come out the same, where a shadow would darken. */
+/** Soft marks left out: painted twice, a shadow darkens. */
 export const standing = (ops: SurfaceOp[]) => ops.filter((op) => op.op !== "poly" || (op.fill !== SHADOW && op.fill !== ROOTS));
 
 /** Stones of one kind, gathered by colour so a whole road's worth is a handful of ops. */

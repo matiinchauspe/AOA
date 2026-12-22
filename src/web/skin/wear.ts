@@ -73,7 +73,7 @@ function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
 /** Loose flags lie this far past the Square's outline. */
 const LOOSE_FLAGS = 0.3;
 
-/** The Square's edge is round, so earth is pushed back out past it instead of cut by a line. A piece wholly inside goes: pushed out, it would smear a crescent along the edge. */
+/** The Square's edge is round: earth is pushed out past it, and a piece wholly inside is dropped, lest it smear a crescent. */
 const cutAt = (edges: readonly Edge[], layer: Layer) => (poly: TilePt[], i: number) => {
   if (poly.every((p) => onPaving(p, LOOSE_FLAGS))) return [];
   return edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map((p) => offPaving(p, LOOSE_FLAGS));
