@@ -204,9 +204,8 @@ export class PixiDraw implements Draw2D {
   }
 
   /**
-   * Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor re-tessellates it.
-   * An item given a `key` that names everything its painter reads is not even painted again while that key and the
-   * curve flattening step hold and last frame kept it: recording and comparing it is the cost left once Pixi reuses it.
+   * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
+   * A `key` must name everything the painter reads: while it and the curve flattening step hold, the painter is not run.
    */
   paint(draw: (ctx: this) => void, key?: string) {
     const segment = this.into();

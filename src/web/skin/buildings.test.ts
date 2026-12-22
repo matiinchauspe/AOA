@@ -8,7 +8,6 @@ import { LOD_ZOOM } from "./scenelist";
 
 const shop = (kind: string, tier: Workshop["tier"]): Workshop => ({ project: kind, name: kind, plot: { x: 6, y: 6 }, inForge: false, tier, building: kind });
 
-/** Every fill and stroke colour a painter used, with how many fills and strokes it took. */
 function recorded() {
   const colors = new Set<string>();
   let ops = 0;
@@ -134,5 +133,9 @@ describe("the key a still building is kept under", () => {
   test("is absent while the building opens or has a scaffold", () => {
     expect(stillKeyOf(item(cabin, { open: 0.4 }))).toBeUndefined();
     expect(stillKeyOf(item(cabin, {}, { f: {} as never, age: 1 }))).toBeUndefined();
+  });
+
+  test("is absent for the Forge, whose crew and fire change what it paints", () => {
+    expect(stillKeyOf({ kind: "forge", space: "world" } as unknown as Parameters<typeof stillKeyOf>[0])).toBeUndefined();
   });
 });

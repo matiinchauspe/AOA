@@ -179,7 +179,6 @@ class Tint {
   }
 }
 
-/** Snaps a 0..1 noise value to one of `steps` levels. */
 const level = (n: number, steps: number) => Math.min(steps - 1, Math.floor(n * steps));
 
 const TRIM = "#e6d9bd";
@@ -225,7 +224,6 @@ export function doorOn(ctx: Ctx, pf: Face, u: number, w: number, h: number) {
   ellipse(ctx, knob[0], knob[1], 1.6, 1.6, "#e8c26a");
 }
 
-/** A stone step in front of the door, on the ground the +y wall stands on. */
 function doorStep(ctx: Ctx, f: Footprint, u: number, w: number) {
   const yF = f.y + f.d;
   const at = (a: number, b: number, d: number): Pt[] => [iso(f.x + a, yF, 0), iso(f.x + b, yF, 0), iso(f.x + b, yF + d, 0), iso(f.x + a, yF + d, 0)];
@@ -305,7 +303,6 @@ function gableBoards(ctx: Ctx, along: (t: number) => Pt, up: (t: number) => Pt) 
   ctx.stroke();
 }
 
-/** Barge boards on the rake, then the ridge cap, or hip caps and a finial on a pyramid roof. */
 function roofTrim(ctx: Ctx, f: Footprint, style: Style, color: string) {
   const { x, y, w, d, H, rh } = f;
   const top = H + rh;
@@ -392,7 +389,6 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
   if (!lod) roofTrim(ctx, f, style, color);
 }
 
-/** `lod` drops the brick courses along with the rest of the close-up detail. */
 export function chimney(ctx: Ctx, f: Footprint, cx: number, cy: number, lod: boolean) {
   const s = 0.22;
   const top = f.H + f.rh * 0.6;
@@ -455,7 +451,6 @@ function pilasters(ctx: Ctx, f: Footprint) {
   fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w, y + d + 0.3, H), iso(x, y + d + 0.3, H)], "#e6dcc6", "rgba(0,0,0,.25)");
 }
 
-/** A lean-to over the door: two posts, a railing and a roof in the building's own roof colour. */
 function porch(ctx: Ctx, f: Footprint, color: string) {
   const { x, y, w, d, H } = f;
   const cx = x + w / 2;
@@ -513,7 +508,6 @@ function sails(ctx: Ctx, f: Footprint) {
   ellipse(ctx, hub[0], hub[1], 4.5, 4.5, "#3b2616");
 }
 
-/** Clipped to the wall: the eave's shade, courses, quoins and the base course. */
 function wallDetail(ctx: Ctx, pf: Face, U: number, V: number, style: Style, side: boolean, fine: boolean) {
   ctx.save();
   fp(ctx, quad(pf, 0, U, 0, V), null);

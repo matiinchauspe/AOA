@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
+import type { Workshop } from "../../model/village";
+import { drawBuilding, type BuildingLook } from "./buildings";
 import { PixiDraw } from "./pixidraw";
+import { stillKeyOf } from "./scenepaint";
 
 // Bun has no DOMMatrix, and the painter only reads its six fields back.
 (globalThis as { DOMMatrix?: unknown }).DOMMatrix ??= class {
@@ -32,6 +35,18 @@ function frame(ctx: PixiDraw, world: typeof WORLD, ...painters: ((ctx: PixiDraw)
   ctx.end();
   const items = segment.children.flatMap((child) => (child.isRenderGroup ? child.children : [child]));
   return { segment, items };
+}
+
+function withGradients(run: () => void) {
+  // Pixi bakes a gradient on a canvas, which Bun lacks; a blank one is enough to build it.
+  const adapter = DOMAdapter.get();
+  const blank = { createLinearGradient: () => ({ addColorStop() {} }), fillRect() {} };
+  DOMAdapter.set({ ...adapter, createCanvas: (width = 1, height = 1) => ({ width, height, getContext: () => blank }) as never });
+  try {
+    run();
+  } finally {
+    DOMAdapter.set(adapter);
+  }
 }
 
 const square = (color: string) => (c: PixiDraw) => {
@@ -301,13 +316,43 @@ describe("PixiDraw", () => {
       keyed(ctx, WORLD, "a", reading);
       expect(n.painted).toBe(2);
     });
+
+    test("a still building runs its painter once, and again for each thing that changes what it paints", () => {
+      const base: Workshop = { project: "shop", name: "shop", plot: { x: 6, y: 6 }, inForge: false, tier: "cabin", building: "house" };
+      const closed: BuildingLook = { open: 0, lit: false, lod: false, fine: false, highlight: "none" };
+      const changes: Record<string, [Partial<Workshop>, Partial<BuildingLook>]> = {
+        tier: [{ tier: "hall" }, {}],
+        colour: [{ color: "#123456" }, {}],
+        "roof style": [{ building: "mill" }, {}],
+        plot: [{ plot: { x: 9, y: 6 } }, {}],
+        "night windows": [{}, { lit: true }],
+        "far lod": [{}, { lod: true }],
+        "close-up zoom": [{}, { fine: true }],
+        hover: [{}, { highlight: "hover" }],
+        selection: [{}, { highlight: "selected" }],
+      };
+      withGradients(() => {
+        for (const [what, [shop, look]] of Object.entries(changes)) {
+          const ctx = new PixiDraw();
+          let painted = 0;
+          const show = (workshop: Workshop, over: BuildingLook) => {
+            const key = stillKeyOf({ kind: "building", space: "world", role: "information", workshop, look: over });
+            return keyed(ctx, WORLD, key!, (c) => {
+              painted++;
+              drawBuilding(c, workshop, over);
+            });
+          };
+          const [first] = show(base, closed);
+          const [still] = show({ ...base }, { ...closed });
+          expect([what, painted, still === first]).toEqual([what, 1, true]);
+          const [changed] = show({ ...base, ...shop }, { ...closed, ...look });
+          expect([what, painted, changed === first]).toEqual([what, 2, false]);
+        }
+      });
+    });
   });
 
   test("an item filled with a gradient is kept from frame to frame", () => {
-    // Pixi bakes a gradient on a canvas, which Bun lacks; a blank one is enough to build it.
-    const adapter = DOMAdapter.get();
-    const blank = { createLinearGradient: () => ({ addColorStop() {} }), fillRect() {} };
-    DOMAdapter.set({ ...adapter, createCanvas: (width = 1, height = 1) => ({ width, height, getContext: () => blank }) as never });
     const ctx = new PixiDraw();
     const shaded = (c: PixiDraw) => {
       const g = c.createLinearGradient(0, 0, 0, 8);
@@ -316,13 +361,11 @@ describe("PixiDraw", () => {
       c.fillStyle = g;
       c.fillRect(0, 0, 8, 8);
     };
-    try {
+    withGradients(() => {
       const [kept] = frame(ctx, WORLD, shaded).items;
       const [again] = frame(ctx, WORLD, shaded).items;
       expect(again).toBe(kept!);
-    } finally {
-      DOMAdapter.set(adapter);
-    }
+    });
   });
 
   describe("an image", () => {
