@@ -103,11 +103,9 @@ export function campLights(o: TilePt, now: number): LightSource[] {
   ];
 }
 
-/** Where the fire's smoke leaves it, and the tile whose wind bends it. */
 export function campSmoke(o: TilePt): { mouth: Pt; tile: Pt; depth: number } {
   const f = fireAt(o);
   return { mouth: iso(f.x, f.y, 26), tile: [f.x, f.y], depth: f.x + f.y + 0.1 };
 }
 
-/** What a click on the camp hits, in world pixels: a convex outline round the tent. */
 export const campOutline = (o: TilePt): Pt[] => ridgeOutline(o);

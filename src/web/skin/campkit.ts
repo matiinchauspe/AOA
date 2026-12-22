@@ -21,7 +21,6 @@ export function line(ctx: Ctx, pts: readonly Pt[], color: string, w: number) {
   ctx.stroke();
 }
 
-/** A round stick, lit on its left. */
 export function stick(ctx: Ctx, a: Pt, b: Pt, w: number, color = "#7a5232") {
   line(ctx, [a, b], INK, w + 1.3);
   line(ctx, [a, b], color, w);
@@ -60,7 +59,6 @@ export interface Roll {
   kind: "log" | "roll";
 }
 
-/** Something round lying down: a log with bark and rings, or a rolled blanket with straps. */
 export function roll(ctx: Ctx, o: Roll) {
   const end = (s: number) => (o.axis === "x" ? iso(o.x + (s * o.long) / 2, o.y, o.z) : iso(o.x, o.y + (s * o.long) / 2, o.z));
   const [far, near] = [end(-1), end(1)];
@@ -91,7 +89,6 @@ export function roll(ctx: Ctx, o: Roll) {
   }
 }
 
-/** A lumpy stone standing on the ground. */
 export function rock(ctx: Ctx, c: Pt, r: number, seed: number, tone = "#a39b8c") {
   const ring = (k: number, up: number, flat = 0.66): Pt[] =>
     Array.from({ length: 9 }, (_, i) => {
@@ -109,7 +106,6 @@ export function lantern(ctx: Ctx, at: Pt) {
   smallLantern(ctx, at[0], at[1] + 8);
 }
 
-/** A sawn stump to sit on. */
 export function stump(ctx: Ctx, x: number, y: number, h = 11, r = 8.5, cloth?: string) {
   const [cx, cy] = iso(x, y);
   ellipse(ctx, cx + 2, cy + 1.5, r + 3, (r + 3) / 2, CONTACT);
@@ -191,7 +187,7 @@ function stones(ctx: Ctx, c: Pt, r: number, back: boolean) {
   for (const a of all.sort((p, q) => Math.sin(p) - Math.sin(q))) rock(ctx, [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r * 0.5], r * 0.26 * (0.85 + 0.35 * noise(a * 9)), a * 11, ["#a39b8c", "#8f887c", "#b3a894"][Math.floor(noise(a * 5) * 3)]);
 }
 
-/** Five tongues, a yellow heart and sparks; `now` 0 is a still, well-shaped flame. */
+/** `now` 0 is a still, well-shaped flame. */
 export function flames(ctx: Ctx, c: Pt, size: number, now: number) {
   const tongue = (x: number, w: number, h: number, i: number, fill: string) => {
     const tall = h * size * (1 + 0.13 * Math.sin(now / 95 + i * 2.1) + 0.07 * Math.sin(now / 41 + i));

@@ -22,24 +22,21 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
   const ym = (y0 + y1) / 2;
   const cloth = "#ead9b4";
   const rust = "#b9603c";
-  /** The near slope: u along the ridge, v from ridge to hem. Pegs pull the hem out at every third. */
+  /** `u` runs along the ridge, `v` from ridge to hem. Pegs pull the hem out at every third. */
   const slope = (u: number, v: number): Pt => {
     const slack = (1 - Math.cos(u * Math.PI * 6)) / 2;
     return iso(lerp(x0, x1, u), lerp(ym, y1 + 0.13 - 0.1 * slack, v), Math.max(0, (h - 7 * Math.sin(Math.PI * u)) * (1 - v) - 5 * Math.sin(Math.PI * v) + 3 * slack * v ** 3));
   };
-  /** The gable's two edges, from its top to the ground. */
   const edge = (side: 1 | -1, v: number): Pt => iso(x1, lerp(ym, side > 0 ? y1 + 0.13 : y0 - 0.13, v), h * (1 - v) - 5 * Math.sin(Math.PI * v));
   const g = (y: number, z: number, x = x1): Pt => iso(x, ym + y, z);
 
   fp(ctx, hull([iso(x0 - 0.05, y1 + 0.24), iso(x1 + 0.05, y1 + 0.24), iso(x1 + 0.2, y0 - 0.1), iso(x0, y0 - 0.1)]), CONTACT);
-  // Ropes and poles behind the cloth.
   const [backTop, frontTop] = [iso(x0, ym, h + 4), iso(x1, ym, h + 4)];
   const farPeg = iso(x0 - 0.42, y1 + 0.32);
   stick(ctx, iso(x0 - 0.02, y0, 0), iso(x0 - 0.02, ym + 0.14, h + 12), 3);
   rope(ctx, iso(x1, ym, h + 2), iso(x1 + 0.5, y0 - 0.3), 1.5);
   peg(ctx, iso(x1 + 0.5, y0 - 0.3), 2.6);
 
-  // Inside, seen through the gable.
   fp(ctx, [...run(10, (t) => edge(-1, 1 - t)), ...run(10, (t) => edge(1, t))], DARK);
   fp(ctx, [g(-0.62, 0), g(0.62, 0), g(0.62, 0, x1 - 1.1), g(-0.62, 0, x1 - 1.1)], "#6b4c33");
   fp(ctx, [g(-0.5, 0.5, x1 - 0.06), g(0.42, 0.5, x1 - 0.06), g(0.42, 0.5, x1 - 0.95), g(-0.5, 0.5, x1 - 0.95)], "#8c4a35");
@@ -47,7 +44,6 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
   line(ctx, [g(-0.09, h - 12, x1 - 0.1), g(-0.09, 42, x1 - 0.1)], "#120b07", 1);
   lantern(ctx, g(-0.09, 42, x1 - 0.1));
 
-  // Gable cloth on each side of the door, then each flap folded back on it.
   for (const side of [-1, 1] as const) {
     const at = (y: number, z: number) => g(side * y, z);
     const base = shade(cloth, side > 0 ? 0.8 : 0.7);
@@ -60,7 +56,6 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
     line(ctx, run(8, (t) => { const [a, b] = [edge(side, 0.12 + t * 0.84), g(0, 10)]; return [lerp(a[0], b[0], 0.05), lerp(a[1], b[1], 0.05)]; }), "rgba(80,52,28,.3)", 0.8);
   }
 
-  // The near slope, one cloth width at a time.
   const widths = 7;
   for (let i = 0; i < widths; i++) {
     const [a, b] = [i / widths, (i + 1) / widths];
@@ -69,7 +64,6 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
   }
   fp(ctx, [...run(24, (t) => slope(t, 0)), ...run(24, (t) => slope(1 - t, 0.2 + 0.03 * Math.sin(t * 19)))], "rgba(255,248,222,.15)");
   fp(ctx, [...run(30, (t) => slope(t, 0.74 + 0.05 * Math.cos(t * Math.PI * 6))), ...run(30, (t) => slope(1 - t, 1))], "rgba(88,52,26,.14)");
-  // Folds run up from each peg.
   for (const u of [0.02, 1 / 3, 2 / 3, 0.98]) {
     for (const [du, v] of [[-0.05, 0.6], [0.045, 0.5]] as const) {
       const k = Math.max(0.01, Math.min(0.99, u + du));
@@ -82,7 +76,6 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
     line(ctx, run(10, (t) => slope(i / widths + 0.012, t)), "rgba(84,52,28,.3)", 0.7);
     ctx.setLineDash([]);
   }
-  // Two patches, sewn on by hand.
   for (const [u, v, w, d, c] of [[0.36, 0.44, 0.115, 0.2, "#c8a35f"], [0.6, 0.66, 0.085, 0.15, "#7f9a86"]] as const) {
     const q = [slope(u, v), slope(u + w, v + 0.02), slope(u + w * 0.94, v + d), slope(u - 0.012, v + d * 0.93)];
     fp(ctx, q, c, "rgba(70,42,20,.6)", 0.9);
@@ -94,7 +87,6 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
   line(ctx, run(40, (t) => slope(t, 1)), "rgba(46,28,16,.7)", 1.4);
   line(ctx, run(40, (t) => add(slope(t, 0.965), 0, 0)), "rgba(255,246,220,.5)", 0.9);
 
-  // Front poles cross over the ridge, down both edges of the gable to the ground.
   stick(ctx, iso(x1 + 0.05, y0 - 0.1, 0), iso(x1 + 0.05, ym + 0.17, h + 13), 3.2);
   stick(ctx, iso(x1 + 0.05, y1 + 0.1, 0), iso(x1 + 0.05, ym - 0.17, h + 13), 3.2, "#8a5e3a");
   stick(ctx, iso(x0 - 0.02, ym + 0.06, h - 1), iso(x0 - 0.02, ym - 0.17, h + 13), 3, "#8a5e3a");
@@ -115,5 +107,4 @@ export const ridgeOutline = (o: TilePt): Pt[] => {
   const ym = (y0 + y1) / 2;
   return hull(([[x0, ym, h + 6], [x1, ym, h + 6], [x1, y0, 0], [x1, y1 + 0.15, 0], [x0, y1 + 0.15, 0], [x0, y0, 0]] as const).map(([x, y, z]) => iso(o.x + x, o.y + y, z)));
 };
-/** Where the ridge tent's lantern hangs. */
 export const ridgeLamp = (o: TilePt): Pt => iso(o.x + RIDGE.x1 - 0.1, o.y + (RIDGE.y0 + RIDGE.y1) / 2 - 0.09, 34);

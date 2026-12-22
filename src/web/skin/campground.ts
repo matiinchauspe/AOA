@@ -38,7 +38,6 @@ const ring = (at: TilePt, base: number, layer: number, rough: number, n = 320): 
     return { x: at.x + Math.cos(a) * r, y: at.y + Math.sin(a) * r };
   });
 
-/** A ragged patch, long and turned. */
 function patch(c: TilePt, long: number, wide: number, turn: number, seed: number, n = 120): TilePt[] {
   const wave = (a: number, k: number, s: number) => Math.sin(a * k + noise(seed + s) * 6.28);
   return Array.from({ length: n }, (_, i) => {
@@ -73,7 +72,6 @@ function groundOps(at: TilePt, lod: boolean): SurfaceOp[] {
   };
   for (let i = 0; i < 190; i++) (r(i, 3) < 0.55 ? scuffs : dust).push(px(lump(spot(i, 0, 0.94), 0.02 + r(i, 4) * 0.036, i, 7, 2)));
   for (let i = 300; i < 400; i++) pebbles.add(lump(spot(i, 0.55, 1.02), 0.03 + r(i, 4) ** 2 * 0.06, i, 7), r(i, 5), r(i, 4) > 0.8 ? 1 : 0);
-  // Grass comes in from the rim: tongues of turf first, then blades on them.
   const turf: Pt[][] = [];
   const tufts = new Tufts();
   const clear = (p: TilePt) => bare.every(({ x0, y0, x1, y1 }) => p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1);
