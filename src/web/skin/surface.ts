@@ -1,81 +1,17 @@
 import type { Village } from "../../model/village";
+import { avenueOps } from "./avenuepaint";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
+import { doorstepOps, earthOps, spillOps, treadOps, vergeOps } from "./lanepaint";
 import { FORGE_YARD } from "./layout";
-import { roadsOf, type Roads, type Spot } from "./roads";
+import { planOf, type Plan } from "./roadplan";
 import { squarePaving } from "./squarepaving";
-import { sitesOf, trailStart, type Site } from "./sites";
 
-type Class = "trail" | "path" | "lane" | "avenue";
-
-const LOOK: Record<Class, { width: number; fill: string; verge: number }> = {
-  trail: { width: 6, fill: "rgba(178,150,104,.55)", verge: 9 },
-  path: { width: 9, fill: "#c4a877", verge: 12 },
-  lane: { width: 17, fill: "#bfa06a", verge: 18 },
-  avenue: { width: 36, fill: "#9a9284", verge: 20 },
-};
-
-const STONE_STEP = 4.4;
 const TONES = ["#b2a893", "#a89e8a", "#bbb19c", "#a0957f"] as const;
 const TONE_CUTS = [0.3, 0.6, 0.85];
-const COBBLE_TONES = ["#aea48f", "#a49a86", "#b7ad98"] as const;
 const CELL = 0.25;
-const ORDER: readonly Class[] = ["trail", "path", "lane", "avenue"];
-
-export interface Road {
-  kind: Class;
-  pts: Pt[];
-}
-
-/** Flat [x, y, rx, ry] runs, one set per road class so a smaller road's wear sits under a larger road. */
-interface Wear {
-  grass: number[];
-  dirt: number[];
-  dark: number[];
-  light: number[];
-  puddles: number[];
-  sheen: number[];
-  flags: number[];
-}
-
-interface Net {
-  roads: Record<Class, Road[]>;
-  wear: Record<Class, Wear>;
-  ruts: Road[];
-  curbs: Road[];
-  gutters: Road[];
-  cobbles: number[][];
-  ends: Record<"trail" | "path", number[]>;
-}
 
 const toneOf = (v: number) => TONE_CUTS.filter((cut) => v >= cut).length;
-
-export function offsetLine(line: readonly Pt[], d: number): Pt[] {
-  return line.map((p, i) => {
-    const a = line[Math.max(0, i - 1)]!;
-    const b = line[Math.min(line.length - 1, i + 1)]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return [p[0] - ((b[1] - a[1]) / len) * d, p[1] + ((b[0] - a[0]) / len) * d];
-  });
-}
-
-export function walkLine(line: readonly Pt[], step: number, fn: (x: number, y: number, nx: number, ny: number) => void): void {
-  let carried = 0;
-  for (let i = 0; i < line.length - 1; i++) {
-    const a = line[i]!;
-    const b = line[i + 1]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (!len) continue;
-    const nx = -(b[1] - a[1]) / len;
-    const ny = (b[0] - a[0]) / len;
-    while (carried < len) {
-      const t = carried / len;
-      fn(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, nx, ny);
-      carried += step;
-    }
-    carried -= len;
-  }
-}
 
 /** Stone centres of one paved rectangle in tiles, one run per tone, jittered so the rows are not ruled. */
 export function pave(x0: number, y0: number, w: number, d: number): number[][] {
@@ -91,102 +27,14 @@ export function pave(x0: number, y0: number, w: number, d: number): number[][] {
   return runs;
 }
 
-export function cobble(line: readonly Pt[], half: number): number[][] {
-  const runs: number[][] = COBBLE_TONES.map(() => []);
-  walkLine(line, STONE_STEP, (x, y, nx, ny) => {
-    const row = Math.round(x * 0.37 + y * 0.21);
-    for (let k = -4; k <= 4; k++) {
-      const o = k * STONE_STEP + (row % 2 ? STONE_STEP / 2 : 0) + (noise(x * 0.13 + k) - 0.5) * 1.6;
-      if (Math.abs(o) > half) continue;
-      // Slid along the road too, or the stones line up in rows that read as rails at close zoom.
-      const along = (noise(x * 0.29 + y * 0.17 + k * 1.3) - 0.5) * 2.4;
-      const v = noise(x * 0.7 + y * 0.3 + k);
-      runs[v < 0.33 ? 0 : v < 0.66 ? 1 : 2]!.push(x + nx * o + ny * along, y + ny * o - nx * along);
-    }
-  });
-  return runs;
-}
-
-const road = (kind: Class, pts: Pt[]): Road => ({ kind, pts });
-
-function build(roads: Roads, sites: Map<string, Site>): Net {
-  const lines: Road[] = [];
-  for (const [a, b] of roads.trails) {
-    const start = trailStart(a, b, sites);
-    if (start) lines.push(road("trail", [start, b].map((p) => iso(p.x, p.y))));
-  }
-  for (const [a, b] of roads.footpaths) lines.push(road("path", [a, b].map((p) => iso(p.x, p.y))));
-  for (const lane of roads.lanes) lines.push(road("lane", lane.map((p) => iso(p.x, p.y))));
-  const avenue = road("avenue", roads.avenue.map((p) => iso(p.x, p.y)));
-  lines.push(avenue);
-
-  let n = 1;
-  const rnd = () => noise(n++);
-  const blank = (): Wear => ({ grass: [], dirt: [], dark: [], light: [], puddles: [], sheen: [], flags: [] });
-  const net: Net = {
-    roads: { trail: [], path: [], lane: [], avenue: [] },
-    wear: { trail: blank(), path: blank(), lane: blank(), avenue: blank() },
-    ruts: [],
-    curbs: [],
-    gutters: [],
-    cobbles: cobble(avenue.pts, LOOK.avenue.width / 2 - 3.5),
-    ends: { trail: [], path: [] },
-  };
-  for (const line of lines) {
-    const { kind, pts } = line;
-    net.roads[kind].push(line);
-    const wear = net.wear[kind];
-    const { width } = LOOK[kind];
-    const wide = kind === "lane" || kind === "avenue";
-    walkLine(pts, wide ? 6 : 9, (x, y, nx, ny) => {
-      const side = (rnd() < 0.5 ? -1 : 1) * (width / 2 + 0.5 + rnd() * 2.5);
-      (rnd() < 0.6 ? wear.grass : wear.dirt).push(x + nx * side, y + ny * side, 1.8 + rnd() * 2.4, 1 + rnd());
-      if (rnd() >= 0.5 || kind === "avenue") return;
-      // Across the road along its normal, not in screen x, or a diagonal road strings them into a line.
-      const across = (rnd() - 0.5) * width * 0.75;
-      const along = (rnd() - 0.5) * 4;
-      (rnd() < 0.5 ? wear.dark : wear.light).push(x + nx * across + ny * along, y + ny * across - nx * along, 0.7 + rnd() * 0.8, 0.5 + rnd() * 0.4);
-    });
-    if (wide) walkLine(pts, 150, (x, y) => {
-      if (rnd() >= 0.4) return;
-      const r = 6 + rnd() * 5;
-      wear.puddles.push(x, y, r);
-      wear.sheen.push(x - r * 0.25, y - 1, r * 0.45, r * 0.15);
-    });
-    if (kind === "path") {
-      let placed = 0;
-      walkLine(pts, 13, (x, y) => {
-        if (placed++ < 4) wear.flags.push(x, y);
-      });
-    }
-    if (kind === "lane") for (const side of [-4, 4]) net.ruts.push(road("lane", offsetLine(pts, side)));
-    if ((kind === "trail" || kind === "path") && pts.length > 1) net.ends[kind].push(...pts[pts.length - 1]!);
-  }
-  for (const side of [-LOOK.avenue.width / 2 + 1.4, LOOK.avenue.width / 2 - 1.4]) {
-    net.curbs.push(road("avenue", offsetLine(avenue.pts, side)));
-    net.gutters.push(road("avenue", offsetLine(avenue.pts, side + (side < 0 ? -1.4 : 1.4))));
-  }
-  return net;
-}
-
-const cache = new WeakMap<Roads, Net>();
-
-function netOf(roads: Roads, sites: Map<string, Site>): Net {
-  let net = cache.get(roads);
-  if (!net) cache.set(roads, (net = build(roads, sites)));
-  return net;
-}
-
 const yardStones = pave(FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1 - FORGE_YARD.x0, FORGE_YARD.y1 - FORGE_YARD.y0);
 
 export type SurfaceOp =
-  | { op: "stroke"; roads: readonly Road[]; width: number; color: string; dash: readonly number[] }
   /** Stride 2 reads centres, 3 adds a radius, 4 adds both radii. */
   | { op: "stamp"; runs: readonly (readonly number[])[]; stride: 2 | 3 | 4; fill: string; rx: number; ry: number; dx: number; dy: number }
   | { op: "plot"; x0: number; y0: number; x1: number; y1: number; fill: string }
   | { op: "poly"; polys: readonly (readonly Pt[])[]; fill: string };
 
-const strokeOp = (roads: readonly Road[], width: number, color: string, dash: readonly number[] = []): SurfaceOp => ({ op: "stroke", roads, width, color, dash });
 const stampOp = (runs: readonly (readonly number[])[], stride: 2 | 3 | 4, fill: string, rx: number, ry: number, dx = 0, dy = 0): SurfaceOp => ({ op: "stamp", runs, stride, fill, rx, ry, dx, dy });
 const plotOp = (x0: number, y0: number, x1: number, y1: number, fill: string): SurfaceOp => ({ op: "plot", x0, y0, x1, y1, fill });
 
@@ -198,67 +46,23 @@ function stonesOps(runs: readonly number[][], lod: boolean): SurfaceOp[] {
   ];
 }
 
-function wearOps(wear: Wear): SurfaceOp[] {
-  return [
-    stampOp([wear.grass], 4, "rgba(92,125,55,.55)", 0, 0),
-    stampOp([wear.dirt], 4, "rgba(160,130,85,.45)", 0, 0),
-    stampOp([wear.dark], 4, "#a89068", 0, 0),
-    stampOp([wear.light], 4, "#e6d6ae", 0, 0),
-    stampOp([wear.puddles], 3, "rgba(85,110,125,.55)", 0, 0),
-    stampOp([wear.sheen], 4, "rgba(200,225,240,.45)", 0, 0),
-    stampOp([wear.flags], 2, "rgba(50,42,32,.35)", 4.6, 2.3, 0, 0.8),
-    stampOp([wear.flags], 2, "#b7ad9a", 4.3, 2.1),
-    stampOp([wear.flags], 2, "rgba(255,255,240,.2)", 1.8, 0.8, -1, -0.6),
-  ];
+/** Lanes first, then the avenue over their ends, so no earth lies on its slabs or its kerb. */
+function roadOps(plan: Plan, lod: boolean): SurfaceOp[] {
+  return [...earthOps(plan), ...treadOps(plan, lod), ...avenueOps(plan, lod), ...spillOps(plan, lod), ...doorstepOps(plan, lod), ...vergeOps(plan, lod)];
 }
 
-function roadOps(net: Net, lod: boolean): SurfaceOp[] {
-  const ops: SurfaceOp[] = [];
-  const byKind = net.roads;
-  for (const kind of ORDER) ops.push(strokeOp(byKind[kind], LOOK[kind].width + LOOK[kind].verge, "rgba(70,85,35,.07)"));
-  for (const kind of ORDER) ops.push(strokeOp(byKind[kind], LOOK[kind].width + LOOK[kind].verge * 0.5, "rgba(95,90,45,.12)"));
-  for (const kind of ORDER) {
-    const roads = byKind[kind];
-    const { width, fill } = LOOK[kind];
-    if (kind === "trail") ops.push(strokeOp(roads, width, fill, [10, 5]));
-    else {
-      if (kind !== "avenue") ops.push(strokeOp(roads, width + 3, fill.startsWith("#") ? `${fill}66` : fill));
-      ops.push(strokeOp(roads, width, fill));
-    }
-    if (kind === "path") ops.push(strokeOp(roads, width * 0.45, "rgba(225,205,160,.35)"));
-    if (kind === "lane") {
-      ops.push(strokeOp(roads, width * 0.5, "rgba(225,205,160,.28)"));
-      if (!lod) ops.push(strokeOp(net.ruts, 1.5, "rgba(110,85,48,.38)"));
-    }
-    if (kind === "avenue") {
-      ops.push(strokeOp(roads, width, "#847c6e"));
-      if (!lod) ops.push(stampOp(net.cobbles, 2, "rgba(40,34,26,.25)", 2.4, 1.3, 0, 0.5));
-      net.cobbles.forEach((run, t) => ops.push(stampOp([run], 2, COBBLE_TONES[t]!, 2.2, 1.2)));
-      if (!lod) ops.push(stampOp(net.cobbles, 2, "rgba(255,255,240,.12)", 1, 0.45, -0.7, -0.45));
-      ops.push(strokeOp(net.curbs, 3.2, "#c8bea9"));
-      ops.push(strokeOp(net.gutters, 1.2, "rgba(60,50,38,.3)"));
-    }
-    if (!lod) ops.push(...wearOps(net.wear[kind]));
-  }
-  for (const kind of ["trail", "path"] as const) {
-    const { width, fill } = LOOK[kind];
-    ops.push(stampOp([net.ends[kind]], 2, fill, width * 0.9, width * 0.45));
-  }
-  return ops;
-}
-
-const opsCache = new WeakMap<Net, SurfaceOp[][]>();
+const opsCache = new WeakMap<Plan, SurfaceOp[][]>();
 
 /** The same village and `lod` return the same array, so an engine can rebuild geometry only when it changes. */
 export function surfaceOps(village: Village, lod: boolean): readonly SurfaceOp[] {
-  const net = netOf(roadsOf(village), sitesOf(village));
+  const plan = planOf(village);
   const yard = village.workshops.some((w) => w.inForge);
-  const cached = opsCache.get(net) ?? [];
-  opsCache.set(net, cached);
+  const cached = opsCache.get(plan) ?? [];
+  opsCache.set(plan, cached);
   const slot = (lod ? 2 : 0) + (yard ? 1 : 0);
   if (cached[slot]) return cached[slot];
   const ops = [
-    ...roadOps(net, lod),
+    ...roadOps(plan, lod),
     ...(yard ? [plotOp(FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1, FORGE_YARD.y1, "#62584a"), ...stonesOps(yardStones, lod)] : []),
     ...squarePaving({ lod, yard }),
   ];

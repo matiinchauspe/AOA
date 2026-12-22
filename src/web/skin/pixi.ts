@@ -8,52 +8,17 @@ import { PixiShadows } from "./pixishadows";
 import { PixiSky } from "./pixisky";
 import { spaceOf, type SceneItem, type Space } from "./scenelist";
 import { NIGHT } from "./skypaint";
-import { plotCorners, surfaceOps, trace, type SurfaceOp } from "./surface";
+import { plotCorners, surfaceOps, type SurfaceOp } from "./surface";
 import { soilOf, STRATA } from "./terrain";
 
 const flat = (pts: readonly Pt[]) => pts.flatMap(([x, y]) => [x, y]);
 const diamond = (r: number) => flat([iso(-r, -r), iso(r, -r), iso(r, r), iso(-r, r)]);
 
 /** Pixi has no dashed stroke, so each dash becomes its own subpath, restarting the pattern on every road. */
-function dashed(g: Graphics, pts: readonly Pt[], dash: readonly number[]) {
-  let at = 0;
-  let index = 0;
-  let on = true;
-  let left = dash[0]!;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, ay] = pts[i]!;
-    const [bx, by] = pts[i + 1]!;
-    const len = Math.hypot(bx - ax, by - ay);
-    at = 0;
-    while (at < len) {
-      const step = Math.min(left, len - at);
-      if (on) {
-        const t0 = at / len;
-        const t1 = (at + step) / len;
-        g.moveTo(ax + (bx - ax) * t0, ay + (by - ay) * t0);
-        g.lineTo(ax + (bx - ax) * t1, ay + (by - ay) * t1);
-      }
-      at += step;
-      left -= step;
-      if (left <= 0) {
-        index = (index + 1) % dash.length;
-        left = dash[index]!;
-        on = !on;
-      }
-    }
-  }
-}
-
 function paintOps(g: Graphics, ops: readonly SurfaceOp[]) {
   g.clear();
   for (const op of ops) {
-    if (op.op === "stroke") {
-      for (const { pts } of op.roads) {
-        if (op.dash.length > 0) dashed(g, pts, op.dash);
-        else trace(g, pts);
-      }
-      g.stroke({ width: op.width, color: op.color, cap: "round", join: "round" });
-    } else if (op.op === "plot") {
+    if (op.op === "plot") {
       g.poly(flat(plotCorners(op))).fill(op.fill);
     } else if (op.op === "poly") {
       for (const pts of op.polys) g.poly(flat(pts));

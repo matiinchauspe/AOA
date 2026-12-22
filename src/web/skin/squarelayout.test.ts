@@ -25,7 +25,7 @@ const fingerprint = (v: Village) => {
 
 describe("the Town Square layout", () => {
   test("the square's furniture can move without moving a single road", () => {
-    expect([1, 10, 20, 40].map((n) => fingerprint(village(n)))).toEqual(["9e5e25c4b32d", "832d251f398b", "68b964e8a3f1", "b69ecd7c0616"]);
+    expect([1, 10, 20, 40].map((n) => fingerprint(village(n)))).toEqual(["f1b9c8fcd9cd", "060cf1930c19", "8236c3a6c881", "7b84918b281e"]);
   });
 
   test("no lane crosses the stall, its seller or the oven, and no walk into the Square crosses the furniture", () => {

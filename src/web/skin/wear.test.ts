@@ -1,0 +1,39 @@
+import { describe, expect, test } from "bun:test";
+import { parseBoard } from "../../model/board";
+import { buildVillage, NO_SOURCES } from "../../model/village";
+import { TH, TW, type Pt } from "./iso";
+import { KERB_OUT, planOf } from "./roadplan";
+import { onPaving } from "./squarepaving";
+import type { Draw2D } from "./draw2d";
+import { drawWornPaths, wornPaths } from "./wear";
+
+const projects = Array.from({ length: 24 }, (_, i) => `proj-${String(i).padStart(2, "0")}`);
+const bare = buildVillage(parseBoard({ sessions: projects.map((project, i) => ({ id: `s${i}`, project })) })!, NO_SOURCES);
+const village = { ...bare, memory: { wear: Object.fromEntries(projects.map((p) => [p, 1])) } } as typeof bare;
+
+const tile = ([sx, sy]: Pt) => ({ x: sx / TW + sy / TH, y: sy / TH - sx / TW });
+const points = wornPaths(village)
+  .filter((path) => path.kind === "lane")
+  .flatMap(({ halo = [], bare = [], ruts = [], lips = [] }) => [...halo, ...bare, ...ruts, ...lips].flat())
+  .map(tile);
+
+describe("path wear", () => {
+  test("lays no earth over the avenue's slabs or kerb", () => {
+    const { avenue } = planOf(village);
+    const off = points.map((p) => Math.min(...avenue.pts.map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
+    expect(points.length).toBeGreaterThan(0);
+    expect(Math.min(...off)).toBeGreaterThan(KERB_OUT - 0.04);
+  });
+
+  test("paints every layer in a whole colour", () => {
+    const fills: string[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : () => {}), set: (_, key, value) => (key === "fillStyle" && fills.push(String(value)), true) });
+    drawWornPaths(ctx as unknown as Draw2D, wornPaths(village), false);
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.filter((fill) => !/^rgba\(\d+,\d+,\d+,0?\.\d+\)$|^rgba\(\d+,\d+,\d+,1\)$/.test(fill))).toEqual([]);
+  });
+
+  test("lays no earth over the Square's paving", () => {
+    expect(points.filter((p) => onPaving(p, 0.25)).length).toBe(0);
+  });
+});
