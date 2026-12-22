@@ -39,9 +39,9 @@ export function ovenFire(): Pt {
 }
 
 /** The market's poles, clear of the roads and the standing rows. */
-const POLES: readonly TilePt[] = [{ x: 2.8, y: -3.1 }, { x: 4.12, y: -1.3 }, { x: -2.6, y: 0.6 }];
+const POLES: readonly TilePt[] = [{ x: 3.2, y: -3.4 }, { x: 4.12, y: -1.3 }, { x: -2.6, y: 0.6 }];
 const POLE_H = 62;
-const BOARD_AT = { x: -2.69, y: 1.2 };
+const BOARD_AT = { x: -2.65, y: 2.95 };
 
 /** The fire's arch and the board's panels, in world pixels: what no rope may hang across. */
 export const KEPT_IN_SIGHT = (() => {
@@ -130,8 +130,8 @@ export function plazaProps(now: number): Prop[] {
     basket(3.46, 0.3, "#7fa83c"),
     cask(0.35, -3.55),
     basket(0.62, -3.15, "#d8b06a"),
-    standing({ x: -2.55, y: -1.0 }, box(-2.55, -1.0, 0.2, 0.58), 0.4, 12, (ctx) => t.seat(ctx, -2.55, -1.0, true)),
-    cask(-2.55, -3.1),
+    standing({ x: -0.6, y: 3.3 }, box(-0.6, 3.3, 0.58, 0.2), 0.4, 12, (ctx) => t.seat(ctx, -0.6, 3.3, false)),
+    cask(-2.55, -1.5),
   ];
 }
 

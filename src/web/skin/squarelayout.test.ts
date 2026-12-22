@@ -4,7 +4,7 @@ import { parseBoard } from "../../model/board";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import type { Draw2D } from "./draw2d";
 import { iso } from "./iso";
-import { OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
+import { forgeStandingSpot, OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
 import { KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES, squareGlows } from "./plaza";
 import { roadsOf } from "./roads";
 import { onPaving, squareOutline } from "./squarepaving";
@@ -27,31 +27,38 @@ describe("the Town Square layout", () => {
     expect([1, 10, 20, 40].map((n) => fingerprint(village(n)))).toEqual(["9e5e25c4b32d", "832d251f398b", "68b964e8a3f1", "b69ecd7c0616"]);
   });
 
-  test("no lane, and no walk into the Square, crosses the stall, its seller or the oven", () => {
+  test("no lane crosses the stall, its seller or the oven, and no walk into the Square crosses the furniture", () => {
     const boxes = [
       { x0: STALL.x, y0: STALL.y, x1: STALL.x + STALL.w, y1: STALL.y + STALL.d },
       { x0: OVEN.x, y0: OVEN.y, x1: OVEN.x + OVEN.w, y1: OVEN.y + OVEN.d },
       { x0: SELLER_AT.x - 0.25, y0: SELLER_AT.y - 0.25, x1: SELLER_AT.x + 0.25, y1: SELLER_AT.y + 0.25 },
     ];
+    // The basin is skirted, and the thin poles stand where the Forge's way to the rows leaves no other room.
+    const furniture = plazaProps(0).flatMap((prop, i) => (i > 0 && prop.foot && prop.foot.x1 - prop.foot.x0 > 0.3 ? [prop.foot] : []));
     const crossed: string[] = [];
-    const check = (path: readonly { x: number; y: number }[], what: string) => {
+    const check = (path: readonly { x: number; y: number }[], solid: typeof boxes, what: string) => {
       for (let i = 1; i < path.length; i++) {
         const [a, b] = [path[i - 1]!, path[i]!];
-        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.1));
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.05));
         for (let k = 0; k <= steps; k++) {
           const at = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
-          if (boxes.some((r) => at.x > r.x0 && at.x < r.x1 && at.y > r.y0 && at.y < r.y1)) return void crossed.push(`${what} at ${at.x.toFixed(2)},${at.y.toFixed(2)}`);
+          if (solid.some((r) => at.x > r.x0 && at.x < r.x1 && at.y > r.y0 && at.y < r.y1)) return void crossed.push(`${what} at ${at.x.toFixed(2)},${at.y.toFixed(2)}`);
         }
       }
     };
     for (const n of [1, 5, 10, 18, 20, 30, 40, 60]) {
       const roads = roadsOf(village(n));
-      for (const path of [roads.avenue, ...roads.lanes, ...roads.footpaths]) check(path, `road of ${n}`);
-      for (const lane of roads.lanes) {
-        for (let spot = 0; spot < 18; spot++) check(skirtFountain(roads.route(lane[0]!, squareSpot(spot)), { x: 0, y: 0 }), `walk of ${n}`);
+      for (const path of [roads.avenue, ...roads.lanes, ...roads.footpaths]) check(path, boxes, `road of ${n}`);
+      const starts = [...roads.lanes.map((lane) => lane[0]!), ...[0, 1, 2].map((i) => forgeStandingSpot(i, 3, 0))];
+      for (const start of starts) {
+        for (let spot = 0; spot < 18; spot++) {
+          for (const [from, to] of [[start, squareSpot(spot)], [squareSpot(spot), start]] as const) {
+            check(skirtFountain(roads.route(from, to), { x: 0, y: 0 }), furniture, `walk of ${n}`);
+          }
+        }
       }
     }
-    expect(crossed).toEqual([]);
+    expect([...new Set(crossed)]).toEqual([]);
   });
 });
 

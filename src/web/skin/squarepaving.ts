@@ -140,29 +140,52 @@ export function onPaving(p: TilePt, margin = 0): boolean {
   return Math.hypot(p.x, p.y) < wornReach(Math.atan2(p.y, p.x)) + margin;
 }
 
-/** `yard`: the Forge's cobbles border the west side. `lod`: the far view, where fine detail is not worth its geometry. */
+// Joints widen towards the edge, where fewer feet keep the grass down.
+const joint = (at: TilePt) => 0.022 + Math.max(0, Math.hypot(at.x, at.y) - 2.2) * 0.02;
+
+/** The stones that are laid; `yard`: the Forge's cobbles border the west side, so none strays onto them. */
+function laid(yard: boolean): (Flag & { i: number })[] {
+  return flagstones(5.2, 0.62, joint).flatMap(({ at, corners }, i) => {
+    const r = Math.hypot(at.x, at.y);
+    const a = Math.atan2(at.y, at.x);
+    const onYard = yard && at.x < -2.7;
+    const past = r - wornReach(a) + (mouth(a, 0.06) ? -0.35 : 0);
+    if (past > 0.55 || (past > 0.02 && (onYard || noise(i * 9.7) < 0.35 + past)) || (r > 3.5 && !onYard && !mouth(a, 0.1) && noise(i * 4.1) < 0.09)) return [];
+    const shrink = past > 0.02 ? 0.78 : 1;
+    return [{ at, i, corners: corners.map((p) => ({ x: at.x + (p.x - at.x) * shrink, y: at.y + (p.y - at.y) * shrink })) }];
+  });
+}
+
+const CUT = 3.4;
+let trodden: (Flag & { i: number })[] | undefined;
+
+/** The outlines of the stones within `reach` tiles of the way from `from` to `to`, as they are drawn. */
+export function stonesAlong(from: TilePt, to: TilePt, reach: number): Pt[][] {
+  trodden ??= laid(true);
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  return trodden
+    .filter(({ at }) => {
+      const t = Math.max(0, Math.min(1, ((at.x - from.x) * dx + (at.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(at.x - from.x - dx * t, at.y - from.y - dy * t) < reach;
+    })
+    .map(({ corners }) => soften(px(corners), CUT));
+}
+
+/** `lod`: the far view, where fine detail is not worth its geometry. */
 export function squarePaving({ lod, yard }: { lod: boolean; yard: boolean }): SurfaceOp[] {
   const floor = new Floor(lod);
   const greens: Pt[][][] = [[], [], []];
-  // Joints widen towards the edge, where fewer feet keep the grass down.
-  const joint = (at: TilePt) => 0.022 + Math.max(0, Math.hypot(at.x, at.y) - 2.2) * 0.02;
-  flagstones(5.2, 0.62, joint).forEach(({ at, corners }, i) => {
+  for (const { at, corners, i } of laid(yard)) {
     const r = Math.hypot(at.x, at.y);
     const a = Math.atan2(at.y, at.x);
-    const reach = wornReach(a);
-    const onYard = yard && at.x < -2.7;
-    const past = r - reach + (mouth(a, 0.06) ? -0.35 : 0);
-    if (past > 0.55 || (past > 0.02 && (onYard || noise(i * 9.7) < 0.35 + past)) || (r > 3.5 && !onYard && !mouth(a, 0.1) && noise(i * 4.1) < 0.09)) return;
-    const shrink = past > 0.02 ? 0.78 : 1;
-    const cut = corners.map((p) => ({ x: at.x + (p.x - at.x) * shrink, y: at.y + (p.y - at.y) * shrink }));
     const hue = noise(i * 2.9);
     const trodden = r < 2.3 || mouth(a, 0.1) || Math.abs(at.y) < 0.8;
-    floor.stone(cut, hue < 0.14 ? "#b08a68" : hue < 0.3 ? "#98927f" : trodden ? "#c0b291" : "#ada184", i, 3.4, 0.09);
+    floor.stone(corners, hue < 0.14 ? "#b08a68" : hue < 0.3 ? "#98927f" : trodden ? "#c0b291" : "#ada184", i, CUT, 0.09);
     if (r > 1.6 && noise(i * 6.3) < (r > 3 ? 0.62 : 0.24)) {
       const corner = corners[0]!;
       greens[i % 3]!.push(...tuft(corner, i, 0.75 + noise(i) * 0.4));
     }
-  });
+  }
   return [
     polyOp([px(grown(squareOutline, 1.07))], "rgba(104,92,48,.28)"),
     polyOp([px(grown(squareOutline, 1.03))], "rgba(110,96,54,.5)"),

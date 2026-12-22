@@ -383,7 +383,7 @@ const FLAGS = ["#c9402f", "#f1e6cc", "#3f7fae", "#e3a936", "#5b9a48"];
 const ropeAt = (a: Pt, b: Pt, sag: number, t: number): Pt => [lerp(a[0], b[0], t), lerp(a[1], b[1], t) + sag * 4 * t * (1 - t)];
 
 /** Where the small lanterns hang between the pennants. */
-export const ropeLanterns = (a: Pt, b: Pt, sag: number): Pt[] => [0.2, 0.5, 0.8].map((t) => ropeAt(a, b, sag, t)).map(([x, y]) => [x, y + 8]);
+export const ropeLanterns = (a: Pt, b: Pt, sag: number): Pt[] => [0.18, 0.45, 0.72].map((t) => ropeAt(a, b, sag, t)).map(([x, y]) => [x, y + 8]);
 
 /** Pennants on a sagging rope between two heights in world pixels. */
 export function bunting(ctx: Ctx, a: Pt, b: Pt, sag: number, now: number, seed = 0) {

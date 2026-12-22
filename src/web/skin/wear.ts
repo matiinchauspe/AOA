@@ -1,11 +1,10 @@
 import { scatterIndexOf } from "../../model/scatter";
 import type { Village } from "../../model/village";
-import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
-import { iso, type Pt } from "./iso";
+import { iso, TH, TW, type Pt } from "./iso";
 import { pathOf } from "./paths";
 import { roadsOf, type Spot } from "./roads";
-import { onPaving } from "./squarepaving";
+import { onPaving, stonesAlong } from "./squarepaving";
 import { offsetLine, trace } from "./surface";
 
 export interface WornPath {
@@ -22,7 +21,6 @@ const STEP = 0.05;
 const RUTS_FROM = 0.35;
 /** Half a worn lane's width in tiles, so its round end stops at the paved edge instead of on the stones. */
 const PAVED_MARGIN = 0.3;
-const FOOTFALL = 9;
 
 const cache = new WeakMap<Village, WornPath[]>();
 
@@ -82,24 +80,19 @@ export function wornPaths(village: Village): WornPath[] {
   return out;
 }
 
-/** Stone does not turn to earth: the feet polish it pale, one footfall after another. */
+/** Half the width in tiles of the way the feet keep polished. */
+const TRODDEN_REACH = 0.38;
+
+/** Stone does not turn to earth: the feet polish the flags along the way pale. */
 function drawTrodden(ctx: Draw2D, [from, to]: readonly Pt[], wear: number): void {
-  const [dx, dy] = [to![0] - from![0], to![1] - from![1]];
-  const length = Math.hypot(dx, dy);
-  const count = Math.floor(length / FOOTFALL);
-  for (let i = 0; i < count; i++) {
-    const at = (i + 0.5) / count;
-    const side = (i % 2 ? 1 : -1) * 3 + (noise(i * 3.1) - 0.5) * 4;
-    const [x, y] = [from![0] + dx * at - (dy / length) * side, from![1] + dy * at + (dx / length) * side];
-    ctx.fillStyle = `rgba(74,62,48,${0.08 + wear * 0.14})`;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 0.8, 5 + wear * 3, 2.4 + wear * 1.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = `rgba(232,226,210,${0.16 + wear * 0.34})`;
-    ctx.beginPath();
-    ctx.ellipse(x, y, 4.2 + wear * 3, 2 + wear * 1.3, 0, 0, Math.PI * 2);
-    ctx.fill();
+  const tile = ([sx, sy]: Pt): Spot => ({ x: sx / TW + sy / TH, y: sy / TH - sx / TW });
+  ctx.fillStyle = `rgba(250,238,208,${0.1 + wear * 0.22})`;
+  ctx.beginPath();
+  for (const stone of stonesAlong(tile(from!), tile(to!), TRODDEN_REACH)) {
+    trace(ctx, stone);
+    ctx.closePath();
   }
+  ctx.fill();
 }
 
 export function drawWornPaths(ctx: Draw2D, paths: readonly WornPath[], lod: boolean): void {
