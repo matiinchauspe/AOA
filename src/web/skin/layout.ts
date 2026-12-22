@@ -120,10 +120,10 @@ export function workshopSpot(village: Village, project: string): { x: number; y:
 
 export const SQUARE_HALF = 2.5;
 export const WELL_AT = { x: -2.0, y: -2.3 };
-/** The one spot near the Square clear of paths, trails and plots. */
-export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
-export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
-export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
+/** East of the fountain: further south a standing row would land inside it. */
+export const STALL = { x: 2.7, y: -1.05, w: 1.15, d: 0.95 };
+export const OVEN = { x: -1.0, y: -3.75, w: 1.0, d: 0.8, H: 22 };
+export const SELLER_AT = { x: 2.6, y: 0.2 };
 export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
 /** Body plus the cobbled front, which runs up to the Square. */
 export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
