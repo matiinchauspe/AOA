@@ -18,6 +18,10 @@ export interface Prop {
   cast?: BlobCaster;
   /** The ground it covers in tiles, so a test can keep it off roads, walls and people. */
   foot?: { x0: number; y0: number; x1: number; y1: number };
+  /** The quality step that leaves it out. Without one it is information, drawn at every step. */
+  drop?: 2 | 4;
+  /** Set on a prop that never changes, so its drawing is kept from one frame to the next. */
+  still?: string;
 }
 
 /** A road segment and how far its stroke reaches from the centreline, in tiles. */

@@ -122,7 +122,7 @@ export const SQUARE_HALF = 2.5;
 export const WELL_AT = { x: -2.0, y: -2.3 };
 /** East of the fountain: further south a standing row would land inside it. */
 export const STALL = { x: 2.7, y: -1.05, w: 1.15, d: 0.95 };
-export const OVEN = { x: -1.0, y: -3.75, w: 1.0, d: 0.8, H: 22 };
+export const OVEN = { x: -1.0, y: -3.75, w: 1.0, d: 0.8 };
 export const SELLER_AT = { x: 2.6, y: 0.2 };
 export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
 /** Body plus the cobbled front, which runs up to the Square. */

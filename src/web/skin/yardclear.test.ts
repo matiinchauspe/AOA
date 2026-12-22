@@ -76,7 +76,13 @@ function offenders(v: Village): string[] {
   for (const w of v.workshops) if (!w.inForge) for (const prop of yardPlan(w, keepOff, taken).props) owned.push({ name: `${w.project} yard`, prop, own: w.project });
   if (v.workshops.some((w) => w.inForge)) for (const prop of forgePlan(keepOff, taken).props) owned.push({ name: "forge yard", prop, own: "the Forge" });
   // The avenue, two lanes and a trail run into the fountain by design, so only the well and the stall keep off roads.
-  plazaProps(0).forEach((prop, i) => owned.push({ name: "square", prop, roadsOk: i === 0 }));
+  // Parts of one thing share one footprint: it is counted once.
+  const feet = new Set<Prop["foot"]>();
+  plazaProps(0).forEach((prop, i) => {
+    if (prop.foot && feet.has(prop.foot)) return;
+    feet.add(prop.foot);
+    owned.push({ name: "square", prop, roadsOk: i === 0 });
+  });
 
   const bad: string[] = [];
   owned.forEach((a, i) => owned.slice(i + 1).forEach((b) => { if (a.prop.foot && b.prop.foot && overlap(a.prop.foot, b.prop.foot, 0)) bad.push(`${a.name} and ${b.name} props overlap`); }));

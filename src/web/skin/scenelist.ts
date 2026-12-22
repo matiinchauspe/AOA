@@ -50,7 +50,7 @@ import { marketProps } from "./market";
 import { campOutline, campProps, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
-import { OVEN, ovenMouth, plazaProps } from "./plaza";
+import { OVEN_CHIMNEY, OVEN_SMOKE_DEPTH, ovenFire, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, plumeOf, smokePuffs, type Plan, type Plume } from "./smoke";
 import type { Caster } from "./shadows";
 import { markScale, waveAt, type Mark, type Occluder } from "./marks";
@@ -441,11 +441,11 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     if (lod || styleFor(workshop).kind === "hall") continue;
     smoke(buildingDepth(workshop) + 0.5, chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3), [f.x + f.w * 0.78, f.y + f.d * 0.3], f.x * 0.37 + f.y * 0.11, plumeOf(crewWorking.get(workshop.project) ?? 0), false);
   }
-  plazaProps(ambientMs).forEach((prop) => stand(prop));
+  plazaProps(ambientMs).forEach((prop) => stand(prop, prop.drop ? { role: "decoration", step: prop.drop } : INFORMATION));
   marketProps(marketsFor(village.world), ambientMs, (m) => grounded(iso(m.at.x, m.at.y))).forEach((prop) => stand(prop));
   if (!lod) {
-    smoke(OVEN.x + OVEN.y + OVEN.d + 0.5, ovenMouth(), [OVEN.x + OVEN.w * 0.72, OVEN.y + OVEN.d * 0.3], 0.43, "column", false);
-    early.push({ kind: "oven", at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
+    smoke(OVEN_SMOKE_DEPTH, ovenMouth(), [OVEN_CHIMNEY.x, OVEN_CHIMNEY.y], 0.43, "column", false);
+    early.push({ kind: "oven", at: ovenFire(), radius: 46 });
   }
   if (forgeCrew.length > 0) {
     const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));

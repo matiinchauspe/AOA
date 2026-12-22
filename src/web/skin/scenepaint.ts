@@ -211,6 +211,7 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
 
 /** A tree and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
+  if (item.kind === "prop") return item.prop.still;
   if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
   const { lit, lod, fine, highlight } = item.look;

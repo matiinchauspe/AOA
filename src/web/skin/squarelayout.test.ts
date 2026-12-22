@@ -5,6 +5,7 @@ import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import type { Draw2D } from "./draw2d";
 import { iso } from "./iso";
 import { OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
+import { KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES } from "./plaza";
 import { roadsOf } from "./roads";
 import { onPaving, squareOutline } from "./squarepaving";
 import { surfaceOps } from "./surface";
@@ -81,5 +82,42 @@ describe("wear around the Town Square", () => {
     const colours = drawn.filter((line) => line.startsWith("fillStyle") || line.startsWith("strokeStyle"));
     expect(colours.length).toBeGreaterThan(0);
     for (const sand of ["196,170,120", "222,200,150", "240,226,184"]) expect(colours.join()).not.toContain(sand);
+  });
+});
+
+describe("the Town Square's furniture", () => {
+  test("no rope, pennant or lantern hangs across the oven's mouth or the notice board", () => {
+    const covered: string[] = [];
+    for (const [i, [a, b]] of ROPES.entries()) {
+      for (let k = 0; k <= 200; k++) {
+        const t = k / 200;
+        const [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + ROPE_SAG * 4 * t * (1 - t)];
+        for (const [what, box] of Object.entries(KEPT_IN_SIGHT)) {
+          // A lantern is 6 px wide and hangs 14 below its rope.
+          if (x > box.x0 - 3 && x < box.x1 + 3 && y + 14 > box.y0 && y - 1 < box.y1) covered.push(`rope ${i} over ${what}`);
+        }
+      }
+    }
+    expect([...new Set(covered)]).toEqual([]);
+    expect(ROPES).toHaveLength(3);
+  });
+
+  test("only water and bunting are ever dropped, and only the still stone keeps its drawing", () => {
+    const at = plazaProps(0);
+    expect(at.filter((p) => p.drop !== undefined).map((p) => p.drop).sort()).toEqual([2, 2, 4, 4, 4]);
+    for (const prop of at) if (prop.drop !== undefined) expect(prop.still).toBeUndefined();
+    const keys = at.flatMap((p) => (p.still ? [p.still] : []));
+    expect(new Set(keys).size).toBe(keys.length);
+    const drawn = (now: number) =>
+      plazaProps(now).map((prop) => {
+        const calls: string[] = [];
+        const ctx = new Proxy({} as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : (...args: unknown[]) => (calls.push(`${String(key)} ${args.join()}`), { addColorStop() {} })), set: (_, key, value) => (calls.push(`${String(key)} ${value}`), true) });
+        prop.draw(ctx as unknown as Draw2D);
+        return { still: prop.still, calls: calls.join(";") };
+      });
+    const later = drawn(1234);
+    drawn(0).forEach((first, i) => {
+      if (first.still) expect(later[i]!.calls, first.still).toBe(first.calls);
+    });
   });
 });
