@@ -1,5 +1,7 @@
 import type { Workshop } from "../../model/village";
 import { ellipse, fp, seg, solid } from "./buildings";
+import { looseStone } from "./crag";
+import { keptProps } from "./keptprops";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { bale, bench, chopBlock, flowerbed, haystack, ladderRack, millstone, sacks, sapling, stall, stonePile, trough, washLine } from "./goods";
@@ -167,11 +169,6 @@ function stump(ctx: Ctx, x: number, y: number) {
   ctx.fillStyle = "#6b4426";
   ctx.fillRect(px - 4.5, py - 6, 9, 6);
   ellipse(ctx, px, py - 6, 4.5, 2.2, "#d9b27a");
-}
-
-function boulder(ctx: Ctx, x: number, y: number) {
-  solid(ctx, x - 0.3, y - 0.25, 0, 0.6, 0.5, 11, "#8f8a80");
-  solid(ctx, x - 0.15, y - 0.1, 11, 0.3, 0.25, 5, "#a39e94");
 }
 
 function fence(ctx: Ctx, a: Pt, b: Pt) {
@@ -470,16 +467,21 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   return placed;
 }
 
+function looseBoulder(x: number, y: number, index: number): Prop {
+  const sheet = looseStone({ x, y }, index);
+  return { depth: x + y, draw: (ctx) => sheet.draw(ctx), cast: casting(x, y, 0.4, 9) };
+}
+
 /** `lean` only moves a bush: the field, stump and boulder stay where they stand. */
 export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   const { kind, x, y } = item;
+  if (kind === "boulder") return keptProps(item, `boulder|${x},${y}|${index}`, () => [looseBoulder(x, y, index)])[0]!;
   const draw = (ctx: Ctx) => {
     if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
     else if (kind === "stump") stump(ctx, x, y);
-    else if (kind === "boulder") boulder(ctx, x, y);
     else drawBush(ctx, x, y, 1, index % 3 === 0, lean);
   };
-  const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
+  const cast = kind === "field" ? undefined : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
   return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
 }
 

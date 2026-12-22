@@ -73,7 +73,6 @@ function moss(sheet: Sheet, stack: readonly Ring[], lip: number, seed: number) {
   const a = noise(seed) * 0.45;
   const b = a + 0.3 + noise(seed + 1) * 0.35;
   const swell = (s: number) => Math.sin((Math.min(1, Math.max(0, (s - a) / (b - a)))) * Math.PI) ** 0.6;
-  // It fills the ledge from the lip to the wall behind and hangs over the lip.
   const n = 14;
   const along = Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
   const back = (k: number) => along.map((s): Pt => { const [x, y] = onSide(stack, s, lip + swell(s) * deep * k); return [x, y - swell(s) * 1.4 * k]; });
@@ -110,7 +109,6 @@ function dress(sheet: Sheet, stack: Ring[], lips: number[], b: Box, seed: number
 
 const ore = (gold: boolean) => (gold ? [GOLD.body, GOLD.lit, "#8a7a64"] : ["#a39c8e", "#7d786f", "#bfb6a4"]);
 
-/** One sheet for all the rock of a site. */
 /** The mine and the chunks of a site as one drawing, with the mouth in it. */
 export function rockMass(q: Quarry): Sheet {
   const gold = isGold(q);
@@ -131,7 +129,7 @@ export function rockMass(q: Quarry): Sheet {
     const [x, y] = [(a.x + b.x + (a.w + b.w) / 2) / 2, (a.y + b.y + (a.d + b.d) / 2) / 2];
     parts.push({ b: { x: x - w / 2, y: y - d / 2, w, d, h: Math.min(a.h, b.h) * (0.72 + noise(i + a.h) * 0.16) }, seed: seedAt(a) + 77 + i, mine: false, shard: false });
   });
-  // The rock left of the mouth, so that its frame stands in a wall.
+  // Crags around the mouth, so that its frame stands in a wall.
   const crags = [
     { b: { x: m.x, y: m.y + m.d * 0.3, w: m.w * 0.5, d: m.d * 0.69, h: m.h * 0.84 }, seed: seedM + 5, mine: false, shard: true },
     { b: { x: m.x + m.w * 0.02, y: m.y, w: m.w * 0.72, d: m.d * 0.7, h: m.h * 1.1 }, seed: seedM + 9, mine: true, shard: false },
