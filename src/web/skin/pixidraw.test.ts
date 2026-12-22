@@ -342,6 +342,29 @@ describe("PixiDraw", () => {
     expect(at3).not.toBe(at21!);
   });
 
+  test("an item named as it was last frame is not painted again, until its state, its curves or its frame changes", () => {
+    const ctx = new PixiDraw();
+    const of = {};
+    let painted = 0;
+    const counted = (c: PixiDraw) => (painted++, disc(c));
+    const at = (as: number, world = WORLD) => {
+      ctx.begin();
+      const segment = ctx.open(world);
+      ctx.paint(counted, { of, as });
+      ctx.end();
+      return segment.children[0]!;
+    };
+    const first = at(0);
+    expect(at(0, { ...WORLD, e: 400 })).toBe(first);
+    expect(painted).toBe(1);
+    at(1);
+    at(1, { ...WORLD, scale: 3 });
+    expect(painted).toBe(3);
+    frame(ctx, WORLD);
+    expect(at(1, { ...WORLD, scale: 3 }).destroyed).toBe(false);
+    expect(painted).toBe(4);
+  });
+
   test("painting an item before a segment is opened throws", () => {
     const ctx = new PixiDraw();
     ctx.begin();

@@ -133,7 +133,7 @@ class PixiEngine implements WorldEngine {
         if (space !== segment) into.addChild(this.draw.open(baseOf(space, world, dpr)));
         segment = space;
         night ||= item.kind === "night";
-        this.draw.paint((ctx) => frame.draw(ctx, item));
+        this.draw.paint((ctx) => frame.draw(ctx, item), item.kind === "wind" ? { of: item.tree, as: item.lean } : undefined);
         continue;
       }
       segment = undefined;

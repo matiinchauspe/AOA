@@ -35,6 +35,12 @@ interface Held {
   frame: number;
 }
 
+/** What an item's painter reads: `of` is the thing drawn, `as` the state it is in. */
+export interface Named {
+  of: object;
+  as: number;
+}
+
 interface Run {
   group: Container;
   roots: Container[];
@@ -134,6 +140,7 @@ export class PixiDraw implements Draw2D {
   private readonly holders = { free: [] as Container[], used: [] as Container[] };
   private readonly held = new Map<number, Held[]>();
   private kept: Container[] = [];
+  private readonly named = new WeakMap<object, { as: number; flat: number; held: Held }>();
   private readonly runs = new Map<Container, Run>();
   private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
@@ -151,7 +158,7 @@ export class PixiDraw implements Draw2D {
     this.kept = [];
   }
 
-  /** A kept item re-asked for its gradients and words when its painter ran, so sweeping here can't drop one it holds. */
+  /** An unnamed kept item re-asked for its gradients and words when its painter ran, so sweeping here can't drop one it holds. */
   end() {
     this.place();
     for (const [first, run] of this.runs) if (run.frame !== this.frame) run.group.destroy(), this.runs.delete(first);
@@ -194,9 +201,20 @@ export class PixiDraw implements Draw2D {
     return holder;
   }
 
-  /** Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor re-tessellates it. */
-  paint(draw: (ctx: this) => void) {
+  /**
+   * Reuses last frame's display objects for an item that paints the same, so Pixi neither rebuilds nor
+   * re-tessellates it. A named item skips its painter too, whose cost grows with its shapes: pass a name
+   * only for a painter that reads nothing but `of` and `as`, has no effect besides drawing, and uses no
+   * gradient or word, since `end` sweeps those a skipped painter would have asked for again.
+   */
+  paint(draw: (ctx: this) => void, name?: Named) {
     const segment = this.into();
+    const last = name && this.named.get(name.of);
+    // Only what was painted in the frame just before is known to have survived `end`.
+    if (last && last.as === name.as && last.flat === this.flat && last.held.frame === this.frame - 1) {
+      this.keep(last.held);
+      return;
+    }
     const nodes: Node[] = [];
     this.item = this.target = nodes;
     this.g = undefined;
@@ -211,8 +229,8 @@ export class PixiDraw implements Draw2D {
     let list = this.held.get(hash);
     let held = list?.find((h) => h.frame !== this.frame && same(h.nodes, nodes));
     if (held) {
-      held.frame = this.frame;
-      this.kept.push(held.root);
+      this.keep(held);
+      if (name) this.named.set(name.of, { as: name.as, flat: this.flat, held });
       return;
     }
     const root = new Container();
@@ -220,8 +238,14 @@ export class PixiDraw implements Draw2D {
     held = { nodes, root, frame: this.frame };
     if (list) list.push(held);
     else this.held.set(hash, [held]);
+    if (name) this.named.set(name.of, { as: name.as, flat: this.flat, held });
     this.place();
     segment.addChild(root);
+  }
+
+  private keep(held: Held) {
+    held.frame = this.frame;
+    this.kept.push(held.root);
   }
 
   /**
