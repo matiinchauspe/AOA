@@ -1,9 +1,12 @@
 import type { Village } from "../../model/village";
 import { byLayout } from "./layoutKey";
+import { quarryFloors } from "./rockfloor";
 import type { SurfaceOp } from "./surface";
 
 /** Later floors lie over earlier ones. */
-const FLOORS: readonly ((village: Village, lod: boolean) => SurfaceOp[])[] = [];
+const FLOORS: readonly ((village: Village, lod: boolean) => SurfaceOp[])[] = [
+  quarryFloors,
+];
 
 const near = byLayout((village) => FLOORS.flatMap((floor) => floor(village, false)));
 const far = byLayout((village) => FLOORS.flatMap((floor) => floor(village, true)));
