@@ -18,7 +18,6 @@ const labels: Labels = { tiers: { cabin: "", house: "", hall: "" }, square: "", 
 const measure = { font: "", measureText: (text: string) => ({ width: text.length * 6 }) } as Measure;
 const NOON = Date.parse("2026-12-14T12:00:00Z");
 
-/** Every market, camp, field and gate prop of one frame that shows the whole village. */
 function listed(now: number, still = false) {
   const view = { size: { width: 40000, height: 40000 }, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), labels };
   return sceneList(village, { open: new Map(), now, still }, view, measure).items.flatMap((item) =>

@@ -1,4 +1,3 @@
-// Striped canvas that sags between leaning poles, over a market stall or a camp's shelter.
 import { ellipse, fp } from "./buildings";
 import { lerp } from "./colors";
 import { iso, type Pt } from "./iso";
@@ -63,7 +62,6 @@ export function sheet(ctx: Ctx, s: Sheet) {
   fp(ctx, bandOf(0, 0.16), "rgba(255,250,235,.2)");
   fp(ctx, bandOf(0.42, 0.86), "rgba(60,34,14,.11)");
   fp(ctx, bandOf(0.54, 0.76), "rgba(60,34,14,.1)");
-  // Folds run from each pole's head into the belly.
   for (const u of [0, 1]) {
     const k = (t: number) => (u ? 1 - t : t);
     for (const [v, a, b] of [[0, 0.3, 0.42], [1, 0.72, 0.6]] as const) {
@@ -82,7 +80,6 @@ export function sheet(ctx: Ctx, s: Sheet) {
   fp(ctx, [...across(0), ...right, ...across(1).reverse(), ...STEPS.map((v) => at(0, v)).reverse()], null, INK, 1.1);
 }
 
-/** Poles stick out over the cloth and lean outward; ropes run down to pegs. */
 export function rig(ctx: Ctx, s: Sheet, part: "back" | "front", guys: readonly number[] = [-1, 1]) {
   const [y, z, out] = part === "back" ? [s.yb + 0.03, s.zb, 0] : [s.yf - 0.03, s.zf, 0.1];
   for (const [x, side] of [[s.x0 + 0.04, -1], [s.x1 - 0.04, 1]] as const) {

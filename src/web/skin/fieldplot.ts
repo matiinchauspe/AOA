@@ -11,16 +11,13 @@ export interface Plot {
   w: number;
   d: number;
   ripe: boolean;
-  /** Seeds what grows here. */
   index: number;
 }
 
-/** The plot a field of the scenery plan is drawn on; `index` is its place in the plan. */
 export const plotOf = ({ x, y }: Scenery, index: number): Plot => ({ x: x - 1.2, y: y - 1.3, w: 2.4, d: 2.6, ripe: index % 2 === 0, index });
 
 export const roll = (f: Plot, k: number) => noise(f.index * 17.3 + k * 3.71 + 0.5);
 
-/** A rectangle in tiles with rounded corners and an edge that wanders by `rough` tiles. */
 export function patch(x0: number, y0: number, x1: number, y1: number, seed: number, rough: number, step = 0.09): TilePt[] {
   const [w, d] = [x1 - x0, y1 - y0];
   const around = 2 * (w + d);
@@ -45,7 +42,6 @@ export function patch(x0: number, y0: number, x1: number, y1: number, seed: numb
 
 export const flat = (pts: readonly TilePt[], lift = 0): Pt[] => pts.map((p) => iso(p.x, p.y, lift));
 
-/** Bare earth fading into the grass, clods on it and tufts along its edge. */
 export function soil(f: Plot, grow: number, colors: { rim: string; earth: string; clod: string; pale: string }, lod: boolean): SurfaceOp[] {
   const { x, y, w, d, index } = f;
   const box = (g: number, seed: number, rough: number) => flat(patch(x - g, y - g, x + w + g, y + d + g, index * 7.7 + seed, rough));

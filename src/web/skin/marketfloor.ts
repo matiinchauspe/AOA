@@ -1,4 +1,3 @@
-// Trodden earth that frays into the grass, and the docks' decks.
 import type { Box } from "./camps";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
@@ -31,7 +30,6 @@ function edge(g: Ground, k: number, rough: number): TilePt[] {
   });
 }
 
-/** A thin stroke as a polygon, in world pixels. */
 const dash = ([x, y]: Pt, len: number, turn: number, w: number): Pt[] => {
   const [c, s] = [Math.cos(turn) * len * 0.5, Math.sin(turn) * len * 0.5];
   return [[x - c, y - s], [x + s * (w / len), y - c * (w / len)], [x + c, y + s], [x - s * (w / len), y + c * (w / len)]];
@@ -99,7 +97,7 @@ export function earth(g: Ground, lod: boolean): SurfaceOp[] {
 
 export const DECK = 4;
 
-/** Loose boards over the ground. Floor, so the shadows fall on it. */
+/** Floor, so the shadows fall on the boards. */
 export function deck(box: Box, lod: boolean): SurfaceOp[] {
   const seed = box.x0 * 5 + box.y0;
   const [x0, x1, y0, y1] = [box.x0, box.x1, box.y0, box.y1];

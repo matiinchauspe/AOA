@@ -1,4 +1,3 @@
-// Two carved dwarves hold a bowed beam between living hedges.
 import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import type { Pt } from "./iso";
@@ -16,7 +15,6 @@ const DEEP = "#5c3b21";
 const PALE = "#d2a86c";
 const ROSES = ["#e2536b", "#f2a3b0", "#fbeee0"];
 
-/** Clipped high by the gate and sweeping down to a round end. */
 const top = (t: number) => 38 - 15 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) - (t > 0.78 ? ((t - 0.78) / 0.22) ** 2.4 * 17 : 0);
 
 function hedge(p: Front, side: number): Prop["draw"] {
@@ -58,7 +56,6 @@ function hedge(p: Front, side: number): Prop["draw"] {
   };
 }
 
-/** A bearded head with a helm, cut from the top of the post. */
 function carvedHead(ctx: Draw2D, at: (u: number, v: number) => Pt, side: number) {
   const beard: Pt[] = [at(-11.4, 69), at(-12.4, 61), at(-9.6, 51), at(-5, 43), at(0, 38), at(5, 43), at(9.6, 51), at(12.4, 61), at(11.4, 69)];
   polys(ctx, [round([at(-11.5, 66), at(11.5, 66), at(12, 79), at(-12, 79)], 0.12)], "#c08f56", LINE, 1.1);
@@ -89,7 +86,6 @@ function post(ctx: Draw2D, p: Front, side: number) {
   polys(ctx, [[at(-10, 6), at(10, 6), at(10.6, 68), at(-10.6, 68)]], WOOD, LINE, 1.2);
   polys(ctx, [[at(4.6, 6), at(10, 6), at(10.6, 68), at(4.8, 68)]], "rgba(50,26,8,.3)");
   polys(ctx, [[at(-10, 6), at(-7.6, 6), at(-7.8, 68), at(-10.6, 68)]], "rgba(255,226,170,.24)");
-  // Two straps twined down the shaft.
   const twist = (phase: number): Pt[] => Array.from({ length: 17 }, (_, i) => at(Math.sin(i * 0.62 + phase) * 6, 10 + i * 1.75));
   for (const phase of [0, Math.PI]) { lines(ctx, [twist(phase)], DEEP, 4); lines(ctx, [twist(phase)], PALE, 2.2); }
   polys(ctx, [[at(-11.4, 6), at(11.4, 6), at(11.4, 9.6), at(-11.4, 9.6)]], "#7b5230", LINE, 0.9);
@@ -104,7 +100,6 @@ function bow(p: Front): Prop["draw"] {
     polys(ctx, [strip(10.4, 14.4, 4)], "#c99a5e", LINE, 1);
     polys(ctx, [strip(-1, 11, 9)], "#8b5f35", LINE, 1.3);
     polys(ctx, [strip(0.8, 9.2, 9)], "#6b4527", "rgba(36,18,8,.6)", 0.7);
-    // Knotwork: two waves over and under each other.
     const wave = (phase: number): Pt[] => Array.from({ length: 117 }, (_, i) => { const u = -56 + i * 0.965; return p(u, v(u) + 5 + Math.sin(u * 0.34 + phase) * 2.9, 9); });
     for (const phase of [0, Math.PI]) lines(ctx, [wave(phase)], "#3a2110", 3);
     for (const phase of [0, Math.PI]) lines(ctx, [wave(phase)], "#dcb272", 1.6);
@@ -115,7 +110,6 @@ function bow(p: Front): Prop["draw"] {
     const anvil = [[-7.6, 13], [7.4, 13], [7.2, 10.8], [2.8, 9], [2.2, 5.4], [5, 3.6], [5, 1.6], [-5, 1.6], [-5, 3.6], [-2.2, 5.4], [-2.8, 8.8], [-5, 10.2]].map(([u, w]) => c(u!, w!));
     polys(ctx, [anvil], "#f0dcae", LINE, 0.9);
     for (const side of [-1, 1]) post(ctx, p, side);
-    // A rose has climbed the left post and gone along the bow.
     const stem = Array.from({ length: 24 }, (_, i): Pt => { const t = i / 23; return t < 0.5 ? p(-84 + Math.sin(t * 16) * 3 + t * 6, 8 + t * 112, 11) : p(-81 + (t - 0.5) * 104, v(Math.max(-58, -81 + (t - 0.5) * 104)) + 9 + Math.sin(t * 20) * 2.6 - (t < 0.62 ? (0.62 - t) * 40 : 0), 11); });
     const vine = stem.slice(0, 11);
     lines(ctx, [vine], "#4a6a2c", 1.6);
@@ -131,7 +125,7 @@ function bow(p: Front): Prop["draw"] {
   };
 }
 
-/** Static; the two lamp posts are drawn as lanterns. */
+/** The two lamp posts are drawn as lanterns. */
 export function gateProps(gate: Gate): Prop[] {
   const p = frontOf(gate);
   const depth = gate.g.x + gate.g.y;

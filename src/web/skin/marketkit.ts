@@ -1,4 +1,3 @@
-// Timber, cloth and goods of the markets and the work camps.
 import { ellipse, fp, OUTLINE, seg } from "./buildings";
 import { lerp, noise } from "./colors";
 import type { Draw2D } from "./draw2d";
@@ -16,7 +15,6 @@ export const contact = (ctx: Ctx, x: number, y: number, rx: number, ry: number, 
   ellipse(ctx, cx + 2, cy + 1.5, rx, ry, `rgba(40,26,14,${dark})`);
 };
 
-/** A line with thickness, its lit side up and its outline. World pixels. */
 export function stick(ctx: Ctx, a: Pt, b: Pt, w: number, color: string) {
   ctx.lineCap = "round";
   for (const [width, ink, dx, dy] of [[w + 1.5, INK, 0, 0], [w, shade(color, 0.86), 0, 0], [w * 0.42, shade(color, 1.18), -w * 0.18, -w * 0.18]] as const) {
@@ -29,7 +27,6 @@ export function stick(ctx: Ctx, a: Pt, b: Pt, w: number, color: string) {
   ctx.lineCap = "butt";
 }
 
-/** A standing round pole with its foot in a dark patch. */
 export function pole(ctx: Ctx, x: number, y: number, h: number, w = 3, color = WOOD, lean: Pt = [0, 0]) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py + 0.5, w * 1.5, w * 0.7, "rgba(40,26,14,.35)");
@@ -53,7 +50,7 @@ export function lines(ctx: Ctx, list: readonly (readonly [Pt, Pt])[], color: str
   ctx.stroke();
 }
 
-/** A box of planks: seams along the length of each face. `n` planks wide. */
+/** `n` planks wide. */
 export function planked(ctx: Ctx, x: number, y: number, z: number, w: number, d: number, h: number, color: string, n = 4, upright = true) {
   fp(ctx, [iso(x, y + d, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x, y + d, z + h)], shade(color, 0.94));
   fp(ctx, [iso(x + w, y, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x + w, y, z + h)], shade(color, 0.7));
@@ -259,18 +256,16 @@ export function sack(ctx: Ctx, x: number, y: number, k = 1, color = "#d9c396", f
   rope(ctx, [x - 3.6 * k, y - 14 * k], [x + 3.6 * k, y - 14 * k], 0.5, "#8a6236", 1.4 * k);
 }
 
-/** A bolt of cloth on its side, a tongue of it hanging over the edge. */
 export function bolt(ctx: Ctx, x: number, y: number, z: number, len: number, r: number, color: string) {
   roll(ctx, x, y, z + r, "y", len, r, color, shade(color, 1.24), "cloth");
 }
 
-/** A slatted crate; its goods come after it. */
 export function slats(ctx: Ctx, x: number, y: number, z: number, w: number, d: number, h: number, color = PALE) {
   planked(ctx, x, y, z, w, d, h, color, 2, false);
   fp(ctx, [iso(x + 0.03, y + 0.03, z + h), iso(x + w - 0.03, y + 0.03, z + h), iso(x + w - 0.03, y + d - 0.03, z + h), iso(x + 0.03, y + d - 0.03, z + h)], "#4a3120");
 }
 
-/** A round of goods laid in rows over a box's top, back to front. */
+/** Back to front, so each row covers the one behind. */
 export function heap(x: number, y: number, z: number, w: number, d: number, nx: number, ny: number, put: (x: number, y: number, i: number) => void) {
   let i = 0;
   for (let r = 0; r < ny; r++) {

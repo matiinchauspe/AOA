@@ -17,7 +17,6 @@ import type { SurfaceOp } from "./surface";
 /** Beside the market's middle, clear of the goods. */
 const SELLER = { x: -1.58, y: 0.22 };
 
-/** A trestle table under a cloth. Its goods come after. */
 function table(ctx: Ctx, x: number, y: number, w: number, d: number, h: number, cloth?: string) {
   planked(ctx, x, y, 0, w, d, h, "#a4784a", 5);
   if (!cloth) return;

@@ -14,7 +14,6 @@ export const frontOf = (gate: Gate): Front => {
   return (u, v, q = 0) => [x + u, y + q / 2 - v];
 };
 
-/** Pixels from the gate's middle to each post. */
 export const POST = 68;
 /** Tiles of a spot `u` pixels along the gate's line and `q` pixels towards the viewer. */
 export const tileOf = (gate: Gate, u: number, q = 0) => ({ x: gate.g.x + u / 64 + q / 64, y: gate.g.y - u / 64 + q / 64 });
@@ -36,7 +35,6 @@ export function pool(ctx: Draw2D, p: Front, u: number, rx: number, ry: number) {
   }
 }
 
-/** Blades of grass at a wall's foot, in pixels along it. */
 export function footGrass(ctx: Draw2D, p: Front, u0: number, u1: number, seed: number, q = 3, step = 4) {
   const tones: Pt[][][] = [[], [], []];
   for (let u = u0, i = 0; u < u1; i++) {
@@ -50,7 +48,6 @@ export function footGrass(ctx: Draw2D, p: Front, u0: number, u1: number, seed: n
   ["#4a7a31", "#649a3d", "#88b656"].forEach((tone, i) => polys(ctx, tones[i]!, tone));
 }
 
-/** Nothing but the shadow of something drawn elsewhere. */
 export function shadowOnly(gate: Gate, u: number, reach: number, half: number): Prop {
   const { x, y } = tileOf(gate, u);
   return { depth: x + y, draw: () => {}, cast: { kind: "blob", x, y, reach, half } };

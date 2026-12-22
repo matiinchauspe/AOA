@@ -1,4 +1,3 @@
-// Open ploughland in relief behind a low stone edge; maize when ripe, a plough at rest when not.
 import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
@@ -62,13 +61,12 @@ function maize(plants: readonly { p: TilePt; k: number }[], lift: number): Prop 
   };
 }
 
-/** A cut stalk left in the ground. */
 function stub(p: TilePt, k: number, lift: number): Pt[] {
   const [x, y] = iso(p.x, p.y, lift);
   return bar([x, y], [x + (noise(k) - 0.5) * 3, y - 4 - noise(k + 1) * 2], 2, 1.6);
 }
 
-/** A wheeled wooden plough pointing up the row; `a` runs along it, `b` across, both in tiles. */
+/** `a` runs along the plough, `b` across, both in tiles. */
 function plough(p: TilePt): Prop {
   const at = (a: number, b: number, z: number): Pt => iso(p.x + b, p.y - a, z);
   const wheel = at(0.78, 0, 6.4);
@@ -83,7 +81,6 @@ function plough(p: TilePt): Prop {
       };
       handle(-0.13, "#7b5230");
       polys(ctx, [bar(at(-0.4, -0.13, 13), at(-0.4, 0.13, 13), 2)], "#8a5f38", LINE, 0.7);
-      // The wheel stands under the beam's nose.
       polys(ctx, [Array.from({ length: 14 }, (_, i): Pt => { const t = (i / 14) * Math.PI * 2; return [wheel[0] + Math.cos(t) * 5.6, wheel[1] - Math.cos(t) * 2.4 + Math.sin(t) * 6.6]; })], "#6d4828", LINE, 1);
       polys(ctx, [Array.from({ length: 12 }, (_, i): Pt => { const t = (i / 12) * Math.PI * 2; return [wheel[0] + Math.cos(t) * 3.7, wheel[1] - Math.cos(t) * 1.6 + Math.sin(t) * 4.5]; })], "#a98a5a");
       lines(ctx, [0, 1, 2].map((i): Pt[] => { const t = i * 1.05 + 0.3; const [dx, dy] = [Math.cos(t) * 4, -Math.cos(t) * 1.7 + Math.sin(t) * 5]; return [[wheel[0] - dx, wheel[1] - dy], [wheel[0] + dx, wheel[1] + dy]]; }), "#4e331e", 1.2);
@@ -91,7 +88,6 @@ function plough(p: TilePt): Prop {
       polys(ctx, [bar(at(-0.12, 0, 9), at(0.86, 0, 14.4), 4.4, 3.4)], "#96683c", LINE, 1);
       polys(ctx, [bar(at(-0.1, 0, 10), at(0.84, 0, 15.2), 1.1)], "#cf9f66");
       polys(ctx, [[at(0.4, 0.02, 14), at(0.46, 0.02, 14), at(0.42, 0.02, 1), at(0.34, 0.02, 2.4)]], "#7d868a", LINE, 0.8);
-      // The share, then the board that turns the sod over.
       polys(ctx, [[at(0.34, 0, 0.4), at(0.04, 0.15, 0), at(-0.02, 0.02, 3.4), at(0.08, -0.02, 5)]], "#aab3b6", LINE, 0.9);
       polys(ctx, [[at(0.3, 0.01, 1), at(0.07, 0.12, 0.6), at(0.06, 0.02, 3)]], "#dfe5e5");
       polys(ctx, [round([at(0.1, 0.03, 3), at(0.02, 0.05, 11), at(-0.22, 0.1, 12.4), at(-0.42, 0.24, 9), at(-0.34, 0.22, 1.4), at(-0.04, 0.12, 0.4)], 0.18)], "#8a5c34", LINE, 1);
@@ -104,7 +100,6 @@ function plough(p: TilePt): Prop {
 function cobBasket(ctx: Draw2D, x: number, y: number) {
   basket(ctx, x, y, "#c99a2e");
   const [cx, cy] = iso(x, y, 9);
-  // Stood on end and fanned, husks still on.
   const cobs = [-2.6, 2.8, -4.6, 0.2, 4.8].map((u, i) => ({ foot: [cx + u * 0.9, cy + (i < 2 ? -0.6 : 1.4)] as Pt, tip: [cx + u * 1.75, cy - (i < 2 ? 11 : 8.4) + Math.abs(u) * 0.4] as Pt }));
   polys(ctx, cobs.map(({ foot, tip }) => leaf(...foot, ...tip, 2.3)), "#f0bf3a", "rgba(110,64,8,.85)", 0.6);
   polys(ctx, cobs.map(({ foot, tip }) => leaf(foot[0] - 1, foot[1] + 0.8, foot[0] + (tip[0] - foot[0]) * 0.5 - 1.8, foot[1] + (tip[1] - foot[1]) * 0.55, 1.2)), "#a9c765", "rgba(24,48,18,.7)", 0.5);
@@ -142,12 +137,10 @@ function sack(p: TilePt, k: number): Prop {
   };
 }
 
-/** How much of each row still stands, by where the cutting began. */
 const uncut = (f: Plot, i: number, t: number) => (f.index % 4 < 2 ? i / ROWS < 0.58 || (i < 5 && t < 0.4) : t < 0.6 + 0.16 * Math.sin(i * 1.9));
 
 const ROCK = ["#a89d88", "#bfb49e", "#958b7b"];
 
-/** One side of the low dry-stone edge: a course of big stones, then a broken one of smaller stones set on their joints. */
 function stoneRow(a: TilePt, b: TilePt, seed: number, dim: number, gap?: [number, number]): Prop {
   const total = Math.hypot(b.x - a.x, b.y - a.y);
   const on = (s: number): Pt => iso(a.x + ((b.x - a.x) * s) / total, a.y + ((b.y - a.y) * s) / total);
@@ -187,7 +180,6 @@ function stoneRow(a: TilePt, b: TilePt, seed: number, dim: number, gap?: [number
   };
 }
 
-/** A bigger stone holds each corner. */
 function cornerStone(p: TilePt, seed: number, dim: number): Prop {
   const [x, y] = iso(p.x, p.y);
   const [r, h] = [6 + noise(seed) * 1.2, 6.4 + noise(seed + 1) * 1.6];
@@ -291,5 +283,5 @@ export function plotFloor(f: Plot, lod: boolean): SurfaceOp[] {
   ];
 }
 
-/** All that stands on a field, stone edge included. The index is in the name: a new plan may sow the same ground differently. */
+/** The index is in the name: a new plan may sow the same ground differently. */
 export const fieldProps = (item: Scenery, index: number): Prop[] => keptProps(item, `field|${item.x},${item.y},${index}`, () => plotProps(plotOf(item, index)));

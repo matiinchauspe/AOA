@@ -1,4 +1,3 @@
-// Each work camp is one patched canvas in its trade's colour, with its trade's tools.
 import { sheet, rig, knobs, type Sheet } from "./awning";
 import type { Camp, CampKind } from "./camps";
 import { iso, type Pt } from "./iso";

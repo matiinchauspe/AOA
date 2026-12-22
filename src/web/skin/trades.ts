@@ -1,4 +1,4 @@
-// What a work camp's trade leaves lying about. Every painter takes the middle of its thing, in tiles.
+// Every painter takes the middle of its thing, in tiles.
 import { ellipse, fp, OUTLINE } from "./buildings";
 import type { CampKind } from "./camps";
 import { lerp, noise } from "./colors";
@@ -11,7 +11,6 @@ const STEEL = "#aab4bb";
 
 // Tools, in world pixels.
 
-/** An axe with its haft from `a` to the head at `b`. */
 export function axe(ctx: Ctx, a: Pt, b: Pt, k = 1) {
   stick(ctx, a, b, 1.7 * k, "#9a6b3e");
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -67,7 +66,6 @@ function oreHeap(ctx: Ctx, px: number, py: number, k: number, seed: number) {
   for (const [i, [dx, dy, r]] of ([[-6, -3, 4.6], [5, -3.4, 4.8], [-1, -7, 5], [0, -0.5, 5], [8, 0.6, 3.6], [-9, 0.4, 3.4]] as const).entries()) stone(ctx, px + dx * k, py + dy * k, r * k, seed + i * 3.1, undefined, i % 2 ? undefined : ORE);
 }
 
-// Lumber.
 
 export const sawhorse: Item = (ctx, x, y) => {
   contact(ctx, x, y + 0.05, 25, 11);
@@ -76,7 +74,6 @@ export const sawhorse: Item = (ctx, x, y) => {
     stick(ctx, iso(x + u, y + 0.2, 0), iso(x + u, y - 0.12, 20), 2.4, WOOD);
   }
   log(ctx, x - 0.52, y, 18, "x", 1.02, 6.2);
-  // The saw stands in the cut, across the log.
   const s = (u: number, z: number) => iso(x + 0.02, y + u, z);
   fp(ctx, [s(-0.27, 24), s(0.3, 24), s(0.3, 28.6), s(0.03, 30), s(-0.27, 28.6)], STEEL, INK, 0.9);
   stick(ctx, s(-0.29, 23), s(-0.29, 32), 2, PALE);
@@ -113,7 +110,6 @@ function wheel(ctx: Ctx, x: number, y: number, r: number, rim = "#4b4a4e", hub =
   ellipse(ctx, x, y, r * 0.2, r * 0.25, "#2e2b2a");
 }
 
-/** An iron-bound tub on a stub of track. */
 export const oreCart: Item = (ctx, x, y) => {
   contact(ctx, x, y + 0.04, 27, 12);
   for (let u = -0.5; u < 0.56; u += 0.2) planked(ctx, x + u, y - 0.3, 0, 0.09, 0.6, 1.6, DARK, 1);
@@ -137,7 +133,6 @@ export const orePile: Item = (ctx, x, y) => {
   for (const [i, [dx, dy, r]] of ([[4, -8, 8], [-10, -4, 8], [15, -2, 7], [2, -13, 6.4], [-1, 3, 8.4], [-16, 4, 5], [12, 6, 5.4]] as const).entries()) stone(ctx, px + dx, py + dy, r, x * 3 + i * 2.9, undefined, i % 3 === 0 ? ORE : undefined);
 };
 
-/** Picks and a shovel leaning in a rack. */
 export const pickRack: Item = (ctx, x, y) => {
   contact(ctx, x, y, 20, 9);
   pole(ctx, x - 0.36, y, 24, 2.6);
@@ -148,7 +143,6 @@ export const pickRack: Item = (ctx, x, y) => {
   shovel(ctx, iso(x + 0.04, y + 0.2, 0), iso(x + 0.02, y, 21));
 };
 
-/** Along x, keel down, its thwarts and a pair of oars inside. */
 export const boat: Item = (ctx, x, y) => {
   contact(ctx, x, y + 0.03, 33, 13);
   const L = 0.66;
@@ -173,7 +167,6 @@ export const boat: Item = (ctx, x, y) => {
   fp(ctx, [iso(x + 0.3, y - 0.12, 14), iso(x + 0.58, y - 0.14, 14), iso(x + 0.58, y - 0.03, 14), iso(x + 0.3, y, 14)], "#cfa266", INK, 0.8);
 };
 
-/** A net drying between two poles, corks along its head rope. */
 export const netRack: Item = (ctx, x, y) => {
   contact(ctx, x, y, 21, 8, 0.2);
   const w = 0.46;
@@ -212,7 +205,6 @@ export const fishCrate: Item = (ctx, x, y) => {
   for (const [dx, dy, a, c] of [[4, -5, 0.5, "#8fb2c4"], [-5, -1, 0.42, "#7ea1b8"], [4, 1.6, 0.52, "#c98a72"], [-3, 4.4, 0.5, "#8fb2c4"]] as const) fish(ctx, px + dx, py + dy, 14, a, c);
 };
 
-/** A hide laced into a frame. */
 export const hideFrame: Item = (ctx, x, y) => {
   contact(ctx, x, y, 21, 8, 0.24);
   const w = 0.42;
@@ -228,7 +220,6 @@ export const hideFrame: Item = (ctx, x, y) => {
   lines(ctx, [[at(-0.3, 31), at(-w, 34)], [at(0.3, 31), at(w, 34)], [at(-0.33, 9), at(-w, 6)], [at(0.33, 9), at(w, 6)], [at(-0.25, 20), at(-w, 20)], [at(0.25, 20), at(w, 20)], [at(0, 7.4), at(0, 5)]], "#efe0bb", 1);
 };
 
-/** Straw rings on a tripod, two arrows in it. */
 export const target: Item = (ctx, x, y) => {
   contact(ctx, x, y, 17, 8);
   stick(ctx, iso(x, y - 0.36, 0), iso(x, y, 34), 2.2, DARK);
@@ -266,7 +257,6 @@ export function antlers(ctx: Ctx, x: number, y: number, k = 1) {
   }
 }
 
-/** A stag's skull on a carved post. */
 export const trophy: Item = (ctx, x, y) => {
   pole(ctx, x, y, 34, 4.4, WOOD);
   const [px, py] = iso(x, y, 34);
@@ -294,7 +284,6 @@ export function store(ctx: Ctx, kind: CampKind, x: number, y: number) {
       ellipse(ctx, px, py - 7.8, 3 * k, 1.5 * k, "#5a4022");
     }
   } else {
-// Folded pelts, two piles tied with cord.
     for (const [dx, n] of [[0.02, 5], [0.45, 3]] as const) {
       for (let i = 0; i < n; i++) planked(ctx, x + dx + noise(i + dx) * 0.03, y + noise(i * 3 + dx) * 0.03, i * 3.4, 0.36, 0.32, 3.4, ["#8c5a34", "#b3aa9c", "#bd7a3c", "#6e4a30", "#d0b48a"][(i + n) % 5]!, 1);
       const h = n * 3.4;

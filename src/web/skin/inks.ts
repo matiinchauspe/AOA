@@ -46,7 +46,6 @@ export function dots(ctx: Draw2D, list: readonly (readonly [number, number, numb
   ctx.fill();
 }
 
-/** A soft pool of shade under something, in pixels. */
 export function shadeUnder(ctx: Draw2D, x: number, y: number, rx: number, ry: number) {
   for (let k = 0; k < 5; k++) dots(ctx, [[x, y, rx * (1.25 - k * 0.12), ry * (1.25 - k * 0.12)]], SOFT);
 }
@@ -71,7 +70,6 @@ export function leaf(x0: number, y0: number, x1: number, y1: number, w: number, 
   return [on(0, 1), on(0.35, 1), on(0.7, 1), [x1, y1], on(0.7, -1), on(0.35, -1), on(0, -1)];
 }
 
-/** Rounds a polygon in pixels. */
 export function round(pts: readonly Pt[], k = 0.24): Pt[] {
   return pts.flatMap((p, i): Pt[] => {
     const q = pts[(i + 1) % pts.length]!;
@@ -82,7 +80,6 @@ export function round(pts: readonly Pt[], k = 0.24): Pt[] {
   });
 }
 
-/** A bar of even thickness between two points. */
 export function bar(a: Pt, b: Pt, w0: number, w1 = w0): Pt[] {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   const [nx, ny] = [-(b[1] - a[1]) / len / 2, (b[0] - a[0]) / len / 2];
