@@ -36,7 +36,7 @@ export type SurfaceOp =
   | { op: "plot"; x0: number; y0: number; x1: number; y1: number; fill: string }
   | { op: "poly"; polys: readonly (readonly Pt[])[]; fill: string };
 
-const stampOp = (runs: readonly (readonly number[])[], stride: 2 | 3 | 4, fill: string, rx: number, ry: number, dx = 0, dy = 0): SurfaceOp => ({ op: "stamp", runs, stride, fill, rx, ry, dx, dy });
+export const stampOp = (runs: readonly (readonly number[])[], stride: 2 | 3 | 4, fill: string, rx: number, ry: number, dx = 0, dy = 0): SurfaceOp => ({ op: "stamp", runs, stride, fill, rx, ry, dx, dy });
 const plotOp = (x0: number, y0: number, x1: number, y1: number, fill: string): SurfaceOp => ({ op: "plot", x0, y0, x1, y1, fill });
 
 function stonesOps(runs: readonly number[][], lod: boolean): SurfaceOp[] {
