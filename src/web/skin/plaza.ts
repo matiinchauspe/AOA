@@ -134,3 +134,24 @@ export function plazaProps(now: number): Prop[] {
     cask(-2.55, -3.1),
   ];
 }
+
+const FIRE = "255,176,92";
+const LAMP = "255,206,128";
+
+/** The square's own light at `night` 0..1: lit ropes, the fire, the stall, and lamps under the water. */
+export function squareGlows(night: number): { at: Pt; radius: number; alpha: number; rgb: string; squash: number }[] {
+  const glow = (at: Pt, radius: number, alpha: number, rgb = FIRE, squash = 1) => ({ at, radius, alpha: alpha * night, rgb, squash });
+  const pooled = (x: number, y: number, radius: number, alpha: number) => glow(iso(x, y), radius, alpha, FIRE, 0.5);
+  const lantern = (at: Pt, radius: number, halo: number, core: number) => [glow(at, radius, halo), glow(at, core, 0.95, LAMP)];
+  return [
+    pooled(0, 0, 215, 0.3),
+    pooled(1.5, 1.5, 120, 0.26),
+    pooled(OVEN_AT.x - 0.1, OVEN_AT.y + 1, 60, 0.45),
+    pooled(STALL.x + 0.4, STALL.y + 1.3, 70, 0.45),
+    ...lantern(iso(STALL.x + STALL.w / 2, STALL.y + STALL.d + 0.1, 34), 46, 0.42, 9),
+    // The basin is the one cool light, so the warm ones read warmer.
+    glow([0, -11], 50, 0.5, "120,214,240", 0.5),
+    ...ROPES.flatMap(([from, to]) => t.ropeLanterns(from, to, ROPE_SAG).flatMap((at) => lantern(at, 24, 0.5, 6))),
+    ...POLES.map((p) => pooled(p.x * 0.6, p.y * 0.6, 80, 0.26)),
+  ];
+}

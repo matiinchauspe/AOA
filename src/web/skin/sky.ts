@@ -4,6 +4,7 @@ import { cloudBodiesAt, cloudShadowsAt, type CloudBodies, type ShadowPuff } from
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { iso, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
+import { squareGlows } from "./plaza";
 import { banksAt, dropsAt, veilOf, type Bank, type Drop, type Spell, type Veil } from "./weather";
 
 /** 1 small moving things and weather, 2 water, 3 clouds and vignette, 4 ambient lights, 5 sun shadows. */
@@ -130,7 +131,7 @@ export function skyList(input: SkyInput): SkyItem[] {
       spot("pool", iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
       spot("head", iso(post.x, post.y, head.z), head.radius, head.alpha, "255,190,110");
     }
-    spot("square", iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
+    for (const g of squareGlows(n)) spot("square", g.at, g.radius, g.alpha, g.rgb, g.squash);
   }
 
   if (input.desks.length > 0) {

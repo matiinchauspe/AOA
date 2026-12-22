@@ -5,9 +5,10 @@ import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import type { Draw2D } from "./draw2d";
 import { iso } from "./iso";
 import { OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
-import { KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES } from "./plaza";
+import { KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES, squareGlows } from "./plaza";
 import { roadsOf } from "./roads";
 import { onPaving, squareOutline } from "./squarepaving";
+import { ropeLanterns } from "./squarethings";
 import { surfaceOps } from "./surface";
 import { drawWornPaths, wornPaths } from "./wear";
 import { skirtFountain } from "./walks";
@@ -119,5 +120,13 @@ describe("the Town Square's furniture", () => {
     drawn(0).forEach((first, i) => {
       if (first.still) expect(later[i]!.calls, first.still).toBe(first.calls);
     });
+  });
+});
+
+describe("the Town Square by night", () => {
+  test("every rope lantern is lit where it hangs, and the light goes with the night", () => {
+    const lit = squareGlows(1);
+    for (const [from, to] of ROPES) for (const [x, y] of ropeLanterns(from, to, ROPE_SAG)) expect(lit.some((g) => g.at[0] === x && g.at[1] === y)).toBe(true);
+    expect(squareGlows(0).every((g) => g.alpha === 0)).toBe(true);
   });
 });
