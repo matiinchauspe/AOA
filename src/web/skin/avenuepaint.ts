@@ -80,7 +80,7 @@ function kerb(plan: Plan): Stones {
   const stones: { depth: number; poly: TilePt[]; pick: number; rise: number }[] = [];
   const lay = (s0: number, s1: number, side: -1 | 1, inner: number, outer: number, rise: number, pick: number) => {
     const mid = at(avenue, (s0 + s1) / 2, side * inner);
-    if (onPaving(mid) || mid.x > radius || mid.y > radius) return;
+    if (onPaving(mid) || Math.max(mid.x, mid.y) > radius - 0.3) return;
     const shape = [{ x: s0, y: side * inner }, { x: s1, y: side * inner }, { x: s1, y: side * outer }, { x: s0, y: side * outer }];
     const poly = soften(shape, 0.08).map((q) => at(avenue, q.x, q.y));
     stones.push({ depth: mid.x + mid.y, poly, pick, rise });

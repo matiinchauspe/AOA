@@ -4,7 +4,8 @@ import { buildVillage, NO_SOURCES } from "../../model/village";
 import { TH, TW, type Pt } from "./iso";
 import { KERB_OUT, planOf } from "./roadplan";
 import { onPaving } from "./squarepaving";
-import { wornPaths } from "./wear";
+import type { Draw2D } from "./draw2d";
+import { drawWornPaths, wornPaths } from "./wear";
 
 const projects = Array.from({ length: 24 }, (_, i) => `proj-${String(i).padStart(2, "0")}`);
 const bare = buildVillage(parseBoard({ sessions: projects.map((project, i) => ({ id: `s${i}`, project })) })!, NO_SOURCES);
@@ -22,6 +23,14 @@ describe("path wear", () => {
     const off = points.map((p) => Math.min(...avenue.pts.map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
     expect(points.length).toBeGreaterThan(0);
     expect(Math.min(...off)).toBeGreaterThan(KERB_OUT - 0.04);
+  });
+
+  test("paints every layer in a whole colour", () => {
+    const fills: string[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : () => {}), set: (_, key, value) => (key === "fillStyle" && fills.push(String(value)), true) });
+    drawWornPaths(ctx as unknown as Draw2D, wornPaths(village), false);
+    expect(fills.length).toBeGreaterThan(0);
+    expect(fills.filter((fill) => !/^rgba\(\d+,\d+,\d+,0?\.\d+\)$|^rgba\(\d+,\d+,\d+,1\)$/.test(fill))).toEqual([]);
   });
 
   test("lays no earth over the Square's paving", () => {

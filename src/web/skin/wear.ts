@@ -166,10 +166,10 @@ export function drawWornPaths(ctx: Draw2D, paths: readonly WornPath[], lod: bool
       drawTrodden(ctx, pts, wear);
       continue;
     }
-    fillAll(ctx, halo, `rgba(163,130,80,)`);
-    fillAll(ctx, bare, `rgba(219,193,139,)`);
+    fillAll(ctx, halo, `rgba(163,130,80,${0.1 + wear * 0.4})`);
+    fillAll(ctx, bare, `rgba(219,193,139,${0.1 + wear * 0.52})`);
     if (lod) continue;
-    fillAll(ctx, ruts, `rgba(122,92,52,)`);
+    fillAll(ctx, ruts, `rgba(122,92,52,${0.2 + wear * 0.45})`);
     fillAll(ctx, lips, `rgba(244,232,196,${0.12 + wear * 0.28})`);
   }
 }
