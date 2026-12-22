@@ -4,11 +4,12 @@ import { parseBoard } from "../../model/board";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import type { Draw2D } from "./draw2d";
 import { iso } from "./iso";
-import { forgeStandingSpot, OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
-import { KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES, squareGlows } from "./plaza";
+import { headsOf } from "./lamppost";
+import { forgeStandingSpot, lanterns, OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
+import { BOARD_AT, KEPT_IN_SIGHT, plazaProps, ROPE_SAG, ROPES, squareGlows } from "./plaza";
 import { roadsOf } from "./roads";
 import { onPaving, squareOutline } from "./squarepaving";
-import { ropeLanterns } from "./squarethings";
+import { noticeBoard, ropeLanterns } from "./squarethings";
 import { surfaceOps } from "./surface";
 import { drawWornPaths, wornPaths } from "./wear";
 import { skirtFountain } from "./walks";
@@ -108,6 +109,19 @@ describe("the Town Square's furniture", () => {
     }
     expect([...new Set(covered)]).toEqual([]);
     expect(ROPES).toHaveLength(3);
+  });
+
+  test("the notice board, roof and all, hides no lamp post's lantern", () => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const point = (x: number, y: number) => (xs.push(x), ys.push(y));
+    const ctx = new Proxy({ moveTo: point, lineTo: point } as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : () => {}), set: () => true });
+    noticeBoard(ctx as unknown as Draw2D, BOARD_AT.x, BOARD_AT.y);
+    const hidden = lanterns(village(10)).filter((post) => {
+      const [x, y] = iso(post.x, post.y);
+      return headsOf(post).some(({ u, v, s }) => x + u + 7 * s > Math.min(...xs) && x + u - 7 * s < Math.max(...xs) && y - v + 1.8 * s > Math.min(...ys) && y - v - 17 * s < Math.max(...ys));
+    });
+    expect(hidden).toEqual([]);
   });
 
   test("only water and bunting are ever dropped", () => {

@@ -41,7 +41,7 @@ export function ovenFire(): Pt {
 /** The market's poles, clear of the roads and the standing rows. */
 const POLES: readonly TilePt[] = [{ x: 3.2, y: -3.4 }, { x: 4.12, y: -1.3 }, { x: -2.6, y: 0.6 }];
 const POLE_H = 62;
-const BOARD_AT = { x: -2.65, y: 2.95 };
+export const BOARD_AT = { x: -2.65, y: 2.95 };
 
 /** The fire's arch and the board's panels, in world pixels: what no rope may hang across. */
 export const KEPT_IN_SIGHT = (() => {
