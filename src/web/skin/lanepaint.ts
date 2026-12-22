@@ -91,13 +91,19 @@ export function treadOps(plan: Plan, lod: boolean): SurfaceOp[] {
   ops.push(polyOp(crownStrip(plan), "#84914a"), polyOp(deep, "#8f6e42"), polyOp(lip, "#e2c997"));
   const scuffs: Pt[][] = [];
   const dust: Pt[][] = [];
-  const pebbles = new Stones(["#a29a8b", "#8d867a", "#bdb4a3"], radius);
   for (const way of ways) {
     along(way, 0.13, 500, (s, r) => {
       const p = at(way, s, (r(1) * 2 - 1) * halfAt(way, s, 1) * 0.8);
       if (!owned(plan, p, way)) return;
       (r(2) < 0.55 ? scuffs : dust).push(lump(p, 0.02 + r(3) * 0.03, way.seed + s, 5, 1.8).map((q) => iso(q.x, q.y)));
     });
+  }
+  return [...ops, polyOp(scuffs, "#9a7848"), polyOp(dust, "#dfc592"), ...pebbleOps(plan, false)];
+}
+
+export function pebbleOps(plan: Plan, lod: boolean): SurfaceOp[] {
+  const pebbles = new Stones(["#a29a8b", "#8d867a", "#bdb4a3"], plan.radius);
+  for (const way of plan.ways) {
     along(way, 0.2, 300, (s, r) => {
       // More of them toward the edges, where feet and wheels push them.
       const side = r(1) < 0.5 ? -1 : 1;
@@ -105,7 +111,7 @@ export function treadOps(plan: Plan, lod: boolean): SurfaceOp[] {
       if (owned(plan, p, way)) pebbles.add(lump(p, 0.042 * (0.55 + r(3) * 0.9), way.seed + s, 6), r(4));
     });
   }
-  return [...ops, polyOp(scuffs, "#9a7848"), polyOp(dust, "#dfc592"), ...pebbles.ops(false)];
+  return pebbles.ops(lod);
 }
 
 /** Loose stones off the paving, thinning out up each lane that reaches it. */
@@ -136,12 +142,12 @@ export function doorstepOps(plan: Plan, lod: boolean): SurfaceOp[] {
   return steps.ops(lod);
 }
 
-/** Grass closing on the edges, and down the crown of a lane. */
+const grassRoom = (plan: Plan, p: TilePt, way: Way, room: number) => plan.clear(p, way) > room && !onPaving(p, 0.1) && Math.max(p.x, p.y) < plan.radius - 0.15;
+
+/** Grass closing on the edges of every road. */
 export function vergeOps(plan: Plan, lod: boolean): SurfaceOp[] {
-  if (lod) return [];
-  const { avenue, ways, mouths, radius } = plan;
+  const { avenue, ways, mouths } = plan;
   const tufts = new Tufts();
-  const open = (p: TilePt, way: Way, room: number) => plan.clear(p, way) > room && !onPaving(p, 0.1) && Math.max(p.x, p.y) < radius - 0.15;
   for (const way of [avenue, ...ways]) {
     for (const side of [-1, 1] as const) {
       along(way, way.kind === "avenue" ? 0.3 : 0.24, side * 40, (s, r) => {
@@ -149,14 +155,22 @@ export function vergeOps(plan: Plan, lod: boolean): SurfaceOp[] {
         if (way.kind === "avenue" && mouths.some((m) => m.side === side && Math.abs(s - m.s) < m.half + 0.15)) return;
         const p = at(way, s, side * (halfAt(way, s, side) + 0.02 + r(2) * 0.12));
         // Lanes run on under the avenue to its middle, so beside it only their mouths count.
-        if (way.kind === "avenue" ? s < lengthOf(way) && open(p, way, -AVENUE_HALF * 2) : open(p, way, 0.02)) tufts.add(p, 0.55 + r(3) ** 2 * 0.9, way.seed + s);
+        if (way.kind === "avenue" ? s < lengthOf(way) && grassRoom(plan, p, way, -AVENUE_HALF * 2) : grassRoom(plan, p, way, 0.02)) tufts.add(p, 0.55 + r(3) ** 2 * 0.9, way.seed + s);
       });
     }
+  }
+  return tufts.ops(lod);
+}
+
+/** Grass down the crown of a lane, which wear treads under. */
+export function crownTuftOps(plan: Plan, lod: boolean): SurfaceOp[] {
+  const tufts = new Tufts();
+  for (const way of plan.ways) {
     if (way.kind !== "lane") continue;
     along(way, 0.22, 77, (s, r) => {
       if (s < 1.1 || stopOf(way) - s < 1.1 || r(1) > 0.85 || drift(s * 0.55, way.seed + 8) < 0.4) return;
       const p = at(way, s, (r(2) - 0.5) * 0.1);
-      if (open(p, way, 0.1)) tufts.add(p, 0.5 + r(3) * 0.35, way.seed + s);
+      if (grassRoom(plan, p, way, 0.1)) tufts.add(p, 0.5 + r(3) * 0.35, way.seed + s);
     });
   }
   return tufts.ops(lod);

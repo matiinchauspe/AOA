@@ -4,6 +4,7 @@ import { buildVillage, NO_SOURCES } from "../../model/village";
 import { TH, TW, type Pt } from "./iso";
 import { KERB_OUT, planOf } from "./roadplan";
 import { onPaving } from "./squarepaving";
+import { surfaceOps } from "./surface";
 import type { Draw2D } from "./draw2d";
 import { drawWornPaths, wornPaths } from "./wear";
 
@@ -30,7 +31,17 @@ describe("path wear", () => {
     const ctx = new Proxy({} as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : () => {}), set: (_, key, value) => (key === "fillStyle" && fills.push(String(value)), true) });
     drawWornPaths(ctx as unknown as Draw2D, wornPaths(village), false);
     expect(fills.length).toBeGreaterThan(0);
-    expect(fills.filter((fill) => !/^rgba\(\d+,\d+,\d+,0?\.\d+\)$|^rgba\(\d+,\d+,\d+,1\)$/.test(fill))).toEqual([]);
+    expect(fills.filter((fill) => !/^rgba\(\d+,\d+,\d+,0?\.\d+\)$|^rgba\(\d+,\d+,\d+,1\)$|^#[0-9a-f]{6}$/.test(fill))).toEqual([]);
+  });
+
+  test("paints the ground's stones and verge grass again over the earth", () => {
+    const ground = surfaceOps(village, false).map((op) => JSON.stringify(op));
+    const last = wornPaths(village).at(-1)!;
+    expect(last.kind).toBe("stones");
+    expect(last.stones!.length).toBeGreaterThan(0);
+    // The verge grass is a part of the ground's: the strip down a lane's middle stays buried.
+    const whole = last.stones!.filter((op) => !["#4f7f34", "#699a3f", "#8bb858"].includes((op as { fill: string }).fill));
+    expect(whole.filter((op) => !ground.includes(JSON.stringify(op)))).toEqual([]);
   });
 
   test("lays no earth over the Square's paving", () => {

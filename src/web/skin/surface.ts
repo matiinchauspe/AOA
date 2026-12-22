@@ -1,10 +1,11 @@
 import type { Village } from "../../model/village";
-import { avenueOps } from "./avenuepaint";
+import { avenueOps, kerb } from "./avenuepaint";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
-import { doorstepOps, earthOps, spillOps, treadOps, vergeOps } from "./lanepaint";
+import { crownTuftOps, doorstepOps, earthOps, pebbleOps, spillOps, treadOps, vergeOps } from "./lanepaint";
 import { FORGE_YARD } from "./layout";
 import { planOf, type Plan } from "./roadplan";
+import { standing } from "./roadshapes";
 import { squarePaving } from "./squarepaving";
 
 const TONES = ["#b2a893", "#a89e8a", "#bbb19c", "#a0957f"] as const;
@@ -48,7 +49,12 @@ function stonesOps(runs: readonly number[][], lod: boolean): SurfaceOp[] {
 
 /** Lanes first, then the avenue over their ends, so no earth lies on its slabs or its kerb. */
 function roadOps(plan: Plan, lod: boolean): SurfaceOp[] {
-  return [...earthOps(plan), ...treadOps(plan, lod), ...avenueOps(plan, lod), ...spillOps(plan, lod), ...doorstepOps(plan, lod), ...vergeOps(plan, lod)];
+  return [...earthOps(plan), ...treadOps(plan, lod), ...avenueOps(plan, lod), ...spillOps(plan, lod), ...doorstepOps(plan, lod), ...vergeOps(plan, lod), ...crownTuftOps(plan, lod)];
+}
+
+/** The ground's small relief again, for whatever is laid over the ground not to veil it. */
+export function reliefOps(plan: Plan): SurfaceOp[] {
+  return standing([...pebbleOps(plan, false), ...kerb(plan).ops(false), ...spillOps(plan, false), ...doorstepOps(plan, false), ...vergeOps(plan, false)]);
 }
 
 const opsCache = new WeakMap<Plan, SurfaceOp[][]>();

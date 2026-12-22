@@ -8,10 +8,10 @@ import { wheel } from "./lanepaint";
 import { KERB_OUT, owned, planOf, type Plan } from "./roadplan";
 import { band, gap, rag, ribbon, STEP as SAMPLE, trim, type TilePt, type Way } from "./roadshapes";
 import { offPaving, stonesAlong } from "./squarepaving";
-import { trace } from "./surface";
+import { reliefOps, trace, type SurfaceOp } from "./surface";
 
 export interface WornPath {
-  kind: "lane" | "footpath";
+  kind: "lane" | "footpath" | "stones";
   /** The way's middle up to the paving, in iso pixels. */
   pts: Pt[];
   /** 0..1, how bare the earth is. */
@@ -21,6 +21,8 @@ export interface WornPath {
   bare?: Pt[][];
   ruts?: Pt[][];
   lips?: Pt[][];
+  /** The ground's stones and grass, painted again over the earth. */
+  stones?: SurfaceOp[];
 }
 
 /** Rounded, so a village that wore no further gives the painter the same item and it keeps what it drew. */
@@ -130,6 +132,7 @@ export function wornPaths(village: Village): WornPath[] {
     const w = level(onSlot.get(slot) ?? 0);
     if (w > 0) out.push(worn(plan, plan.ways[i]!, w));
   });
+  if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan) });
   const step = roads.footpaths[0];
   if (step && level(forge) > 0) out.push({ kind: "footpath", pts: [step[0], step[1]].map((p) => iso(p.x, p.y)), wear: level(forge) });
   cache.set(village, out);
@@ -164,7 +167,11 @@ function fillAll(ctx: Draw2D, polys: readonly (readonly Pt[])[], color: string):
 }
 
 export function drawWornPaths(ctx: Draw2D, paths: readonly WornPath[], lod: boolean): void {
-  for (const { kind, pts, wear, halo = [], bare = [], ruts = [], lips = [] } of paths) {
+  for (const { kind, pts, wear, halo = [], bare = [], ruts = [], lips = [], stones = [] } of paths) {
+    if (kind === "stones") {
+      if (!lod) for (const op of stones) if (op.op === "poly") fillAll(ctx, op.polys, op.fill);
+      continue;
+    }
     if (kind === "footpath") {
       drawTrodden(ctx, pts, wear);
       continue;

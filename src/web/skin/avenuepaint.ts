@@ -75,7 +75,7 @@ function kerbRuns(mouths: readonly Mouth[], side: -1 | 1, length: number): [numb
 }
 
 /** Cut stone along both sides, with a taller, squarer stone turned at each side of an opening. */
-function kerb(plan: Plan): Stones {
+export function kerb(plan: Plan): Stones {
   const { avenue, mouths, radius } = plan;
   const stones: { depth: number; poly: TilePt[]; pick: number; rise: number }[] = [];
   const lay = (s0: number, s1: number, side: -1 | 1, inner: number, outer: number, rise: number, pick: number) => {

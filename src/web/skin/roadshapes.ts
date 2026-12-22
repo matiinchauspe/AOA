@@ -188,6 +188,12 @@ export function fitted(length: number, half: number, long: number, across: numbe
 
 export const polyOp = (polys: readonly (readonly Pt[])[], fill: string): SurfaceOp => ({ op: "poly", polys, fill });
 
+const SHADOW = "rgba(48,38,24,.38)";
+const ROOTS = "rgba(74,112,46,.75)";
+
+/** What stands on the ground, without the soft marks under it: painted a second time these come out the same, where a shadow would darken. */
+export const standing = (ops: SurfaceOp[]) => ops.filter((op) => op.op !== "poly" || (op.fill !== SHADOW && op.fill !== ROOTS));
+
 /** Stones of one kind, gathered by colour so a whole road's worth is a handful of ops. */
 export class Stones {
   private readonly shadow: Pt[][] = [];
@@ -220,7 +226,7 @@ export class Stones {
 
   ops(lod: boolean): SurfaceOp[] {
     return [
-      ...(lod ? [] : [polyOp(this.shadow, "rgba(48,38,24,.38)")]),
+      ...(lod ? [] : [polyOp(this.shadow, SHADOW)]),
       polyOp(this.flank, this.side),
       ...this.tops.map((polys, i) => polyOp(polys, this.tones[i]!)),
       ...(lod ? [] : [polyOp(this.lit, "rgba(255,250,228,.17)")]),
@@ -248,6 +254,6 @@ export class Tufts {
   }
 
   ops(lod: boolean): SurfaceOp[] {
-    return lod ? [] : [polyOp(this.roots, "rgba(74,112,46,.75)"), ...this.blades.map((polys, i) => polyOp(polys, BLADES[i]!))];
+    return lod ? [] : [polyOp(this.roots, ROOTS), ...this.blades.map((polys, i) => polyOp(polys, BLADES[i]!))];
   }
 }
