@@ -13,33 +13,6 @@ const CELL = 0.25;
 
 const toneOf = (v: number) => TONE_CUTS.filter((cut) => v >= cut).length;
 
-export function offsetLine(line: readonly Pt[], d: number): Pt[] {
-  return line.map((p, i) => {
-    const a = line[Math.max(0, i - 1)]!;
-    const b = line[Math.min(line.length - 1, i + 1)]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return [p[0] - ((b[1] - a[1]) / len) * d, p[1] + ((b[0] - a[0]) / len) * d];
-  });
-}
-
-export function walkLine(line: readonly Pt[], step: number, fn: (x: number, y: number, nx: number, ny: number) => void): void {
-  let carried = 0;
-  for (let i = 0; i < line.length - 1; i++) {
-    const a = line[i]!;
-    const b = line[i + 1]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (!len) continue;
-    const nx = -(b[1] - a[1]) / len;
-    const ny = (b[0] - a[0]) / len;
-    while (carried < len) {
-      const t = carried / len;
-      fn(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, nx, ny);
-      carried += step;
-    }
-    carried -= len;
-  }
-}
-
 /** Stone centres of one paved rectangle in tiles, one run per tone, jittered so the rows are not ruled. */
 export function pave(x0: number, y0: number, w: number, d: number): number[][] {
   const runs: number[][] = TONES.map(() => []);

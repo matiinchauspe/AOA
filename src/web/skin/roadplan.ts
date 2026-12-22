@@ -128,6 +128,8 @@ function build(roads: Roads, village: Village): Plan {
   for (const way of ways) {
     const n = way.pts.length;
     if (way.ends === "avenue" || way.ends === "square") arrive(way, avenue);
+    const paved = way.pts.findIndex((p) => onPaving(p));
+    if (paved >= 0) way.stop = Math.min(way.stop, paved);
     const into = parents.get(way);
     const parent = into === undefined ? undefined : bySlot.get(into);
     // A lane that only carries on from another's start needs no flare.
