@@ -300,8 +300,9 @@ describe("PixiDraw", () => {
       const n = { painted: 0 };
       keyed(ctx, WORLD, "a", counted(n));
       frame(ctx, WORLD);
-      keyed(ctx, WORLD, "a", counted(n));
+      const [back] = keyed(ctx, WORLD, "a", counted(n));
       expect(n.painted).toBe(2);
+      expect(back!.destroyed).toBe(false);
     });
 
     test("is painted every frame when it reads the device transform", () => {
