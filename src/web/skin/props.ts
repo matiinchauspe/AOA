@@ -4,7 +4,7 @@ import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { bale, bench, chopBlock, flowerbed, haystack, ladderRack, millstone, sacks, sapling, stall, stonePile, trough, washLine } from "./goods";
 import { FORGE_BODY, footprintOf, styleFor } from "./layout";
-import type { BlobCaster } from "./shadows";
+import type { BlobCaster, Caster } from "./shadows";
 import type { Draw2D } from "./draw2d";
 
 type Ctx = Draw2D;
@@ -15,7 +15,7 @@ export interface Prop {
   depth: number;
   draw(ctx: Ctx): void;
   /** Where its shadow starts and how far the sun throws it; props without one cast none. */
-  cast?: BlobCaster;
+  cast?: Caster;
   /** The ground it covers in tiles, so a test can keep it off roads, walls and people. */
   foot?: { x0: number; y0: number; x1: number; y1: number };
   /** The quality step that leaves it out. Without one it is information, drawn at every step. */

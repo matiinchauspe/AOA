@@ -3,6 +3,7 @@ import { baseOf, isNative, type GroundItem, type PaintFrame, type WorldEngine, t
 import { iso, type Pt } from "./iso";
 import { OUTSKIRTS_HALF } from "./layout";
 import { clearingOf } from "./props";
+import { floorOps } from "./floors";
 import { PixiDraw } from "./pixidraw";
 import { PixiShadows } from "./pixishadows";
 import { PixiSky } from "./pixisky";
@@ -67,16 +68,18 @@ class PixiEngine implements WorldEngine {
   private readonly mask = new Graphics();
   private readonly fallback = new Graphics();
   private readonly surface = new Graphics();
+  private readonly floors = new Graphics();
   private readonly clearing = new Graphics();
   private terrain: { sprite: Sprite; source: CanvasSource; of: HTMLCanvasElement; version: number } | undefined;
   private ops: readonly SurfaceOp[] | undefined;
+  private floorsDrawn: readonly SurfaceOp[] | undefined;
   private shapes = { soil: NaN, fallback: NaN, clearing: "" };
 
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly unlisten: () => void,
   ) {
-    this.island.addChild(this.fallback, this.surface, this.clearing);
+    this.island.addChild(this.fallback, this.surface, this.floors, this.clearing);
     this.stage.addChild(this.soil, this.island, this.mask);
   }
 
@@ -183,6 +186,8 @@ class PixiEngine implements WorldEngine {
 
     const ops = surfaceOps(village, item.lod);
     if (ops !== this.ops) paintOps(this.surface, (this.ops = ops));
+    const floors = floorOps(village, item.lod);
+    if (floors !== this.floorsDrawn) paintOps(this.floors, (this.floorsDrawn = floors));
     const at = `${village.outskirts.x},${village.outskirts.y}`;
     if (at !== this.shapes.clearing) {
       this.clearing.clear();
