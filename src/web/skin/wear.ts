@@ -106,6 +106,8 @@ function worn(plan: Plan, way: Way, wear: number): WornPath {
 }
 
 const cache = new WeakMap<Village, WornPath[]>();
+/** The board hands a new village on every change, most of them no change of wear: the same wear keeps the same array, and its paint. */
+const lastOf = new WeakMap<Plan, { levels: string; out: WornPath[] }>();
 
 /** The avenue is paved and never wears. */
 export function wornPaths(village: Village): WornPath[] {
@@ -127,16 +129,25 @@ export function wornPaths(village: Village): WornPath[] {
     }
   }
   const level = (sum: number) => Math.round(Math.min(1, sum) / STEP) * STEP;
+  const plan = planOf(village);
+  const lanes = roads.laneSlots.map((slot) => level(onSlot.get(slot) ?? 0));
+  const onForge = level(forge);
+  const yard = village.workshops.some((w) => w.inForge);
+  const levels = `${lanes.join()}|${onForge}|${yard}`;
+  const last = lastOf.get(plan);
+  if (last?.levels === levels) {
+    cache.set(village, last.out);
+    return last.out;
+  }
   const out: WornPath[] = [];
   // The plan's first ways are the lanes, in the roads' own order.
-  const plan = planOf(village);
-  roads.laneSlots.forEach((slot, i) => {
-    const w = level(onSlot.get(slot) ?? 0);
+  lanes.forEach((w, i) => {
     if (w > 0) out.push(worn(plan, plan.ways[i]!, w));
   });
-  if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan, village.workshops.some((w) => w.inForge)) });
+  if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan, yard) });
   const step = roads.footpaths[0];
-  if (step && level(forge) > 0) out.push({ kind: "footpath", pts: [step[0], step[1]].map((p) => iso(p.x, p.y)), wear: level(forge) });
+  if (step && onForge > 0) out.push({ kind: "footpath", pts: [step[0], step[1]].map((p) => iso(p.x, p.y)), wear: onForge });
+  lastOf.set(plan, { levels, out });
   cache.set(village, out);
   return out;
 }

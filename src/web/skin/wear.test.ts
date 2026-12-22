@@ -50,6 +50,14 @@ describe("path wear", () => {
     expect(flags.filter((op) => !again.includes(JSON.stringify(op)))).toEqual([]);
   });
 
+  test("hands a new village the same paths until the wear changes", () => {
+    const held = wornPaths(village);
+    expect(wornPaths({ ...village })).toBe(held);
+    const eased = { ...village, memory: { ...village.memory!, wear: { ...village.memory!.wear, [projects[0]!]: 0 } } };
+    expect(wornPaths({ ...eased, memory: { ...eased.memory, wear: {} } })).toEqual([]);
+    expect(wornPaths(eased)).not.toBe(held);
+  });
+
   test("lays no earth over the Square's paving", () => {
     expect(points.filter((p) => onPaving(p, 0.25)).length).toBe(0);
   });
