@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { inPolygon, iso } from "./iso";
 import { outskirtsSpot } from "./layout";
-import { campOutline, campProps, fireAt } from "./outskirtscamp";
+import { campLights, campOutline, campProps, fireAt } from "./outskirtscamp";
 import { pick } from "./pick";
 
 const AT = { x: 3, y: 30 };
@@ -40,5 +40,13 @@ describe("what a still frame repaints of the camp", () => {
     expect(props().filter((prop) => !prop.still)).toEqual([]);
     expect(campProps(AT, 1200).filter((prop) => !prop.still)).toHaveLength(1);
     expect(campProps(AT, 1200).filter((prop) => prop.still).map((prop) => prop.still)).toEqual(campProps(AT, 9000).filter((prop) => prop.still).map((prop) => prop.still));
+  });
+});
+
+describe("the camp's lights", () => {
+  test("breathe with the clock and rest at 0, which is what reduced motion passes", () => {
+    const radii = (now: number) => campLights(AT, now).map((light) => light.radius);
+    expect(radii(1200)).not.toEqual(radii(0));
+    expect(radii(0)).toEqual([150, 62, 21 * 1.05, 13 * 1.05, 38, 9]);
   });
 });
