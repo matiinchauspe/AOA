@@ -54,7 +54,7 @@ function crownStrip(plan: Plan): Pt[][] {
 export function wheel(way: Way, side: -1 | 1) {
   return {
     mid: (i: number) => side * 0.17 + (drift(i * STEP * 0.7, way.seed + side * 2) - 0.5) * 0.07,
-    worn: (i: number) => (i * STEP < 0.5 ? 0 : Math.min(1, Math.max(0, (drift(i * STEP * 0.75, way.seed + side * 6.6) - 0.42) * 4))),
+    worn: (i: number) => (i * STEP < 0.5 ? 0 : Math.min(1, Math.max(0, (drift(i * STEP * 1.6, way.seed + side * 6.6) - 0.46) * 5))),
   };
 }
 
