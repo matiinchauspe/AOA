@@ -8,7 +8,7 @@ import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { campsOf, siteCampProps, withCamps } from "./camps";
 import { carryFor, type Carry } from "./carry";
-import { gameProps, mineMouth, siteProps } from "./siteprops";
+import { gameProps, mineLights, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, FINE_ZOOM, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
@@ -502,7 +502,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   }
   siteProps(worked.values(), visible).forEach((prop) => stand(prop));
   siteCampProps(campsOf(village).values(), visible).forEach((prop) => stand(prop));
-  for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push({ kind: "mine", at: mineMouth(site), radius: 34 });
+  for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) early.push(...mineLights(site));
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i, item.kind === "bush" && blowing && zoom >= WIND_ZOOM ? leanAt(item.x, item.y, seconds, SWAY.bush) : 0));
   });

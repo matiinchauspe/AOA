@@ -32,6 +32,7 @@ export interface LightSource {
   alpha?: number;
   rgb?: string;
   squash?: number;
+  soft?: true;
 }
 
 /** `k` is how open the roof is. */
@@ -123,7 +124,7 @@ export function skyList(input: SkyInput): SkyItem[] {
       const role = TELLING.has(of) ? INFORMATION : drop(of === "firefly" ? 1 : 4);
       items.push({ kind: "glow", slot: "screen", of, at: [sx, sy], radius: rr, alpha, rgb, squash, haze: haze > 0 ? { radius: reach, alpha: haze } : undefined, soft, ...role });
     };
-    for (const { kind, at, radius: r, haze, alpha, rgb, squash } of input.lights) spot(kind, at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
+    for (const { kind, at, radius: r, haze, alpha, rgb, squash, soft } of input.lights) spot(kind, at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true, soft);
     for (const f of bugs) spot("firefly", iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
     items.push({ kind: "lamps", slot: "screen", radius: 14 * zoom, alpha: 0.55 * n, rgb: "255,205,120", ...drop(4) });
     for (const post of input.posts) {
