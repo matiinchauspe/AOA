@@ -1,6 +1,6 @@
 import { noise } from "./colors";
 import { AVENUE_HALF, KERB_OUT, type Mouth, type Plan } from "./roadplan";
-import { at, fitted, lengthOf, polyOp, ribbon, soften, Stones, type TilePt } from "./roadshapes";
+import { at, fitted, lengthOf, polyOp, ribbon, soften, Stones, trim, type TilePt } from "./roadshapes";
 import { onPaving } from "./squarepaving";
 import type { SurfaceOp } from "./surface";
 
@@ -37,13 +37,14 @@ function slabs(plan: Plan, stones: Stones): void {
   }
 }
 
+const SILL = 0.24;
+
 /** A course of larger stones along the island's edge, where the avenue runs off it. */
 function sill(plan: Plan, stones: Stones): void {
-  const size = 0.24;
   for (const flip of [false, true]) {
-    for (let s = flip ? 0.03 : size + 0.03, k = flip ? 50 : 0; s < 1; k++) {
-      const long = size * (1.2 + noise(k * 3.1) * 0.9);
-      const [a, b, near, far] = [plan.radius - s, plan.radius - s - long + 0.025, plan.radius - 0.02, plan.radius - size * (0.95 + noise(k * 1.7) * 0.2)];
+    for (let s = flip ? 0.03 : SILL + 0.03, k = flip ? 50 : 0; s < 1; k++) {
+      const long = SILL * (1.2 + noise(k * 3.1) * 0.9);
+      const [a, b, near, far] = [plan.radius - s, plan.radius - s - long + 0.025, plan.radius - 0.02, plan.radius - SILL * (0.95 + noise(k * 1.7) * 0.2)];
       const box = [{ x: a, y: near }, { x: b, y: near }, { x: b, y: far }, { x: a, y: far }];
       stones.add(soften(flip ? box.map((p) => ({ x: p.y, y: p.x })) : box, 0.12), noise(k * 2.3), 1.6);
       s += long;
@@ -80,9 +81,12 @@ export function kerb(plan: Plan): Stones {
   const stones: { depth: number; poly: TilePt[]; pick: number; rise: number }[] = [];
   const lay = (s0: number, s1: number, side: -1 | 1, inner: number, outer: number, rise: number, pick: number) => {
     const mid = at(avenue, (s0 + s1) / 2, side * inner);
-    if (onPaving(mid) || Math.max(mid.x, mid.y) > radius - 0.3) return;
+    if (onPaving(mid)) return;
     const shape = [{ x: s0, y: side * inner }, { x: s1, y: side * inner }, { x: s1, y: side * outer }, { x: s0, y: side * outer }];
-    const poly = soften(shape, 0.08).map((q) => at(avenue, q.x, q.y));
+    // The kerb butts against the sill along the island's edge.
+    const short = radius - SILL * 1.1;
+    const poly = trim(trim(soften(shape, 0.08).map((q) => at(avenue, q.x, q.y)), 1, 0, short), 0, 1, short);
+    if (poly.length < 3) return;
     stones.push({ depth: mid.x + mid.y, poly, pick, rise });
   };
   const length = lengthOf(avenue);

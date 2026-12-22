@@ -7,7 +7,7 @@ import { roadsOf, type Spot } from "./roads";
 import { wheel } from "./lanepaint";
 import { KERB_OUT, owned, planOf, type Plan } from "./roadplan";
 import { band, gap, rag, ribbon, STEP as SAMPLE, trim, type TilePt, type Way } from "./roadshapes";
-import { offPaving, stonesAlong } from "./squarepaving";
+import { offPaving, onPaving, stonesAlong } from "./squarepaving";
 import { reliefOps, trace, type SurfaceOp } from "./surface";
 
 export interface WornPath {
@@ -73,9 +73,11 @@ function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
 /** Loose flags lie this far past the Square's outline. */
 const LOOSE_FLAGS = 0.3;
 
-/** The Square's edge is round, so earth is pushed back out past it instead of cut by a line. */
-const cutAt = (edges: readonly Edge[], layer: Layer) => (poly: TilePt[], i: number) =>
-  edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map((p) => offPaving(p, LOOSE_FLAGS));
+/** The Square's edge is round, so earth is pushed back out past it instead of cut by a line. A piece wholly inside goes: pushed out, it would smear a crescent along the edge. */
+const cutAt = (edges: readonly Edge[], layer: Layer) => (poly: TilePt[], i: number) => {
+  if (poly.every((p) => onPaving(p, LOOSE_FLAGS))) return [];
+  return edges.reduce((cut, { p, n, from, off }) => (i < from ? cut : trim(cut, -n.x, -n.y, -(n.x * p.x + n.y * p.y + off(layer)))), poly).map((p) => offPaving(p, LOOSE_FLAGS));
+};
 
 function worn(plan: Plan, way: Way, wear: number): WornPath {
   const to = way.pts.length - 1;
