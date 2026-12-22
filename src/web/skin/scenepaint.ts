@@ -209,7 +209,7 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
   ctx.restore();
 }
 
-/** Only a closed building with no scaffold, which paints from its workshop and four flags, and a tree, which paints from itself and its lean, are still. */
+/** A tree and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
