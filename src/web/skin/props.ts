@@ -20,7 +20,7 @@ export interface Prop {
   foot?: { x0: number; y0: number; x1: number; y1: number };
   /** The quality step that leaves it out. Without one it is information, drawn at every step. */
   drop?: 2 | 4;
-  /** Set on a prop that never changes, so its drawing is kept from one frame to the next. */
+  /** Names everything the painter reads: while it holds, the drawing is kept and the painter is not run. */
   still?: string;
 }
 

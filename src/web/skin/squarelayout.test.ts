@@ -110,12 +110,11 @@ describe("the Town Square's furniture", () => {
     expect(ROPES).toHaveLength(3);
   });
 
-  test("only water and bunting are ever dropped, and only the still stone keeps its drawing", () => {
-    const at = plazaProps(0);
-    expect(at.filter((p) => p.drop !== undefined).map((p) => p.drop).sort()).toEqual([2, 2, 4, 4, 4]);
-    for (const prop of at) if (prop.drop !== undefined) expect(prop.still).toBeUndefined();
-    const keys = at.flatMap((p) => (p.still ? [p.still] : []));
-    expect(new Set(keys).size).toBe(keys.length);
+  test("only water and bunting are ever dropped", () => {
+    expect(plazaProps(0).filter((p) => p.drop !== undefined).map((p) => p.drop).sort()).toEqual([2, 2, 4, 4, 4]);
+  });
+
+  test("every prop keeps its drawing for as long as its key holds, so a still frame paints none", () => {
     const drawn = (now: number) =>
       plazaProps(now).map((prop) => {
         const calls: string[] = [];
@@ -123,9 +122,11 @@ describe("the Town Square's furniture", () => {
         prop.draw(ctx as unknown as Draw2D);
         return { still: prop.still, calls: calls.join(";") };
       });
-    const later = drawn(1234);
-    drawn(0).forEach((first, i) => {
-      if (first.still) expect(later[i]!.calls, first.still).toBe(first.calls);
+    const first = drawn(0);
+    expect(first.filter((p) => !p.still)).toEqual([]);
+    expect(new Set(first.map((p) => p.still)).size).toBe(first.length);
+    drawn(1234).forEach((later, i) => {
+      if (later.still === first[i]!.still) expect(later.calls, later.still).toBe(first[i]!.calls);
     });
   });
 });

@@ -70,13 +70,14 @@ const basket = (x: number, y: number, fruit: string) => standing({ x, y }, box(x
 /** Still stone and moving water are separate props, so the water drops without taking the basin with it. */
 function fountain(now: number): Prop[] {
   const foot = box(0, 0, FOUNTAIN_REACH);
-  const part = (i: number, draw: (ctx: Ctx) => void, water = false): Prop => ({ depth: 0.3 + i * 0.001, draw, foot, ...(water ? { drop: WATER_STEP } : {}) });
+  const part = (i: number, draw: (ctx: Ctx) => void): Prop => ({ depth: 0.3 + i * 0.001, draw, foot });
+  const water = (i: number, draw: (ctx: Ctx) => void): Prop => ({ ...part(i, draw), drop: WATER_STEP, still: `square|water${i}|${now}` });
   return [
     { ...part(0, (ctx) => {
       t.basin(ctx, 0, 0, 43, 16, STONE, 4);
       for (const [mx, my, r] of [[-34, 3, 5], [-29, 8, 4], [20, 13, 5], [27, 10, 3.4]] as const) ellipse(ctx, mx, my, r, r * 0.5, "rgba(96,132,58,.85)");
     }), still: "square|basin", cast: { kind: "blob", x: 0, y: 0, reach: 1.3, half: 42 } },
-    part(1, (ctx) => t.ripples(ctx, 0, -13.5, 12, 33, now), true),
+    water(1, (ctx) => t.ripples(ctx, 0, -13.5, 12, 33, now)),
     { ...part(2, (ctx) => {
       t.drum(ctx, 0, -11, { r0: 13, r1: 13, z0: 0, z1: 6, color: t.shade(STONE, 0.92), sides: 2 });
       t.drum(ctx, 0, -11, { r0: 10, r1: 9, z0: 6, z1: 42, color: STONE, sides: 2, courses: 5, blocks: 4 });
@@ -90,9 +91,9 @@ function fountain(now: number): Prop[] {
         ellipse(ctx, s * 5.8, -33, 1.2, 1.4, "#2a2018");
       }
     }), still: "square|pillar" },
-    part(3, (ctx) => {
+    water(3, (ctx) => {
       for (const s of [-1, 1]) t.spout(ctx, [s * 6, -32], [s * 20, -8], 2, 3.4, now, s);
-    }, true),
+    }),
   ];
 }
 
@@ -114,13 +115,14 @@ export function plazaProps(now: number): Prop[] {
       foot: { x0: STALL.x - 0.1, y0: STALL.y - 0.1, x1: STALL.x + STALL.w + 0.1, y1: STALL.y + STALL.d + 0.1 },
       cast: { kind: "blob", x: STALL.x + STALL.w / 2, y: STALL.y + STALL.d / 2, reach: 1, half: 24 },
     },
-    { ...standing(SELLER_AT, box(SELLER_AT.x, SELLER_AT.y, 0.25, 0.14), 0.6, 8, seller), still: undefined },
+    { ...standing(SELLER_AT, box(SELLER_AT.x, SELLER_AT.y, 0.25, 0.14), 0.6, 8, seller), still: `square|seller|${now}` },
     ...POLES.map((p, i) => standing(p, POLE_FEET[i]!, 1.1, 5, (ctx) => t.pole(ctx, p.x, p.y, POLE_H))),
     ...ROPES.map(([from, to], i): Prop => ({
       depth: Math.max(0.31, POLES[i]!.x + POLES[i]!.y + 0.01),
       draw: (ctx) => t.bunting(ctx, from, to, ROPE_SAG, now, i * 2),
       foot: POLE_FEET[i]!,
       drop: BUNTING_STEP,
+      still: `square|rope${i}|${now}`,
     })),
     standing(BOARD_AT, { x0: BOARD_AT.x - 0.1, y0: BOARD_AT.y - 0.15, x1: BOARD_AT.x + 1.1, y1: BOARD_AT.y + 0.2 }, 0.7, 14, (ctx) => t.noticeBoard(ctx, BOARD_AT.x, BOARD_AT.y)),
     cask(4.16, -0.8),
