@@ -33,7 +33,7 @@ export function headsOf(post: Post): Head[] {
   return [{ u: sideOf(post) * 14, v: 26, s: 1.18 }];
 }
 
-/** A square block seen from its front corner, `r0` half wide at the bottom and `r1` at the top; the left side takes the light. */
+/** Seen from its front corner; `r0` and `r1` are the half widths at bottom and top. */
 function block(ctx: Draw2D, p: At, v0: number, r0: number, v1: number, r1: number, color: string) {
   const [f0, f1] = [v0 - r0 / 2, v1 - r1 / 2];
   fp(ctx, [p(-r0, v0), p(0, f0), p(0, f1), p(-r1, v1)], shade(color, 1.04), LINE, 0.8);

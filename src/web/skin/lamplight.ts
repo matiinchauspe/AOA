@@ -17,7 +17,7 @@ export interface LampGlow {
   soft?: true;
 }
 
-/** A pool on the ground, a halo round the lanterns and a core inside each glass, so the light reads as coming from the lamp. */
+/** The cores sit inside the glass so the light reads as coming from the lamp. */
 export function lampGlows(post: Post, night: number): LampGlow[] {
   const [x, y] = iso(post.x, post.y);
   const heads = headsOf(post);
