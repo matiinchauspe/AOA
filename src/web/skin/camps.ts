@@ -1,16 +1,11 @@
 import { spotOf, type Resource } from "../../model/pockets";
 import type { Village } from "../../model/village";
-import { fp, seg, solid } from "./buildings";
 import { hash } from "./colors";
-import { chopBlock, stonePile } from "./goods";
-import { iso, type Pt } from "./iso";
+import type { Pt } from "./iso";
 import { FORGE_BODY, FORGE_YARD, keepClear } from "./layout";
-import { barrel, cart, crate, woodpile, type Keep, type Prop } from "./props";
+import type { Keep } from "./props";
 import { strokesOf, type Spot } from "./roads";
 import { allPockets, sitesOf } from "./sites";
-import type { Draw2D } from "./draw2d";
-
-type Ctx = Draw2D;
 
 export interface Box {
   x0: number;
@@ -125,81 +120,4 @@ export function dropOf(camp: Camp, n: number): Spot {
 
 export function withCamps(keep: Keep, village: Village): Keep {
   return { strokes: keep.strokes, bodies: [...keep.bodies, ...[...campsOf(village).values()].map((c) => c.box)] };
-}
-
-const casting = (x: number, y: number, reach: number, half: number) => ({ kind: "blob" as const, x, y, reach, half });
-
-function leanTo(ctx: Ctx, x: number, y: number) {
-  const w = 1.1;
-  const d = 0.7;
-  for (const [px, py, h] of [[x, y, 30], [x + w, y, 30], [x, y + d, 22], [x + w, y + d, 22]] as const) solid(ctx, px - 0.04, py - 0.04, 0, 0.08, 0.08, h, "#5a3b24");
-  fp(ctx, [iso(x - 0.1, y - 0.1, 30), iso(x + w + 0.1, y - 0.1, 30), iso(x + w + 0.1, y + d + 0.15, 22), iso(x - 0.1, y + d + 0.15, 22)], "#a8844f", "rgba(40,25,10,.5)");
-  ctx.strokeStyle = "rgba(60,40,20,.4)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let u = 0.2; u < w; u += 0.25) seg(ctx, iso(x + u, y - 0.1, 30), iso(x + u, y + d + 0.15, 22));
-  ctx.stroke();
-}
-
-function boat(ctx: Ctx, x: number, y: number) {
-  solid(ctx, x - 0.5, y - 0.16, 3, 1, 0.32, 5, "#7a5a3a");
-  fp(ctx, [iso(x - 0.42, y - 0.1, 8), iso(x + 0.42, y - 0.1, 8), iso(x + 0.42, y + 0.1, 8), iso(x - 0.42, y + 0.1, 8)], "#4a3320");
-}
-
-function deck(ctx: Ctx, box: Box) {
-  const x = box.x0 + 0.05;
-  const y = box.y0 + 0.05;
-  const w = box.x1 - box.x0 - 0.1;
-  const d = box.y1 - box.y0 - 0.1;
-  solid(ctx, x, y, 0, w, d, 2, "#9a7a52");
-  ctx.strokeStyle = "rgba(50,30,15,.35)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let u = 0.3; u < w; u += 0.3) seg(ctx, iso(x + u, y, 2), iso(x + u, y + d, 2));
-  ctx.stroke();
-}
-
-function dryingRack(ctx: Ctx, x: number, y: number) {
-  const w = 0.7;
-  solid(ctx, x - 0.03, y - 0.03, 0, 0.06, 0.06, 22, "#5a3b24");
-  solid(ctx, x + w - 0.03, y - 0.03, 0, 0.06, 0.06, 22, "#5a3b24");
-  solid(ctx, x - 0.06, y - 0.03, 22, w + 0.12, 0.06, 2, "#4a3020");
-  fp(ctx, [iso(x + 0.08, y, 21), iso(x + w - 0.08, y, 21), iso(x + w - 0.12, y, 7), iso(x + w / 2, y, 5), iso(x + 0.12, y, 7)], "#a2734a", "rgba(60,35,15,.6)");
-  fp(ctx, [iso(x + 0.25, y, 17), iso(x + w - 0.25, y, 17), iso(x + w / 2, y, 11)], "rgba(70,40,20,.35)");
-}
-
-function patch(ctx: Ctx, box: Box) {
-  fp(ctx, [iso(box.x0 - 0.15, box.y0 - 0.15), iso(box.x1 + 0.15, box.y0 - 0.15), iso(box.x1 + 0.15, box.y1 + 0.15), iso(box.x0 - 0.15, box.y1 + 0.15)], "rgba(150,125,85,.55)");
-}
-
-/** Drawn live, like a site's rock: no canvas is allocated when the layout changes. */
-export function siteCampProps(camps: Iterable<Camp>, seen: (p: Pt) => boolean): Prop[] {
-  const props: Prop[] = [];
-  for (const { at, box, kind } of camps) {
-    if (!seen(iso(at.x, at.y))) continue;
-    const put = (x: number, y: number, draw: (ctx: Ctx, x: number, y: number) => void, cast = casting(x, y, 0.3, 6)) => props.push({ depth: x + y, draw: (ctx) => draw(ctx, x, y), cast });
-    props.push({ depth: box.x0 + box.y0 - 1, draw: (ctx) => patch(ctx, box), foot: box });
-    if (kind === "dock") {
-      props.push({ depth: box.x0 + box.y0 - 0.5, draw: (ctx) => deck(ctx, box) });
-      put(at.x - 0.55, at.y - 0.2, (ctx, x, y) => crate(ctx, x, y, 2));
-      put(at.x - 0.55, at.y + 0.3, (ctx, x, y) => crate(ctx, x, y, 2));
-      put(at.x + 0.7, at.y - 0.35, barrel);
-      put(at.x + 0.25, at.y + 0.35, boat, casting(at.x + 0.25, at.y + 0.35, 0.2, 7));
-      continue;
-    }
-    props.push({ depth: at.x - 0.55 + at.y - 0.5, draw: (ctx) => leanTo(ctx, at.x - 1, at.y - 0.75), cast: casting(at.x - 0.45, at.y - 0.4, 0.5, 14) });
-    if (kind === "lumber") {
-      put(at.x + 0.55, at.y - 0.3, woodpile);
-      put(at.x - 0.5, at.y + 0.45, chopBlock);
-      put(at.x + 0.55, at.y + 0.45, crate);
-    } else if (kind === "post") {
-      put(at.x + 0.15, at.y + 0.35, dryingRack, casting(at.x + 0.5, at.y + 0.35, 0.4, 10));
-      put(at.x + 0.7, at.y - 0.3, crate);
-    } else {
-      put(at.x + 0.55, at.y - 0.2, stonePile);
-      put(at.x - 0.45, at.y + 0.45, cart);
-      put(at.x + 0.7, at.y + 0.45, barrel);
-    }
-  }
-  return props;
 }

@@ -5,7 +5,7 @@ import { sceneList, type Frame, type Picks, type SceneState } from "./scenelist"
 import { paintScene } from "./scenepaint";
 
 export { LOD_ZOOM, type Labels, type Picks, type SceneState } from "./scenelist";
-export { SIGN_INK } from "./scenepaint";
+export { SIGN_INK } from "./welcomeboard";
 
 export interface View extends Frame {
   dpr: number;
