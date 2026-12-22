@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { parseBoard } from "../../model/board";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
+import type { Draw2D } from "./draw2d";
+import { iso } from "./iso";
 import { OVEN, SELLER_AT, STALL, squareSpot } from "./layout";
 import { roadsOf } from "./roads";
+import { onPaving, squareOutline } from "./squarepaving";
+import { surfaceOps } from "./surface";
+import { drawWornPaths, wornPaths } from "./wear";
 import { skirtFountain } from "./walks";
 
 const village = (n: number): Village =>
@@ -45,5 +50,36 @@ describe("the Town Square layout", () => {
       }
     }
     expect(crossed).toEqual([]);
+  });
+});
+
+describe("the Town Square paving", () => {
+  test("lies over the roads and the Forge yard as far as its outline, which roads can read", () => {
+    const v = village(10);
+    const ops = surfaceOps(v, false);
+    const stones = ops.flatMap((op) => (op.op === "poly" ? op.polys : []));
+    expect(ops.at(-1)!.op).toBe("poly");
+    expect(stones.length).toBeGreaterThan(200);
+    const reach = squareOutline.map((p) => Math.hypot(p.x, p.y));
+    expect(Math.min(...reach)).toBeGreaterThan(3.9);
+    expect(Math.max(...reach)).toBeLessThan(4.6);
+    for (const at of [{ x: 0, y: 0 }, STALL, SELLER_AT, { x: OVEN.x + OVEN.w, y: OVEN.y + OVEN.d }, squareSpot(17)]) expect(onPaving(at)).toBe(true);
+    expect(surfaceOps(v, false)).toBe(ops);
+  });
+});
+
+describe("wear around the Town Square", () => {
+  test("no earth is bared over the stones: lanes stop at the edge, and the Forge's way shows as polished stone", () => {
+    const v = village(20);
+    const worn: Village = { ...v, memory: { wear: Object.fromEntries(v.workshops.map((w) => [w.project, 1])), lastActive: {} } };
+    const lanes = wornPaths(worn).filter((path) => path.kind === "lane");
+    expect(lanes.length).toBeGreaterThan(0);
+    for (const { pts } of lanes) for (const [sx, sy] of pts) expect(onPaving({ x: (sx / 32 + sy / 16) / 2, y: (sy / 16 - sx / 32) / 2 })).toBe(false);
+    const drawn: string[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (held, key) => (key in held ? held[key as string] : () => {}), set: (_, key, value) => (drawn.push(`${String(key)} ${value}`), true) });
+    drawWornPaths(ctx as unknown as Draw2D, [{ kind: "footpath", pts: [iso(-4.4, 0), iso(0, 0)], wear: 1 }], false);
+    const colours = drawn.filter((line) => line.startsWith("fillStyle") || line.startsWith("strokeStyle"));
+    expect(colours.length).toBeGreaterThan(0);
+    for (const sand of ["196,170,120", "222,200,150", "240,226,184"]) expect(colours.join()).not.toContain(sand);
   });
 });

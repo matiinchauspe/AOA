@@ -55,6 +55,9 @@ function paintOps(g: Graphics, ops: readonly SurfaceOp[]) {
       g.stroke({ width: op.width, color: op.color, cap: "round", join: "round" });
     } else if (op.op === "plot") {
       g.poly(flat(plotCorners(op))).fill(op.fill);
+    } else if (op.op === "poly") {
+      for (const pts of op.polys) g.poly(flat(pts));
+      g.fill(op.fill);
     } else {
       const { stride, rx, ry, dx, dy } = op;
       for (const run of op.runs) {

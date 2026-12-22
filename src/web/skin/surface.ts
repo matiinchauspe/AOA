@@ -1,8 +1,9 @@
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
-import { FORGE_YARD, SQUARE_HALF } from "./layout";
+import { FORGE_YARD } from "./layout";
 import { roadsOf, type Roads, type Spot } from "./roads";
+import { squarePaving } from "./squarepaving";
 import { sitesOf, trailStart, type Site } from "./sites";
 
 type Class = "trail" | "path" | "lane" | "avenue";
@@ -176,14 +177,14 @@ function netOf(roads: Roads, sites: Map<string, Site>): Net {
   return net;
 }
 
-const squareStones = pave(-SQUARE_HALF, -SQUARE_HALF, SQUARE_HALF * 2, SQUARE_HALF * 2);
 const yardStones = pave(FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1 - FORGE_YARD.x0, FORGE_YARD.y1 - FORGE_YARD.y0);
 
 export type SurfaceOp =
   | { op: "stroke"; roads: readonly Road[]; width: number; color: string; dash: readonly number[] }
   /** Stride 2 reads centres, 3 adds a radius, 4 adds both radii. */
   | { op: "stamp"; runs: readonly (readonly number[])[]; stride: 2 | 3 | 4; fill: string; rx: number; ry: number; dx: number; dy: number }
-  | { op: "plot"; x0: number; y0: number; x1: number; y1: number; fill: string };
+  | { op: "plot"; x0: number; y0: number; x1: number; y1: number; fill: string }
+  | { op: "poly"; polys: readonly (readonly Pt[])[]; fill: string };
 
 const strokeOp = (roads: readonly Road[], width: number, color: string, dash: readonly number[] = []): SurfaceOp => ({ op: "stroke", roads, width, color, dash });
 const stampOp = (runs: readonly (readonly number[])[], stride: 2 | 3 | 4, fill: string, rx: number, ry: number, dx = 0, dy = 0): SurfaceOp => ({ op: "stamp", runs, stride, fill, rx, ry, dx, dy });
@@ -256,13 +257,10 @@ export function surfaceOps(village: Village, lod: boolean): readonly SurfaceOp[]
   opsCache.set(net, cached);
   const slot = (lod ? 2 : 0) + (yard ? 1 : 0);
   if (cached[slot]) return cached[slot];
-  const near = SQUARE_HALF + 0.25;
   const ops = [
     ...roadOps(net, lod),
-    plotOp(-near, -near, near, near, "#7d7262"),
-    plotOp(-SQUARE_HALF, -SQUARE_HALF, SQUARE_HALF, SQUARE_HALF, "#7f7564"),
-    ...stonesOps(squareStones, lod),
     ...(yard ? [plotOp(FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1, FORGE_YARD.y1, "#62584a"), ...stonesOps(yardStones, lod)] : []),
+    ...squarePaving({ lod, yard }),
   ];
   cached[slot] = ops;
   return ops;
