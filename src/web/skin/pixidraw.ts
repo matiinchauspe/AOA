@@ -207,8 +207,9 @@ export class PixiDraw implements Draw2D {
    * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
    * A `key` must name everything the painter reads: while it and the curve flattening step hold, the painter is not run.
    * `passing` says the key changes within a few frames, so curves one step off are kept until it does.
+   * `batched` is for a still item of many small shapes: from 400 vertices Pixi would give its `Graphics` a draw call of its own.
    */
-  paint(draw: (ctx: this) => void, key?: string, passing = false) {
+  paint(draw: (ctx: this) => void, key?: string, passing = false, batched = false) {
     const segment = this.into();
     const memo = key === undefined ? undefined : this.memos.get(key);
     const slack = passing ? 1.5 : 1;
@@ -242,7 +243,7 @@ export class PixiDraw implements Draw2D {
       this.kept.push(held.root);
     } else {
       const root = new Container();
-      build(nodes, root);
+      build(nodes, root, batched);
       held = { nodes, root, frame: this.frame };
       if (list) list.push(held);
       else this.held.set(hash, [held]);
@@ -833,10 +834,11 @@ function same(a: readonly Node[], b: readonly Node[]): boolean {
   return true;
 }
 
-function build(nodes: readonly Node[], into: Container) {
+function build(nodes: readonly Node[], into: Container, batched: boolean) {
   for (const node of nodes) {
     if (node.k === "g") {
       const g = new Graphics();
+      if (batched) g.context.batchMode = "batch";
       for (const cmd of node.cmds) {
         if (cmd.k === "fill") {
           for (const pts of cmd.polys) g.poly(pts, true);
@@ -862,7 +864,7 @@ function build(nodes: readonly Node[], into: Container) {
       const holder = new Container();
       holder.addChild(mask);
       holder.mask = mask;
-      build(node.kids, holder);
+      build(node.kids, holder, batched);
       into.addChild(holder);
     } else {
       const sprite = new Sprite(node.texture);
