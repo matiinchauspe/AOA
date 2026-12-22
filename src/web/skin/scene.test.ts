@@ -496,6 +496,14 @@ describe("a quality step turns decoration off, never information", () => {
       expect(wearAt({ ...village, memory: { wear: {}, lastActive: { [shop.project]: 1 } } }, 0.78, 0)).toEqual([]);
     });
 
+    test("are not repainted across still frames, only when the wear or the look changes", () => {
+      const keyOf = (from: Village, zoom: number) => stillKeyOf(wearAt(from, zoom, 0)[0] as Extract<SceneItem, { kind: "path-wear" }>);
+      expect(keyOf(worn, 0.78)).toBeDefined();
+      expect(keyOf(worn, 0.8)).toBe(keyOf(worn, 0.78)!);
+      expect(keyOf(worn, 0.25)).not.toBe(keyOf(worn, 0.78)!);
+      expect(keyOf({ ...worn, memory: { wear: { [shop.project]: 1 }, lastActive: {} } }, 0.78)).not.toBe(keyOf(worn, 0.78)!);
+    });
+
     test("drop to the cheap look when zoomed far out", () => {
       const lod = (zoom: number) => (wearAt(worn, zoom, 0)[0] as Extract<SceneItem, { kind: "path-wear" }>).lod;
       expect(lod(0.25)).toBe(true);

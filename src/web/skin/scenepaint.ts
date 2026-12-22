@@ -22,7 +22,7 @@ import { drawSmoke } from "./smoke";
 import { drawWeeds, patchesOf } from "./weeds";
 import { drawReeds } from "./paintwater";
 import { paintGround, tree } from "./terrain";
-import { drawWornPaths } from "./wear";
+import { drawWornPaths, type WornPath } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -195,9 +195,20 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
   ctx.restore();
 }
 
-/** A tree, a lamp post and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
+const wearIds = new WeakMap<readonly WornPath[], number>();
+let wearSeen = 0;
+
+/** `wornPaths` hands one array to every frame of a village, so the array stands for what it holds. */
+function wearIdOf(paths: readonly WornPath[]): number {
+  let id = wearIds.get(paths);
+  if (id === undefined) wearIds.set(paths, (id = ++wearSeen));
+  return id;
+}
+
+/** Worn paths, a tree, a lamp post and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "prop") return item.prop.still;
+  if (item.kind === "path-wear") return `path-wear|${wearIdOf(item.paths)}|${item.lod}`;
   if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
   if (item.kind === "lantern") return `lantern|${item.at.x}|${item.at.y}|${item.at.kind}|${item.lit}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
