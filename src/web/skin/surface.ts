@@ -6,7 +6,7 @@ import { crownTuftOps, doorstepOps, earthOps, pebbleOps, spillOps, treadOps, ver
 import { FORGE_YARD } from "./layout";
 import { planOf, type Plan } from "./roadplan";
 import { standing } from "./roadshapes";
-import { squarePaving } from "./squarepaving";
+import { squareFlags, squarePaving } from "./squarepaving";
 
 const TONES = ["#b2a893", "#a89e8a", "#bbb19c", "#a0957f"] as const;
 const TONE_CUTS = [0.3, 0.6, 0.85];
@@ -53,8 +53,10 @@ function roadOps(plan: Plan, lod: boolean): SurfaceOp[] {
 }
 
 /** The ground's small relief again, for whatever is laid over the ground not to veil it. */
-export function reliefOps(plan: Plan): SurfaceOp[] {
-  return standing([...pebbleOps(plan, false), ...kerb(plan).ops(false), ...spillOps(plan, false), ...doorstepOps(plan, false), ...vergeOps(plan, false)]);
+export function reliefOps(plan: Plan, yard: boolean): SurfaceOp[] {
+  const road = standing([...pebbleOps(plan, false), ...kerb(plan).ops(false), ...spillOps(plan, false), ...doorstepOps(plan, false), ...vergeOps(plan, false)]);
+  // The Square's loose flags lie over the lanes' ends; only its solid colours come out the same twice.
+  return [...road, ...squareFlags({ lod: false, yard }).filter((op) => op.op === "poly" && op.fill.startsWith("#"))];
 }
 
 const opsCache = new WeakMap<Plan, SurfaceOp[][]>();

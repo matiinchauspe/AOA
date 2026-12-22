@@ -134,7 +134,7 @@ export function wornPaths(village: Village): WornPath[] {
     const w = level(onSlot.get(slot) ?? 0);
     if (w > 0) out.push(worn(plan, plan.ways[i]!, w));
   });
-  if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan) });
+  if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan, village.workshops.some((w) => w.inForge)) });
   const step = roads.footpaths[0];
   if (step && level(forge) > 0) out.push({ kind: "footpath", pts: [step[0], step[1]].map((p) => iso(p.x, p.y)), wear: level(forge) });
   cache.set(village, out);

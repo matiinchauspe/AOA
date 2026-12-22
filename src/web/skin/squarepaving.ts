@@ -178,8 +178,8 @@ export function stonesAlong(from: TilePt, to: TilePt, reach: number): Pt[][] {
     .map(({ corners }) => soften(px(corners), CUT));
 }
 
-/** `lod`: the far view, where fine detail is not worth its geometry. */
-export function squarePaving({ lod, yard }: { lod: boolean; yard: boolean }): SurfaceOp[] {
+/** The flags and the grass between them, without the bed they are laid on. */
+export function squareFlags({ lod, yard }: { lod: boolean; yard: boolean }): SurfaceOp[] {
   const floor = new Floor(lod);
   const greens: Pt[][][] = [[], [], []];
   for (const { at, corners, i } of laid(yard)) {
@@ -193,14 +193,17 @@ export function squarePaving({ lod, yard }: { lod: boolean; yard: boolean }): Su
       greens[i % 3]!.push(...tuft(corner, i, 0.75 + noise(i) * 0.4));
     }
   }
+  return [...floor.ops(), ...(lod ? [] : ["#5c8f3a", "#6fa648", "#86b558"].map((green, i) => polyOp(greens[i]!, green))), ...(lod ? [] : creepingGrass(squareOutline, 4, 0.14))];
+}
+
+/** `lod`: the far view, where fine detail is not worth its geometry. */
+export function squarePaving(view: { lod: boolean; yard: boolean }): SurfaceOp[] {
   return [
     polyOp([px(grown(squareOutline, 1.07))], "rgba(104,92,48,.28)"),
     polyOp([px(grown(squareOutline, 1.03))], "rgba(110,96,54,.5)"),
     polyOp([px(squareOutline)], "#6f7440"),
     polyOp([px(around(48, (a) => wornReach(a) * 0.72))], "#76694a"),
-    ...floor.ops(),
-    ...(lod ? [] : ["#5c8f3a", "#6fa648", "#86b558"].map((green, i) => polyOp(greens[i]!, green))),
-    ...(lod ? [] : creepingGrass(squareOutline, 4, 0.14)),
+    ...squareFlags(view),
   ];
 }
 
