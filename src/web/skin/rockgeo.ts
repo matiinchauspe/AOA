@@ -1,4 +1,4 @@
-// Rock as stacks of rings in tiles: each ring is a closed outline at some height, the faces between two rings are shaded by their normal.
+// Rock is a stack of rings in tiles, and the faces between two rings are shaded by their normal.
 import { mixHex, noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
@@ -195,7 +195,7 @@ const centre = (ring: Ring): P3 => {
 
 const mix3 = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-/** A point on the side seen by the camera: `s` 0 at the left of the screen, 1 at the right; `v` counts rings from the ground. */
+/** On the camera's side: `s` 0 is screen left, 1 screen right; `v` counts rings up. */
 export function onSide(stack: readonly Ring[], s: number, v: number): Pt {
   const n = stack[0]!.length;
   const u = (((0.375 - 0.5 * s) * n) % n + n) % n;
