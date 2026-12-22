@@ -5,6 +5,7 @@ import { drawFarFigure, drawFigure } from "./figure";
 import { drawForge, drawLeanTo, drawPlaque } from "./forge";
 import type { GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
+import { drawLampPost } from "./lamppost";
 import { drawScaffold, drawLevelUpLabel } from "./levelup";
 import type { Gate } from "./layout";
 import { drawMarks } from "./marks";
@@ -77,21 +78,6 @@ function drawSignpost(ctx: Draw2D, at: Spot) {
     ctx.lineWidth = 0.7;
     ctx.stroke();
   }
-}
-
-function drawLantern(ctx: Draw2D, at: Spot, lit: boolean) {
-  const [px, py] = iso(at.x, at.y);
-  ctx.beginPath();
-  ctx.ellipse(px + 1, py, 5, 2, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.3)";
-  ctx.fill();
-  ctx.fillStyle = "#5a3b24";
-  ctx.fillRect(px - 1.3, py - 34, 2.6, 34);
-  ctx.fillStyle = lit ? "#ffd27a" : "#d9c38e";
-  ctx.fillRect(px - 3.5, py - 42, 7, 9);
-  ctx.strokeStyle = "#2b2520";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(px - 3.5, py - 42, 7, 9);
 }
 
 function drawGate(ctx: Draw2D, gate: Gate) {
@@ -209,9 +195,10 @@ function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, ho
   ctx.restore();
 }
 
-/** A tree and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
+/** A tree, a lamp post and a closed, unscaffolded building paint from their key's parts alone; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
+  if (item.kind === "lantern") return `lantern|${item.at.x}|${item.at.y}|${item.at.kind}|${item.lit}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
   const { lit, lod, fine, highlight } = item.look;
   return `building|${JSON.stringify(item.workshop)}|${lit}|${lod}|${fine}|${highlight}`;
@@ -251,7 +238,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
 function paintStanding(ctx: Draw2D, item: Standing, glows: number[] | undefined) {
   switch (item.kind) {
     case "lantern":
-      return drawLantern(ctx, item.at, item.lit);
+      return drawLampPost(ctx, item.at, item.lit);
     case "signpost":
       return drawSignpost(ctx, item.at);
     case "gate":
