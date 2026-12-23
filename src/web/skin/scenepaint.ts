@@ -61,20 +61,21 @@ function drawSignpost(ctx: Draw2D, at: Spot) {
   }
 }
 
-const wearIds = new WeakMap<readonly WornPath[], number>();
-let wearSeen = 0;
+const listIds = new WeakMap<readonly unknown[], number>();
+let listsSeen = 0;
 
-/** `wornPaths` hands one array to every frame of a village, so the array stands for what it holds. */
-function wearIdOf(paths: readonly WornPath[]): number {
-  let id = wearIds.get(paths);
-  if (id === undefined) wearIds.set(paths, (id = ++wearSeen));
+/** `wornPaths` and the reed plans hand one array to every frame of a village, so the array stands for what it holds. */
+function listIdOf(list: readonly unknown[]): number {
+  let id = listIds.get(list);
+  if (id === undefined) listIds.set(list, (id = ++listsSeen));
   return id;
 }
 
 /** Items whose key names all they paint from; the rest repaint each frame. */
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "prop") return item.prop.still;
-  if (item.kind === "path-wear") return `path-wear|${wearIdOf(item.paths)}|${item.lod}`;
+  if (item.kind === "path-wear") return `path-wear|${listIdOf(item.paths)}|${item.lod}`;
+  if (item.kind === "reeds") return `reeds|${listIdOf(item.reeds)}|${item.seconds}`;
   if (item.kind === "lantern") return `lantern|${item.at.x}|${item.at.y}|${item.at.kind}|${item.lit}`;
   if (item.kind === "weeds" && item.open === 0) return `weeds|${JSON.stringify(item.f)}|${item.style.kind}|${item.seed}|${item.cover}|${item.lod}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
@@ -195,7 +196,7 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
     case "path-wear":
       return drawWornPaths(ctx, item.paths, item.lod);
     case "reeds":
-      return drawReeds(ctx, item.lake, item.seconds);
+      return drawReeds(ctx, item.reeds, item.seconds);
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
     case "owner-line":

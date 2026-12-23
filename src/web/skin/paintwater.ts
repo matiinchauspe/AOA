@@ -5,15 +5,15 @@ import { shoreAt, type Lake } from "./sites";
 import { leanAt, SWAY } from "./wind";
 import { inLand, landContour, type Land, type Spot } from "./waterform";
 
-const STONES = ["#8d877c", "#a49d90", "#77716a"];
-const BANK = {
+export const STONES = ["#8d877c", "#a49d90", "#77716a"];
+export const BANK = {
   pond: { sand: "#c6b183", wet: "#a08c63", edge: "#8a774f", speck: "rgba(150,130,90,.45)" },
   lagoon: { sand: "#8a7356", wet: "#6a563f", edge: "#54432f", speck: "rgba(70,55,35,.35)" },
 };
-const DEPTHS: [number, string][] = [[0, "#8cc6d2"], [0.14, "#63a9c8"], [0.36, "#3f86b3"], [0.68, "#2b6896"], [1.05, "#1f5582"], [1.5, "#1a4a73"]];
+export const DEPTHS: [number, string][] = [[0, "#8cc6d2"], [0.14, "#63a9c8"], [0.36, "#3f86b3"], [0.68, "#2b6896"], [1.05, "#1f5582"], [1.5, "#1a4a73"]];
 const REEDS = ["#4f7d33", "#628f3d", "#78a44c"];
 
-const at = (p: Spot): Pt => iso(p.x, p.y);
+export const at = (p: Spot): Pt => iso(p.x, p.y);
 
 function fillPoly(ctx: Draw2D, pts: readonly Spot[], fill: string) {
   ctx.beginPath();
@@ -27,7 +27,7 @@ function fillPoly(ctx: Draw2D, pts: readonly Spot[], fill: string) {
   ctx.fill();
 }
 
-function dot(ctx: Draw2D, [x, y]: Pt, rx: number, ry: number, fill: string) {
+export function dot(ctx: Draw2D, [x, y]: Pt, rx: number, ry: number, fill: string) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
@@ -163,11 +163,11 @@ function paintPads(ctx: Draw2D, lake: Lake, seed: number) {
   }
 }
 
-type Reed = { p: Spot; h: number; cattail: boolean; tone: number };
+export type Reed = { p: Spot; h: number; cattail: boolean; tone: number };
 
 const reedPlans = new WeakMap<Lake, Reed[]>();
 
-function reedsOf(lake: Lake): Reed[] {
+export function reedsOf(lake: Lake): Reed[] {
   const known = reedPlans.get(lake);
   if (known) return known;
   const seed = Math.round(lake.at.x * 31 + lake.at.y * 17);
@@ -192,10 +192,10 @@ function reedsOf(lake: Lake): Reed[] {
   return reeds;
 }
 
-export function drawReeds(ctx: Draw2D, lake: Lake, seconds?: number) {
+export function drawReeds(ctx: Draw2D, reeds: readonly Reed[], seconds?: number) {
   ctx.lineCap = "round";
   ctx.lineWidth = 1.2;
-  for (const r of reedsOf(lake)) {
+  for (const r of reeds) {
     const [x, y] = at(r.p);
     const sway = seconds === undefined ? 0 : Math.sin(leanAt(r.p.x, r.p.y, seconds, SWAY.reed));
     const lean = r.tone - 1 + sway * r.h;
@@ -228,5 +228,5 @@ export function paintLake(ctx: Draw2D, lake: Lake, reeds = true) {
   for (const land of lake.land) paintLand(ctx, lake, land, seed);
   paintPads(ctx, lake, seed);
   ctx.restore();
-  if (reeds) drawReeds(ctx, lake);
+  if (reeds) drawReeds(ctx, reedsOf(lake));
 }

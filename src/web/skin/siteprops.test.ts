@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Draw2D } from "./draw2d";
-import { drawReeds, paintLake } from "./paintwater";
+import { drawReeds, paintLake, reedsOf } from "./paintwater";
 import { drawLakeLife } from "./siteprops";
 import { inWater, lakeAt, SHORE_AMP, type Lake } from "./sites";
 
@@ -100,16 +100,16 @@ describe("the lakes' reeds", () => {
       const lake = lakeOf(form, false);
       const baked = calls((ctx) => paintLake(ctx, lake));
       const without = calls((ctx) => paintLake(ctx, lake, false));
-      const live = calls((ctx) => drawReeds(ctx, lake));
+      const live = calls((ctx) => drawReeds(ctx, reedsOf(lake)));
       expect(without.length).toBeLessThan(baked.length);
       expect(baked.slice(baked.length - live.length)).toEqual(live);
     });
 
     test(`a ${form}'s reeds sway with the gust`, () => {
       const lake = lakeOf(form, false);
-      const still = calls((ctx) => drawReeds(ctx, lake));
-      expect(calls((ctx) => drawReeds(ctx, lake, 3))).not.toEqual(still);
-      expect(calls((ctx) => drawReeds(ctx, lake, 3))).not.toEqual(calls((ctx) => drawReeds(ctx, lake, 9)));
+      const still = calls((ctx) => drawReeds(ctx, reedsOf(lake)));
+      expect(calls((ctx) => drawReeds(ctx, reedsOf(lake), 3))).not.toEqual(still);
+      expect(calls((ctx) => drawReeds(ctx, reedsOf(lake), 3))).not.toEqual(calls((ctx) => drawReeds(ctx, reedsOf(lake), 9)));
     });
   }
 });

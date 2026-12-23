@@ -4,17 +4,17 @@ import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
-import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
+import { FORGE_BODY, footprintOf, islandRadius, keepClear, SOIL_DEPTH, type Footprint } from "./layout";
 import { byLayout } from "./layoutKey";
 import { LEAF, sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
+import { paintRiver } from "./paintriver";
 import { paintLake } from "./paintwater";
 import { quarryEdge } from "./rockfloor";
 import { sitesOf, type Ground, type Quarry } from "./sites";
 import { radiusAt } from "./waterform";
 
-const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
 const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
 
@@ -501,10 +501,12 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
 
 /** The trees and the lakes' reeds are left out of the bake while the wind items draw them live. */
 function paintForest(ctx: Ctx, village: Village, trees: boolean) {
+  paintRiver(ctx, village, trees);
   if (trees) for (const tr of treesOf(village)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
   for (const site of sitesOf(village).values()) {
-    if (site.kind === "lake") paintLake(ctx, site, trees);
-    else if (site.kind === "hunting") paintMeadow(ctx, site);
+    if (site.kind === "lake") {
+      if (!site.channel) paintLake(ctx, site, trees);
+    } else if (site.kind === "hunting") paintMeadow(ctx, site);
     else paintQuarry(ctx, site);
   }
 }

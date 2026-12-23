@@ -82,7 +82,7 @@ const WAVE_POINTS = 9;
 export function drawLakeLife(ctx: Ctx, sites: Iterable<Site>, t: number, night: number, seen: (p: Pt) => boolean) {
   const dim = 1 - night * 0.5;
   for (const lake of sites) {
-    if (lake.kind !== "lake") continue;
+    if (lake.kind !== "lake" || lake.channel) continue;
     const [cx, cy] = iso(lake.at.x, lake.at.y);
     if (!seen([cx, cy])) continue;
     const n = lake.big ? 60 : 28;

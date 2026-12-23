@@ -10,7 +10,7 @@ import { campsOf, withCamps } from "./camps";
 import { campLights, campOutline, campProps, campSmoke } from "./outskirtscamp";
 import { carryFor, type Carry } from "./carry";
 import { gameProps, mineLights, siteProps } from "./siteprops";
-import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Lake, type Site } from "./sites";
+import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, FINE_ZOOM, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -51,6 +51,8 @@ import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, tagBox, workshopBox, type Measure, type WorkshopSign } from "./plates";
 import { marketProps } from "./market";
 import { workCampProps } from "./workcamps";
+import { riverReedsOf } from "./paintriver";
+import { reedsOf, type Reed } from "./paintwater";
 import { forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
@@ -139,7 +141,7 @@ type Paint =
   | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean; trees: boolean }>
   | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
   | World<{ kind: "wind"; tree: Tree; lean: number }>
-  | World<{ kind: "reeds"; lake: Lake; seconds?: number }>
+  | World<{ kind: "reeds"; reeds: readonly Reed[]; seconds?: number }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Post; lit: boolean }>
@@ -647,8 +649,9 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     for (const tree of treesOf(village)) {
       if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }, { role: "decoration", step: 1 }));
     }
-    for (const site of worked.values()) {
-      if (site.kind === "lake" && visible(iso(site.at.x, site.at.y))) items.push(world({ kind: "reeds", space: "world", lake: site, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
+    const beds = [...worked.values()].flatMap((site) => (site.kind === "lake" && !site.channel ? [{ at: site.at, reeds: reedsOf(site) }] : []));
+    for (const { at, reeds } of [...beds, ...riverReedsOf(village)]) {
+      if (visible(iso(at.x, at.y))) items.push(world({ kind: "reeds", space: "world", reeds, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
     }
   }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
