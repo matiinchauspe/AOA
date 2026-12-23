@@ -662,9 +662,9 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     for (const tree of treesOf(village)) {
       if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }, { role: "decoration", step: 1 }));
     }
-    const beds = [...worked.values()].flatMap((site) => (site.kind === "lake" && !site.channel ? [{ at: site.at, reeds: reedsOf(site) }] : []));
-    for (const { at, reeds } of [...beds, ...riverReedsOf(village)]) {
-      if (visible(iso(at.x, at.y))) items.push(world({ kind: "reeds", space: "world", reeds, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
+    const beds = [...worked.values()].flatMap((site) => (site.kind === "lake" && !site.channel ? [{ reach: [iso(site.at.x, site.at.y)], reeds: reedsOf(site) }] : []));
+    for (const { reach, reeds } of [...beds, ...riverReedsOf(village)]) {
+      if (reach.some(visible)) items.push(world({ kind: "reeds", space: "world", reeds, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
     }
   }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));

@@ -3,7 +3,7 @@ import { onPier } from "./ambient";
 import { noise } from "./colors";
 import { bankAt, crossingsOf, flowAt, onCrossing, riverOf } from "./crossings";
 import type { Draw2D } from "./draw2d";
-import { iso } from "./iso";
+import { iso, type Pt } from "./iso";
 import { islandRadius, SOIL_DEPTH } from "./layout";
 import { byLayout } from "./layoutKey";
 import { at, BANK as TONES, DEPTHS, dot, drawReeds, STONES, type Reed } from "./paintwater";
@@ -13,15 +13,12 @@ import type { Spot } from "./waterform";
 
 const SAND = 0.42;
 const TILE = { rx: 32 * Math.SQRT2, ry: 16 * Math.SQRT2 };
-/** How far the deep water leans to the outer bank of a bend, as a share of its own depth. */
 const LEAN = 0.7;
 const LEAN_LOOK = 6;
-/** Tiles of river that one clump of reeds stands for, and one drawing of them holds. */
 const CLUMP_EVERY = 2.6;
 const REED_STRETCH = 9;
 const FACE_STEP = 0.05;
 
-/** All the water at least `inset` from its bank; negative reaches out over the bank. */
 function fillWithin(ctx: Draw2D, line: readonly Reach[], lean: readonly number[], inset: number, fill: string) {
   ctx.beginPath();
   let last: Spot[] | undefined;
@@ -43,7 +40,7 @@ function fillWithin(ctx: Draw2D, line: readonly Reach[], lean: readonly number[]
   ctx.fill();
 }
 
-/** From -1 to 1: which bank is the outer one at each reach, and how hard the river turns there. */
+/** Signed towards the outer bank of a bend, where a river runs deepest. */
 function leansOf(line: readonly Reach[]): number[] {
   const turn = line.map((_, i) => {
     const [a, b] = [flowAt(line, Math.max(0, i - LEAN_LOOK)), flowAt(line, Math.min(line.length - 1, i + LEAN_LOOK))];
@@ -64,7 +61,7 @@ function scatter(line: readonly Reach[], perTile: number, seed: number, draw: (i
   for (let k = 0; k < tiles * perTile; k++) draw(Math.floor(noise(seed + k * 1.73) * line.length), noise(seed + k * 2.91) < 0.5 ? -1 : 1, k);
 }
 
-/** The river leaves the island over its two near faces, which the camera sees. */
+/** Only the two near faces: the camera never sees the far ones. */
 function paintFalls(ctx: Draw2D, river: River, R: number) {
   for (const along of [(u: number): Spot => ({ x: u, y: R }), (u: number): Spot => ({ x: R, y: u })]) {
     const strip = (inset: number, fill: string, deep = SOIL_DEPTH) => {
@@ -97,7 +94,6 @@ function paintFalls(ctx: Draw2D, river: River, R: number) {
   }
 }
 
-/** Baked into the ground; the reeds are left out while the wind draws them live. */
 export function paintRiver(ctx: Draw2D, village: Village, reeds: boolean) {
   const river = riverOf(village);
   const R = islandRadius(village);
@@ -142,11 +138,12 @@ export function paintRiver(ctx: Draw2D, village: Village, reeds: boolean) {
 }
 
 export interface ReedStretch {
-  at: Spot;
+  /** Where each of them roots, in world pixels: a stretch is too long for one point to stand for it. */
+  reach: readonly Pt[];
   reeds: Reed[];
 }
 
-/** In clumps along both banks, cut into stretches so only those in sight are drawn. */
+/** Cut into stretches so only those in sight are drawn. */
 export const riverReedsOf = byLayout((village): ReedStretch[] => {
   const river = riverOf(village);
   const R = islandRadius(village);
@@ -174,6 +171,6 @@ export const riverReedsOf = byLayout((village): ReedStretch[] => {
   }
   return [...stretches.values()].map((reeds) => {
     reeds.sort((a, b) => a.p.x + a.p.y - (b.p.x + b.p.y));
-    return { at: reeds[reeds.length >> 1]!.p, reeds };
+    return { reach: reeds.map(({ p }) => at(p)), reeds };
   });
 });

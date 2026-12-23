@@ -14,6 +14,7 @@ import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
 import { arrange, overlap, RANK, type Box } from "./declutter";
 import { drawVillage } from "./scene";
+import { riverReedsOf } from "./paintriver";
 import { riverFlowOf } from "./riverflow";
 import { partsOf, stillKeyOf } from "./scenepaint";
 import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from "./scenelist";
@@ -675,6 +676,18 @@ describe("wind, dust and flags are decoration that moves", () => {
     for (const items of [at(0, {}, 0.45), at(0, { still: true })]) {
       expect(reeds(items).length).toBeGreaterThan(0);
       expect(reeds(items).every((item) => item.seconds === undefined)).toBe(true);
+    }
+  });
+
+  test("a reed standing at the edge of the view is drawn close up, though its stretch runs on out of view", () => {
+    const zoom = 3;
+    const [w, h] = [SIZE.width / zoom / 2 - 5, SIZE.height / zoom / 2 - 5];
+    for (const { p } of riverReedsOf(village).flatMap((stretch) => stretch.reeds)) {
+      const [x, y] = iso(p.x, p.y);
+      for (const [dx, dy] of [[-w, 0], [w, 0], [0, -h], [0, h]] as const) {
+        const { items } = sceneList(village, { open: new Map(), now: NOON }, { size: SIZE, camera: { x: x + dx, y: y + dy, zoom }, light: skyAt(12), labels, step: 0 }, measure);
+        expect(items.some((item) => item.kind === "reeds" && item.reeds.some((reed) => reed.p === p))).toBe(true);
+      }
     }
   });
 
