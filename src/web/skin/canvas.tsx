@@ -131,6 +131,8 @@ interface Live {
   asleep: number | undefined;
   meter: Meter;
   follow: number;
+  /** The camera of the last frame drawn. */
+  drawnAt: Camera | undefined;
   /** Something other than the pace's timer wants the next frame, so it is due at the very next vsync. */
   hurried: boolean;
   /** Frames pass undrawn while the screen's own refresh is learnt. */
@@ -217,6 +219,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     asleep: undefined,
     meter: FULL,
     follow: 0,
+    drawnAt: undefined,
     hurried: true,
     learning: false,
   });
@@ -376,6 +379,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       state.asleep = pace === "asleep" ? (state.asleep ?? now) : undefined;
 
       const camera = state.camera;
+      const last = state.drawnAt;
+      const moved = last !== undefined && (last.x !== camera.x || last.y !== camera.y || last.zoom !== camera.zoom);
+      state.drawnAt = camera;
       state.picks = drawVillage(
         ctx,
         current,
@@ -413,9 +419,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       track.current();
       const busy = performance.now() - vsync;
       const gap = gapOf(pace, state.meter.level > 0);
-      // A frame the timer asked for has until the next ambient one; a typing map draws less, but a slow frame still delays the echo.
+      // The ambient gap while typing too: a slow frame delays the echo.
       const due = hurried || gap === 0 ? 0 : 1000 / AMBIENT_FPS;
-      state.follow = requestAnimationFrame((next) => measure({ at: vsync, ms: next - vsync, busy, due }));
+      state.follow = requestAnimationFrame((next) => measure({ at: vsync, ms: next - vsync, busy, due, moved }));
       if (gap === 0) schedule();
       else if (gap !== undefined && state.ambient === undefined) {
         const wait = Math.max(0, gap - (performance.now() - vsync) - EARLY_MS);

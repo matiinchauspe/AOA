@@ -76,6 +76,7 @@ export interface Meter {
   refresh: number;
   /** Every frame of the last window missed, so the screen may be slower than believed. */
   doubt: boolean;
+  doubted: number;
   frames: number;
   slow: number;
   /** Slow frames whose own script fit in a refresh: the GPU held them. */
@@ -86,6 +87,8 @@ export interface Meter {
   /** When the last slow window ended, or the last step came back. */
   since: number;
   patience: number;
+  /** When the camera last moved, until that gesture counts as over. */
+  gesture: number | undefined;
   /** The last change gave a step back, too lately to know that it fits. */
   restored: boolean;
 }
@@ -99,6 +102,8 @@ export interface Measured {
   ms: number;
   busy: number;
   due: number;
+  /** The camera moved since the frame before. */
+  moved: boolean;
 }
 
 export const WINDOW_FRAMES = 60;
@@ -115,10 +120,14 @@ const MAX_PACED_PATIENCE_MS = 4_000;
 const PROVEN_MS = 8_000;
 /** After this many paced frames the gesture is over, and the slow frames it left must not take a step at rest. */
 const SETTLED_FRAMES = 6;
+/** Longer than the pause between two notches of a slow wheel. */
+const GESTURE_OVER_MS = 300;
+/** Learning the refresh stops the map for a few frames, and a load it cannot carry looks just like a slower screen. */
+const DOUBT_EVERY_MS = 30_000;
 const DPR_STEP = 0.25;
 
 const EMPTY = { frames: 0, slow: 0, drawn: 0, total: 0 };
-export const FULL: Meter = { level: 0, warm: WARM_UP_FRAMES, refresh: Infinity, doubt: false, ...EMPTY, paced: 0, since: 0, patience: PATIENCE_MS, restored: false };
+export const FULL: Meter = { level: 0, warm: WARM_UP_FRAMES, refresh: Infinity, doubt: false, doubted: -Infinity, ...EMPTY, paced: 0, since: 0, patience: PATIENCE_MS, gesture: undefined, restored: false };
 
 export function levelsOf(dpr: number): number {
   return DROP_STEPS + (dpr > 1 ? Math.ceil((dpr - 1) / DPR_STEP) : 0);
@@ -146,7 +155,8 @@ export function relearned(meter: Meter, gaps: readonly number[]): Meter {
 export function metered(meter: Meter, frame: Measured, dpr: number): Meter {
   if (meter.warm > 0) return { ...meter, warm: meter.warm - 1 };
   const paced = frame.due > 0 ? meter.paced + 1 : 0;
-  const window = paced === SETTLED_FRAMES ? EMPTY : meter;
+  const over = !frame.moved && meter.gesture !== undefined && frame.at - meter.gesture >= GESTURE_OVER_MS;
+  const window = over || paced === SETTLED_FRAMES ? EMPTY : meter;
   const frames = window.frames + 1;
   // Half a refresh of slack: a frame on time can land a little late on the clock, a missed one lands a whole refresh late.
   const missed = frame.ms > Math.max(meter.refresh, frame.due) + meter.refresh / 2;
@@ -154,15 +164,19 @@ export function metered(meter: Meter, frame: Measured, dpr: number): Meter {
   const drawn = window.drawn + (missed && frame.busy <= meter.refresh ? 1 : 0);
   const total = window.total + frame.ms;
   const next: Meter = { ...meter, frames, slow, drawn, total, paced };
+  if (frame.moved) next.gesture = frame.at;
+  // What failed under the gesture says little about the still map.
+  if (over) Object.assign(next, { gesture: undefined, patience: Math.min(meter.patience, MAX_PACED_PATIENCE_MS) });
   if (frames === WINDOW_FRAMES) {
     const top = levelsOf(dpr);
     const level = Math.min(meter.level, top);
+    const doubt = slow / frames >= HOPELESS_SHARE && frame.at - meter.doubted >= DOUBT_EVERY_MS;
     // No screen shows frames faster than its refresh, so a quicker window means the believed one is too long.
-    Object.assign(next, EMPTY, { level, refresh: Math.min(meter.refresh, total / frames), doubt: slow / frames >= HOPELESS_SHARE });
+    Object.assign(next, EMPTY, { level, refresh: Math.min(meter.refresh, total / frames), doubt, doubted: doubt ? frame.at : meter.doubted });
     if (slow / frames > SLOW_SHARE) {
       // Fewer pixels only spare the GPU, so a frame held up by its script never pays for itself in resolution.
       const under = (level < DROP_STEPS ? slow : drawn) / frames > SLOW_SHARE && level < top;
-      const patience = meter.restored ? Math.min(MAX_PATIENCE_MS, meter.patience * 2) : meter.patience;
+      const patience = meter.restored ? Math.min(MAX_PATIENCE_MS, next.patience * 2) : next.patience;
       return under ? { ...next, level: level + 1, since: frame.at, patience, restored: false } : { ...next, since: frame.at };
     }
   } else if (slow / frames > SLOW_SHARE) return next;

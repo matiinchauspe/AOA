@@ -116,8 +116,8 @@ class Run {
     public meter: Meter,
     readonly dpr = 2,
   ) {}
-  frame(took: { ms: number; busy: number }, due = 0) {
-    this.meter = metered(this.meter, { at: this.at, due, ...took }, this.dpr);
+  frame(took: { ms: number; busy: number }, due = 0, moved = false) {
+    this.meter = metered(this.meter, { at: this.at, due, moved, ...took }, this.dpr);
     this.at += Math.max(took.ms, due);
   }
   /** Runs for `ms`, every frame on time but for the share `missed` picks out; returns the ms it took to reach `level`. */
@@ -133,7 +133,7 @@ class Run {
     this.until(-1, ms, { due });
   }
   gesture(frames = 3 * WINDOW_FRAMES) {
-    for (let i = 0; i < frames; i++) this.frame(GPU_SLOW);
+    for (let i = 0; i < frames; i++) this.frame(GPU_SLOW, 0, true);
   }
 }
 const AMBIENT = 1000 / AMBIENT_FPS;
@@ -181,7 +181,7 @@ describe("the step controller", () => {
 
   test("nothing changes before a whole window is measured", () => {
     let m = READY;
-    for (let i = 0; i < WINDOW_FRAMES - 1; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, ...GPU_SLOW }, 2);
+    for (let i = 0; i < WINDOW_FRAMES - 1; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, moved: false, ...GPU_SLOW }, 2);
     expect(m.level).toBe(0);
   });
 
@@ -232,7 +232,7 @@ describe("the step controller", () => {
 
   test("the frames right after the engine starts are ignored, however slow", () => {
     let m: Meter = { ...FULL, refresh: REFRESH };
-    for (let i = 0; i < WARM_UP_FRAMES; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, ...GPU_SLOW }, 2);
+    for (let i = 0; i < WARM_UP_FRAMES; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, moved: false, ...GPU_SLOW }, 2);
     expect(m.level).toBe(0);
     expect(slowWindow(m).level).toBe(1);
   });
@@ -291,6 +291,13 @@ describe("every step taken comes back once the map runs smoothly", () => {
     }
   });
 
+  test("sooner once the gesture that failed them is over, even while a walking agent keeps the full rate", () => {
+    const run = new Run({ ...READY, level: 2, patience: 16_000 });
+    run.gesture(WINDOW_FRAMES);
+    expect(run.meter.level).toBe(3);
+    expect(run.until(1, 60_000)).toBeLessThan(10_000);
+  });
+
   test("a gesture that ends mid window takes no step once the map is at rest", () => {
     const run = new Run(READY);
     run.gesture(WINDOW_FRAMES / 2);
@@ -301,6 +308,12 @@ describe("every step taken comes back once the map runs smoothly", () => {
     for (let i = 0; i < 90; i++) {
       run.frame(ON_TIME, AMBIENT);
       expect(run.meter.level).toBeLessThanOrEqual(level);
+    }
+    const walked = new Run(READY);
+    walked.gesture(WINDOW_FRAMES / 4);
+    for (let i = 0; i < 2 * WINDOW_FRAMES; i++) {
+      walked.frame(ON_TIME);
+      expect(walked.meter.level).toBe(0);
     }
   });
 
@@ -322,6 +335,30 @@ describe("every step taken comes back once the map runs smoothly", () => {
     expect(run.meter.doubt).toBe(false);
     expect(run.until(0, 60_000, { took: () => slower })).toBeLessThan(10_000);
     run.until(-1, 20_000, { took: () => slower });
+    expect(run.meter.level).toBe(0);
+  });
+
+  /** Runs `ms` of frames the map cannot draw in time; returns how often it stopped to learn the refresh. */
+  const stops = (run: Run, ms: number, took: { ms: number; busy: number }, refresh: number) => {
+    let count = 0;
+    for (const end = run.at + ms; run.at < end; ) {
+      run.frame(took, 0, true);
+      if (!run.meter.doubt) continue;
+      count++;
+      run.meter = relearned(run.meter, [refresh, refresh, refresh, refresh]);
+    }
+    return count;
+  };
+
+  test("a long heavy load does not stop the map again and again to learn a refresh it knows", () => {
+    for (const took of [GPU_SLOW, JS_SLOW, { ms: 25, busy: 22 }]) expect(stops(taken(0), 25_000, took, REFRESH)).toBe(1);
+  });
+
+  test("a slower screen is still learnt when the refresh was checked just before", () => {
+    const run = taken(0);
+    stops(run, 1_000, GPU_SLOW, REFRESH);
+    stops(run, 60_000, { ms: 1000 / 60, busy: 4 }, 1000 / 60);
+    expect(run.meter.refresh).toBeCloseTo(1000 / 60, 1);
     expect(run.meter.level).toBe(0);
   });
 
