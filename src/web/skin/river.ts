@@ -48,7 +48,7 @@ interface Course {
 }
 
 const CELL = 0.5;
-const MIN_HALF = 0.55;
+const MIN_HALF = 0.58;
 const WANTED_HALF = 1.3;
 const TIGHT = BANK + MIN_HALF;
 const ROOMY = TIGHT + 1.4;
@@ -61,14 +61,20 @@ const EXTRA_ROOM = 3.7;
 const STANDING_ROOM = { grove: 1.9, forest: 1.7, quarry: 2.9, lake: 2.9, gold: 2.9, hunting: 3.4 } as const;
 const SPOT_ROOM = 0.35;
 const GATE_ROOM = 4.4;
+/** How much of a bend smoothing leaves alone. */
+const BEND_HELD = 2.8;
 /** Half the length of a bend and how far its ends fall back from the apex. */
 const BEND_REACH = 3.4;
 const BEND_DEPTH = 1.5;
 /** How far a bend may turn off facing the village to keep its ends off a neighbour. */
-const BEND_TILTS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6];
+const BEND_TILTS = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9];
+/** Above this many sites the course has room enough to take each bend as it first fits. */
+const FEW_SITES = 7;
 /** Between two served sites, so some lakes stay ponds. */
 const SERVED_APART = 24;
 const SERVED_WORTH = 45;
+const CORNER = 30;
+const CORNER_CELLS = 5;
 const SERVED_LOOK = 5;
 /** Either side of east that the course may wander before it would wrap behind the village. */
 const WRAP = 2.1;
@@ -151,7 +157,7 @@ function bendAt(site: Pocket, tilt = 0): { out: Spot; points: Pin[] } {
   const points: Pin[] = [];
   for (let t = -BEND_REACH; t <= BEND_REACH + 1e-6; t += STEP) {
     const back = BEND_DEPTH * (t / BEND_REACH) ** 2;
-    points.push({ x: site.at.x + down.x * t - out.x * back, y: site.at.y + down.y * t - out.y * back, held: true });
+    points.push({ x: site.at.x + down.x * t - out.x * back, y: site.at.y + down.y * t - out.y * back, held: Math.abs(t) < BEND_HELD });
   }
   return { out, points };
 }
@@ -206,15 +212,15 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
     const room = inside > AMONG_HOUSES ? 0 : clear(p);
     // Hills the shortest way would otherwise run straight across, so open country gives meanders.
     const hills = Math.sin(p.x * 0.42 + phase[0]) + Math.sin(p.y * 0.38 + phase[1]) + Math.sin((p.x + p.y) * 0.27 + phase[2]);
-    const cost = room < TIGHT ? Infinity : 1 + Math.max(0, ROOMY - room) * 1.2 + (hills + 3) * 0.55 + (inside > 0 ? 2.5 : 0) + Math.max(0, p.x - rim + 3) * 2;
+    const cost = room < TIGHT ? Infinity : 1 + Math.max(0, ROOMY - room) * 1.2 + (hills + 3) * 0.8 + (inside > 0 ? 2.5 : 0) + Math.max(0, p.x - rim + 3) * 2;
     return (price[c] = cost);
   };
 
   const onEast = lakes.filter((l) => Math.abs(bearing(l.at)) < WRAP - 0.3).sort((a, b) => bearing(a.at) - bearing(b.at));
-  const stops = onEast.flatMap((site) => {
+  const stops = onEast.flatMap((site, rank) => {
     const own = clearance([...discs, ...lakes.filter((l) => l !== site).map((l) => ({ ...l.at, r: STANDING_ROOM.lake }))], boxes, 5);
-    const bend = BEND_TILTS.map((tilt) => bendAt(site, tilt)).find(({ points }) => points.every((p) => own(p) >= TIGHT));
-    return bend ? [{ site, ...bend }] : [];
+    const bends = BEND_TILTS.map((tilt) => bendAt(site, tilt)).filter(({ points }) => points.every((p) => own(p) >= TIGHT));
+    return bends.slice(0, onEast.length > FEW_SITES ? 2 : undefined).map((bend) => ({ site, rank, ...bend }));
   });
 
   const pond = new Int16Array(nx * ny).fill(-2);
@@ -224,7 +230,8 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
   };
   const best = new Float64Array(nx * ny);
   const back = new Int32Array(nx * ny);
-  const search = (from: readonly number[], lo: number, hi: number, ends: readonly Pocket[], done: (c: number) => boolean): { cost: number; cells: number[] } | undefined => {
+  const search = (from: readonly number[], lo: number, hi: number, ends: readonly Pocket[], goals: ReadonlySet<number>, first = false): Map<number, { cost: number; cells: number[] }> => {
+    const found = new Map<number, { cost: number; cells: number[] }>();
     const open = [-1, ...ends.map((l) => lakes.indexOf(l))];
     best.fill(Infinity);
     back.fill(-1);
@@ -236,10 +243,11 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
     while (heap.size > 0) {
       const [cost, c] = heap.pop();
       if (cost > best[c]!) continue;
-      if (done(c)) {
+      if (goals.has(c) && !found.has(c)) {
         const cells = [c];
         for (let b = back[c]!; b >= 0; b = back[b]!) cells.push(b);
-        return { cost, cells: cells.reverse() };
+        found.set(c, { cost, cells: cells.reverse() });
+        if (first || found.size === goals.size) break;
       }
       const x = c % nx;
       const y = Math.floor(c / nx);
@@ -248,7 +256,7 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
           if ((!dx && !dy) || x + dx < 0 || x + dx >= nx || y + dy < 0 || y + dy >= ny) continue;
           const n = c + dy * nx + dx;
           let step = priceOf(n);
-          if (step === Infinity && !done(n)) continue;
+          if (step === Infinity && !goals.has(n)) continue;
           if (step === Infinity) step = 1;
           const p = at(n);
           const turn = bearing(p);
@@ -264,37 +272,51 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
         }
       }
     }
-    return undefined;
+    return found;
   };
 
   const north = Array.from({ length: nx }, (_, i) => i).filter((c) => priceOf(c) < Infinity && at(c).x > 0);
-  const south = (ny - 1) * nx;
+  const south = new Set(Array.from({ length: nx }, (_, i) => (ny - 1) * nx + i).filter((c) => priceOf(c) < Infinity));
+  /** What a sharp corner costs where a searched way joins a bend. */
+  const corner = (a: Spot, b: Spot, c: Spot) => {
+    const [u, v] = [{ x: b.x - a.x, y: b.y - a.y }, { x: c.x - b.x, y: c.y - b.y }];
+    return CORNER * (1 - (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) || 1));
+  };
+  const cornerIn = (cells: readonly number[], points: readonly Spot[]) => corner(at(cells.at(-CORNER_CELLS) ?? cells[0]!), points[0]!, points[CORNER_CELLS]!);
+  const cornerOut = (points: readonly Spot[], cells: readonly number[]) => corner(points.at(-CORNER_CELLS - 1)!, points.at(-1)!, at(cells[CORNER_CELLS] ?? cells.at(-1)!));
   type Stretch = { cost: number; points: Pin[]; sites: typeof stops };
   const upTo: (Stretch | undefined)[] = [];
-  const longer = (a: Stretch | undefined, b: Stretch) => (!a || b.cost < a.cost ? b : a);
-  const first = onEast.length > SERVED_LOOK ? Math.floor(stops.length / 2) : stops.length;
-  stops.forEach((stop, j) => {
-    const entry = cellOf(stop.points[0]!);
-    const turn = bearing(stop.site.at);
-    let best: Stretch | undefined;
+  const cheaper = (a: Stretch | undefined, b: Stretch) => (!a || b.cost < a.cost ? b : a);
+  const early = onEast.length > SERVED_LOOK ? Math.floor(onEast.length / 2) : onEast.length;
+  const late = onEast.length - Math.max(early, 1);
+  onEast.forEach((site, rank) => {
+    const here = stops.flatMap((stop, j) => (stop.rank === rank ? [{ stop, j, entry: cellOf(stop.points[0]!) }] : []));
+    if (here.length === 0) return;
+    const entries = new Set(here.map((h) => h.entry));
+    const turn = bearing(site.at);
     const reach = (from: readonly number[], lo: number, before: Stretch, ends: readonly Pocket[]) => {
-      const way = search(from, lo, turn, ends, (c) => c === entry);
-      if (way) best = longer(best, { cost: before.cost + way.cost - SERVED_WORTH, points: [...before.points, ...way.cells.slice(1, -1).map(at), ...stop.points], sites: [...before.sites, stop] });
+      const ways = search(from, lo, turn, ends, entries);
+      for (const { stop, j, entry } of here) {
+        const way = ways.get(entry);
+        if (!way) continue;
+        const corners = (before.points.length > 0 ? cornerOut(before.points, way.cells) : 0) + cornerIn(way.cells, stop.points);
+        upTo[j] = cheaper(upTo[j], { cost: before.cost + way.cost + corners - SERVED_WORTH, points: [...before.points, ...way.cells.slice(1, -1).map(at), ...stop.points], sites: [...before.sites, stop] });
+      }
     };
-    if (j < first) reach(north, -WRAP, { cost: 0, points: [], sites: [] }, [stop.site]);
-    for (let i = Math.max(0, j - SERVED_LOOK); i < j; i++) {
+    if (rank < early) reach(north, -WRAP, { cost: 0, points: [], sites: [] }, [site]);
+    stops.forEach((last, i) => {
       const before = upTo[i];
-      const span = turn - bearing(stops[i]!.site.at);
-      if (before && span * Math.hypot(stop.site.at.x, stop.site.at.y) > SERVED_APART) reach([cellOf(stops[i]!.points.at(-1)!)], bearing(stops[i]!.site.at), before, [stops[i]!.site, stop.site]);
-    }
-    upTo[j] = best;
+      const from = bearing(last.site.at);
+      if (before && rank > last.rank && rank - last.rank <= SERVED_LOOK && (turn - from) * Math.hypot(site.at.x, site.at.y) > SERVED_APART) reach([cellOf(last.points.at(-1)!)], from, before, [last.site, site]);
+    });
   });
   let whole: Stretch | undefined;
   stops.forEach((stop, i) => {
     const before = upTo[i];
-    if (!before || i < stops.length - Math.max(first, 1)) return;
-    const way = search([cellOf(stop.points.at(-1)!)], bearing(stop.site.at), WRAP, [stop.site], (c) => c >= south && priceOf(c) < Infinity);
-    if (way) whole = longer(whole, { cost: before.cost + way.cost, points: [...before.points, ...way.cells.slice(1).map(at)], sites: before.sites });
+    if (!before || stop.rank < late) return;
+    for (const way of search([cellOf(stop.points.at(-1)!)], bearing(stop.site.at), WRAP, [stop.site], south, true).values()) {
+      whole = cheaper(whole, { cost: before.cost + way.cost + cornerOut(before.points, way.cells), points: [...before.points, ...way.cells.slice(1).map(at)], sites: before.sites });
+    }
   });
   return whole && { points: whole.points, bends: whole.sites.map((s) => ({ site: s.site.id, at: s.site.at, out: s.out })) };
 }
@@ -303,7 +325,7 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
 function relax(points: readonly Pin[], clear: (p: Spot) => number): Spot[] {
   const line = points.map((p) => ({ ...p }));
   const fixed = points.map((p, i) => i === 0 || i === points.length - 1 || p.held);
-  for (let k = 0; k < 60; k++) {
+  for (let k = 0; k < 160; k++) {
     for (let i = 1; i < line.length - 1; i++) {
       if (fixed[i]) continue;
       const [a, b, c] = [line[i - 1]!, line[i]!, line[i + 1]!];
