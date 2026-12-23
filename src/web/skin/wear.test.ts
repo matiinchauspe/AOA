@@ -36,7 +36,7 @@ describe("path wear", () => {
 
   test("paints the ground's stones and verge grass again over the earth", () => {
     const ground = surfaceOps(village, false).map((op) => JSON.stringify(op));
-    const last = wornPaths(village).at(-1)!;
+    const last = wornPaths(village).findLast((path) => path.kind !== "decks")!;
     expect(last.kind).toBe("stones");
     expect(last.stones!.length).toBeGreaterThan(0);
     const whole = last.stones!.filter((op) => !["#4f7f34", "#699a3f", "#8bb858"].includes((op as { fill: string }).fill));
@@ -45,7 +45,7 @@ describe("path wear", () => {
 
   test("paints the Square's flags again over the earth", () => {
     const flags = squareFlags({ lod: false, yard: false }).filter((op) => !(op as { fill: string }).fill.startsWith("rgba("));
-    const again = wornPaths(village).at(-1)!.stones!.map((op) => JSON.stringify(op));
+    const again = wornPaths(village).find((path) => path.kind === "stones")!.stones!.map((op) => JSON.stringify(op));
     expect(flags.filter((op) => !again.includes(JSON.stringify(op)))).toEqual([]);
   });
 

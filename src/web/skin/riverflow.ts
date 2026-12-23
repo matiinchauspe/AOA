@@ -16,6 +16,7 @@ const EVEN = 1.2;
 const LIFE = 3.2;
 const LONG = 0.42;
 const FLECK = 0.12;
+const PARTS = 5;
 /** Kept off the banks, as a share of the half width. */
 const REACH = 0.76;
 const LANES = 13;
@@ -71,19 +72,20 @@ function phaseOf({ seed, life }: Drift, seconds: number) {
   return { cycle: Math.floor(turn) % 997, age: turn - Math.floor(turn) };
 }
 
-/** Where a streak is at a moment, from tail to head, or nothing while something covers it. */
+/** Where a streak is at a moment, from tail to head: only the part nothing covers, so it slips under a deck. */
 export function streakAt({ course }: FlowStretch, streak: Streak, seconds: number): { cycle: number; line: Pt[]; head: Pt; fade: number } | undefined {
   const { cycle, age } = phaseOf(streak, seconds);
   const lane = Math.max(-REACH, Math.min(REACH, streak.lane + (noise(streak.seed + cycle * 1.9) - 0.5) * (streak.foam ? 0.2 : 0.9)));
   const head = streak.at + (streak.speed * streak.life * (age - (streak.foam ? 0.1 : 0.5))) / course.step;
   const back = streak.long / course.step;
   const line: Pt[] = [];
-  for (let k = 3; k >= 0; k--) {
-    const at = head - (back * k) / 3;
-    if (!isOpen(course, at, lane)) return undefined;
-    line.push(pointAt(course, at, lane));
+  for (let k = PARTS; k >= 0; k--) {
+    const at = head - (back * k) / PARTS;
+    if (isOpen(course, at, lane)) line.push(pointAt(course, at, lane));
+    else if (line.length > 0) break;
   }
-  return { cycle, line, head: line[3]!, fade: streak.foam ? Math.min(1, age * 8) * (1 - age) : Math.min(1, Math.sin(age * Math.PI) * 1.6) };
+  if (line.length < 2) return undefined;
+  return { cycle, line, head: pointAt(course, head, lane), fade: streak.foam ? Math.min(1, age * 8) * (1 - age) : Math.min(1, Math.sin(age * Math.PI) * 1.6) };
 }
 
 export function rippleAt({ course }: FlowStretch, ripple: Drift, seconds: number): { at: Pt; age: number } | undefined {
@@ -173,7 +175,7 @@ export function drawFlow(ctx: Draw2D, flow: FlowStretch, seconds: number, night:
     ctx.stroke();
   };
   ctx.lineCap = "round";
-  lines.forEach((group, i) => strokeAll(group, `rgba(225,242,250,${(FADES[i]! * dim).toFixed(3)})`, 1.2));
+  lines.forEach((group, i) => strokeAll(group, `rgba(225,242,250,${(FADES[i]! * dim).toFixed(3)})`, 1.3));
   strokeAll(foam, `rgba(240,248,250,${(0.6 * dim).toFixed(3)})`, 1.9);
   ctx.lineWidth = 1;
   for (const ripple of flow.ripples) {

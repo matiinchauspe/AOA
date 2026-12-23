@@ -1,6 +1,7 @@
 import { scatterIndexOf } from "../../model/scatter";
 import type { Village } from "../../model/village";
 import type { Draw2D } from "./draw2d";
+import { deckOps } from "./crossingpaint";
 import { iso, TH, TW, type Pt } from "./iso";
 import { pathOf } from "./paths";
 import { roadsOf, type Spot } from "./roads";
@@ -11,7 +12,7 @@ import { offPaving, onPaving, stonesAlong } from "./squarepaving";
 import { reliefOps, trace, type SurfaceOp } from "./surface";
 
 export interface WornPath {
-  kind: "lane" | "footpath" | "stones";
+  kind: "lane" | "footpath" | "stones" | "decks";
   /** The way's centre line in iso pixels; a lane's stops at the paving. */
   pts: Pt[];
   /** 0..1, how bare the earth is. */
@@ -142,6 +143,7 @@ export function wornPaths(village: Village): WornPath[] {
     if (w > 0) out.push(worn(plan, plan.ways[i]!, w));
   });
   if (out.length > 0) out.push({ kind: "stones", pts: [], wear: 0, stones: reliefOps(plan, yard) });
+  if (out.length > 0) out.push({ kind: "decks", pts: [], wear: 0, stones: deckOps(village) });
   const step = roads.footpaths[0];
   if (step && onForge > 0) out.push({ kind: "footpath", pts: [step[0], step[1]].map((p) => iso(p.x, p.y)), wear: onForge });
   lastOf.set(plan, { levels, out });
@@ -177,8 +179,8 @@ function fillAll(ctx: Draw2D, polys: readonly (readonly Pt[])[], color: string):
 
 export function drawWornPaths(ctx: Draw2D, paths: readonly WornPath[], lod: boolean): void {
   for (const { kind, pts, wear, halo = [], bare = [], ruts = [], lips = [], stones = [] } of paths) {
-    if (kind === "stones") {
-      if (!lod) for (const op of stones) if (op.op === "poly") fillAll(ctx, op.polys, op.fill);
+    if (kind === "stones" || kind === "decks") {
+      if (!lod || kind === "decks") for (const op of stones) if (op.op === "poly") fillAll(ctx, op.polys, op.fill);
       continue;
     }
     if (kind === "footpath") {
