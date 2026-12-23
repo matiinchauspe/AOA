@@ -3,7 +3,9 @@ import { seeded } from "../../model/scatter";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
 import { crossingsOf, dryWay, onCrossing, riverOf, sideOf, wetRuns } from "./crossings";
+import { iso } from "./iso";
 import { roadsOf, type Spot } from "./roads";
+import { sitesOf, type Block } from "./sites";
 
 function city(n: number): Village {
   const sheet: Sheet = new Map();
@@ -68,6 +70,23 @@ describe("crossings", () => {
             const at = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
             if (river.gap(at) < 0 && !onCrossing(crossings, at, 0.1)) throw new Error(`world ${village.world}: wet at ${JSON.stringify(at)} from ${JSON.stringify(a)} to ${JSON.stringify(b)}`);
           }
+        }
+      }
+    }
+  });
+
+  test("no ford lies behind the rocks of a quarry or a mine", () => {
+    const covers = ({ x, y, w, d, h }: Block, [px, py]: readonly [number, number]) => {
+      const [left, right] = [iso(x, y + d)[0], iso(x + w, y)[0]];
+      return px > left && px < right && py > iso(x, y)[1] - h && py < iso(x + w, y + d)[1];
+    };
+    for (const village of villages) {
+      const rocks = [...sitesOf(village).values()].flatMap((s) => (s.kind === "quarry" ? [s.mine, ...s.chunks] : []));
+      for (const { kind, a, b } of crossingsOf(village)) {
+        if (kind !== "ford") continue;
+        for (let t = 0; t <= 1; t += 0.1) {
+          const at = iso(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+          if (rocks.some((rock) => covers(rock, at))) throw new Error(`world ${village.world}: ford at ${JSON.stringify(a)} is behind rocks`);
         }
       }
     }

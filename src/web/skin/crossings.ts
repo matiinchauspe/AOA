@@ -1,3 +1,4 @@
+import { extraSite, pocketsFor } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { byLayout } from "./layoutKey";
 import { nearestOn } from "./paths";
@@ -10,11 +11,8 @@ export interface Crossing {
   a: Spot;
   b: Spot;
   same?: boolean;
-  /** The road it carries, from `a` to `b`. */
   path: readonly Spot[];
-  /** Half its width. */
   half: number;
-  /** The reach it crosses at, in the river's `line`. */
   index: number;
 }
 
@@ -22,16 +20,15 @@ type Side = -1 | 1;
 
 const DECK_HALF = { avenue: 0.95, lane: 0.6 };
 const FORD_HALF = 0.55;
-/** Dry ground a crossing takes on each bank. */
 const LANDING = 0.35;
-/** Within this many reaches of a crossing a walker steps straight onto it. */
 const AT_HAND = 4;
-/** Closer than this along the water, two crossings read as one. */
+/** Closer than this along the water a ford is dropped, and its trail takes the crossing already there. */
 const APART = 7;
-/** How far a ford moves along the water to find it narrow. */
 const NARROW_LOOK = 12;
+/** The ground a quarry's rocks hide: they stand on its far side and rise straight up the screen. */
+const ROCKS_HIDE = { aside: 3.1, near: -0.5, far: 5.5 };
+const EXTRA_QUARRIES = 8;
 const SAMPLE = 0.1;
-/** What a walker keeps between their feet and the water. */
 const FOOTING = 0.3;
 const PACE = 3;
 
@@ -57,7 +54,6 @@ export function flowAt(line: readonly Reach[], i: number): Spot {
   return { x: (b.x - a.x) / d, y: (b.y - a.y) / d };
 }
 
-/** The point `off` past the water's edge at a reach. */
 export function bankAt(line: readonly Reach[], i: number, side: Side, off: number): Spot {
   const at = line[Math.max(0, Math.min(line.length - 1, i))]!;
   const flow = flowAt(line, i);
@@ -70,7 +66,7 @@ export function sideOf(line: readonly Reach[], p: Spot): Side {
   return flow.x * (p.y - line[i]!.y) - flow.y * (p.x - line[i]!.x) < 0 ? -1 : 1;
 }
 
-/** The stretches of a polyline that are under water, each from its last dry point to its next one. */
+/** Each run includes the dry point on either side, so its ends tell which banks it joins. */
 export function wetRuns(river: River, road: readonly Spot[], keep = 0): Spot[][] {
   const runs: Spot[][] = [];
   let dry: Spot | undefined;
@@ -99,11 +95,23 @@ export function wetRuns(river: River, road: readonly Spot[], keep = 0): Spot[][]
   return runs;
 }
 
-/** Roads cross on bridges and trails on fords; a trail that would reach the water near a crossing uses that one. */
+/** Counts the quarries still to open too, so a ford stays put when one does. */
+function rocksHide(world: number): (p: Spot) => boolean {
+  const extras = (["quarry", "gold"] as const).flatMap((kind) => Array.from({ length: EXTRA_QUARRIES }, (_, k) => extraSite(kind, k, world)));
+  const quarries = [...pocketsFor(world).filter((p) => p.kind === "quarry" || p.kind === "gold"), ...extras];
+  return (p) =>
+    quarries.some(({ at }) => {
+      const [dx, dy] = [p.x - at.x, p.y - at.y];
+      const back = -(dx + dy) * Math.SQRT1_2;
+      return Math.abs(dx - dy) * Math.SQRT1_2 < ROCKS_HIDE.aside && back > ROCKS_HIDE.near && back < ROCKS_HIDE.far;
+    });
+}
+
 export const crossingsOf = byLayout((village): Crossing[] => {
   const river = riverOf(village);
   const { line } = river;
   const roads = roadsOf(village);
+  const hidden = rocksHide(village.world);
   const out: Crossing[] = [];
   const near = (i: number) => out.some((c) => Math.abs(line[c.index]!.along - line[i]!.along) < APART);
   const bridge = (road: readonly Spot[], half: number) => {
@@ -119,9 +127,12 @@ export const crossingsOf = byLayout((village): Crossing[] => {
   bridge(roads.avenue, DECK_HALF.avenue);
   for (const lane of roads.lanes) bridge(lane, DECK_HALF.lane);
   const ford = (at: number) => {
-    let index = at;
-    for (let i = Math.max(0, at - NARROW_LOOK); i <= Math.min(line.length - 1, at + NARROW_LOOK); i++) if (line[i]!.half < line[index]!.half) index = i;
-    const [a, b] = [bankAt(line, index, -1, LANDING), bankAt(line, index, 1, LANDING)];
+    const banks = (i: number) => [bankAt(line, i, -1, LANDING), bankAt(line, i, 1, LANDING)] as const;
+    const seen = (i: number) => ![...banks(i), line[i]!].some(hidden);
+    let index: number | undefined;
+    for (let i = Math.max(0, at - NARROW_LOOK); i <= Math.min(line.length - 1, at + NARROW_LOOK); i++) if (seen(i) && (index === undefined || line[i]!.half < line[index]!.half)) index = i;
+    index ??= at;
+    const [a, b] = banks(index);
     if (!near(index)) out.push({ kind: "ford", a, b, path: [a, b], half: FORD_HALF, index });
   };
   for (const trail of [...roads.grass, ...roads.trails, ...roads.footpaths]) {
@@ -134,7 +145,6 @@ export const crossingsOf = byLayout((village): Crossing[] => {
   return out;
 });
 
-/** From one reach to another along a bank, a pace at a time. */
 function alongBank(river: River, side: Side, from: number, to: number): Spot[] {
   const out: Spot[] = [];
   const dir = to < from ? -1 : 1;
@@ -146,7 +156,7 @@ function alongBank(river: River, side: Side, from: number, to: number): Spot[] {
   return out;
 }
 
-/** What to walk between `a` and `b`, both dry, so the straight way's wet part goes round by the bank or over a crossing. */
+/** Both ends must be dry: `wetRuns` drops a run that never comes out of the water. */
 export function dryWay(river: River, crossings: readonly Crossing[], a: Spot, b: Spot, depth = 0): Spot[] {
   const run = wetRuns(river, [a, b])[0];
   if (!run) return [];
@@ -164,7 +174,6 @@ export function dryWay(river: River, crossings: readonly Crossing[], a: Spot, b:
   return [...(beside(i) ? [] : alongBank(river, s, i, over.index)), ...ends, ...(beside(j) ? [] : alongBank(river, t, over.index, j)), to, ...rest(to)];
 }
 
-/** On a deck or its landings, where the water below is no matter. */
 export function onCrossing(crossings: readonly Crossing[], p: Spot, pad = 0): boolean {
   return crossings.some(({ path, half }) => {
     const q = nearestOn(path, p);
