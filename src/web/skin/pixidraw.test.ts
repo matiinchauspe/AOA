@@ -240,6 +240,18 @@ describe("PixiDraw", () => {
     }
   });
 
+  test("shut weeds hold one still key until something that changes what they paint does", () => {
+    const f = footprintOf({ project: "shop", name: "shop", plot: { x: 6, y: 6 }, inForge: false, tier: "house" });
+    const base = { kind: "weeds", space: "world", role: "information", project: "shop", f, style: STYLES.house, seed: 7, cover: 0.5, open: 0, lod: false } as const;
+    const key = stillKeyOf(base);
+    expect(key).toBeDefined();
+    expect(stillKeyOf({ ...base, f: { ...f } })).toBe(key!);
+    for (const change of [{ cover: 0.55 }, { lod: true }, { seed: 8 }, { style: STYLES.mill }, { f: { ...f, x: f.x + 1 } }]) {
+      expect(stillKeyOf({ ...base, ...change })).not.toBe(key!);
+    }
+    expect(stillKeyOf({ ...base, open: 0.5 })).toBeUndefined();
+  });
+
   test("an item that paints anything else is drawn afresh, and what nobody painted is destroyed", () => {
     const ctx = new PixiDraw();
     const [before] = frame(ctx, WORLD, square("#c33")).items;

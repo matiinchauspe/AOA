@@ -77,6 +77,7 @@ export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undef
   if (item.kind === "path-wear") return `path-wear|${wearIdOf(item.paths)}|${item.lod}`;
   if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
   if (item.kind === "lantern") return `lantern|${item.at.x}|${item.at.y}|${item.at.kind}|${item.lit}`;
+  if (item.kind === "weeds" && item.open === 0) return `weeds|${JSON.stringify(item.f)}|${item.style.kind}|${item.seed}|${item.cover}|${item.lod}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
   const { lit, lod, fine, highlight } = item.look;
   return `building|${JSON.stringify(item.workshop)}|${lit}|${lod}|${fine}|${highlight}`;
