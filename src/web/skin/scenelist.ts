@@ -54,6 +54,7 @@ import { workCampProps } from "./workcamps";
 import { railProps } from "./crossingpaint";
 import { riverReedsOf } from "./paintriver";
 import { reedsOf, type Reed } from "./paintwater";
+import { riverFlowOf, type FlowStretch } from "./riverflow";
 import { forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { layoutKey } from "./layoutKey";
@@ -72,6 +73,7 @@ import { drawnAt, skyList, type DeskScreen, type LightSource, type Role, type Sk
 
 /** The dense reeds are redrawn only when this much time has passed; between, Pixi keeps their last drawing. */
 const REED_STEP = 0.15;
+const CURRENT_STEP = 1 / 30;
 
 export interface Labels {
   square: string;
@@ -143,6 +145,7 @@ type Paint =
   | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
   | World<{ kind: "wind"; tree: Tree; lean: number }>
   | World<{ kind: "reeds"; reeds: readonly Reed[]; seconds?: number }>
+  | World<{ kind: "current"; flow: FlowStretch; seconds: number; night: number }>
   | World<{ kind: "lake-life"; sites: Site[]; seconds: number; night: number; visible: (p: Pt) => boolean }>
   | World<{ kind: "shadows"; sun: Sun; casters: Caster[] }>
   | World<{ kind: "lantern"; at: Post; lit: boolean }>
@@ -646,6 +649,12 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const worn = wornPaths(village);
   if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
+  if (!lod) {
+    const at = Math.round(seconds / CURRENT_STEP) * CURRENT_STEP;
+    for (const flow of riverFlowOf(village)) {
+      if (flow.reach.some(visible)) items.push(world({ kind: "current", space: "world", flow, seconds: at, night: light.night }, { role: "decoration", step: 2 }));
+    }
+  }
   if (swaying) {
     const sway = !still && zoom >= WIND_ZOOM;
     for (const tree of treesOf(village)) {

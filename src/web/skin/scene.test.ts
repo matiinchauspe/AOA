@@ -14,6 +14,7 @@ import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
 import { arrange, overlap, RANK, type Box } from "./declutter";
 import { drawVillage } from "./scene";
+import { riverFlowOf } from "./riverflow";
 import { partsOf, stillKeyOf } from "./scenepaint";
 import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from "./scenelist";
 import type { Plates } from "../usePlates";
@@ -712,6 +713,23 @@ describe("wind, dust and flags are decoration that moves", () => {
   test("the lake's waves are decoration of step 2", () => {
     const life = at(0).find((item) => item.kind === "lake-life");
     expect(life?.role === "decoration" && life.step).toBe(2);
+  });
+
+  test("the river's current is decoration of step 2, runs with the clock, and stands still under reduced motion", () => {
+    const over = (step: number, state: Partial<SceneState> = {}, zoom = 1.6) => {
+      const [x, y] = riverFlowOf(village)[2]!.reach[4]!;
+      const { items } = sceneList(village, { open: new Map(), now: NOON, ...state }, { size: SIZE, camera: { x, y, zoom }, light: skyAt(12), labels, step }, measure);
+      return items.flatMap((item) => (item.kind === "current" ? [item] : []));
+    };
+    const keys = (items: ReturnType<typeof over>) => items.map((item) => stillKeyOf(item));
+    expect(over(0).length).toBeGreaterThan(0);
+    for (const item of over(0)) expect(item.role === "decoration" && item.step).toBe(2);
+    expect(over(1)).toHaveLength(over(0).length);
+    for (const step of [2, 3, 4, 5]) expect(over(step)).toHaveLength(0);
+    expect(over(0, {}, 0.2)).toHaveLength(0);
+    expect(keys(over(0, { now: NOON + 100 }))).not.toEqual(keys(over(0)));
+    expect(keys(over(0))).not.toContain(undefined);
+    expect(keys(over(0, { still: true, now: NOON + 100 }))).toEqual(keys(over(0, { still: true })));
   });
 });
 
