@@ -39,7 +39,6 @@ describe("path wear", () => {
     const last = wornPaths(village).at(-1)!;
     expect(last.kind).toBe("stones");
     expect(last.stones!.length).toBeGreaterThan(0);
-    // The verge grass is a part of the ground's: the strip down a lane's middle stays buried.
     const whole = last.stones!.filter((op) => !["#4f7f34", "#699a3f", "#8bb858"].includes((op as { fill: string }).fill));
     expect(whole.filter((op) => !ground.includes(JSON.stringify(op)))).toEqual([]);
   });

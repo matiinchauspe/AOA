@@ -5,7 +5,6 @@ import { at, band, drift, halfAt, lengthOf, lump, polyOp, rag, ribbon, soften, S
 import { onPaving } from "./squarepaving";
 import type { SurfaceOp } from "./surface";
 
-/** Calls `fn` at jittered steps along a way, up to the paving it reaches. */
 function along(way: Way, step: number, seed: number, fn: (s: number, r: (k: number) => number) => void): void {
   const end = stopOf(way);
   for (let k = 0; (k + 1) * step < end; k++) {
@@ -14,7 +13,6 @@ function along(way: Way, step: number, seed: number, fn: (s: number, r: (k: numb
   }
 }
 
-/** Round ends where a way starts or stops on open ground or on another way. */
 function caps(ways: readonly Way[], scale: number, grow: number): Pt[][] {
   return ways.flatMap((way) => {
     const ends = [...(way.door || way.kind === "path" ? [] : [0]), ...(way.ends === "lane" ? [way.pts.length - 1] : [])];
@@ -37,7 +35,7 @@ export function earthOps(plan: Plan): SurfaceOp[] {
   ];
 }
 
-/** The strip of grass left down the middle of a lane; the wear laid over the ground buries it. */
+/** Left out of what is repainted over the wear, which is meant to bury it. */
 function crownStrip(plan: Plan): Pt[][] {
   return plan.ways.flatMap((way) => {
     if (way.kind === "path") return [];
@@ -50,7 +48,6 @@ function crownStrip(plan: Plan): Pt[][] {
   });
 }
 
-/** One wheel line: where it runs across the way, and how much of it shows, 0..1, so it comes and goes. */
 export function wheel(way: Way, side: -1 | 1) {
   return {
     mid: (i: number) => side * 0.17 + (drift(i * STEP * 0.7, way.seed + side * 2) - 0.5) * 0.07,
@@ -58,7 +55,6 @@ export function wheel(way: Way, side: -1 | 1) {
   };
 }
 
-/** Two broken wheel lines, each with a lit far lip. */
 function ruts(plan: Plan): { deep: Pt[][]; lip: Pt[][] } {
   const [deep, lip]: [Pt[][], Pt[][]] = [[], []];
   for (const way of plan.ways) {
@@ -74,7 +70,6 @@ function ruts(plan: Plan): { deep: Pt[][]; lip: Pt[][] } {
   return { deep, lip };
 }
 
-/** What lies on the earth: the paler trodden core, the grass down the crown, ruts, scuffs and pebbles. */
 export function treadOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const { ways, radius } = plan;
   const core = ways.flatMap((way) =>
@@ -114,7 +109,6 @@ export function pebbleOps(plan: Plan, lod: boolean): SurfaceOp[] {
   return pebbles.ops(lod);
 }
 
-/** Loose stones off the paving, thinning out up each lane that reaches it. */
 export function spillOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const stones = new Stones(["#a99d86", "#b8ac95", "#9b8f79", "#c4b9a2", "#b0a084"], plan.radius);
   for (const way of plan.ways) {
@@ -130,7 +124,6 @@ export function spillOps(plan: Plan, lod: boolean): SurfaceOp[] {
   return stones.ops(lod);
 }
 
-/** One worn threshold stone before each front door a road reaches. */
 export function doorstepOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const steps = new Stones(["#b8ac95", "#c4b9a2", "#a99d86"], plan.radius);
   for (const { door, kind, seed } of plan.ways) {
@@ -144,7 +137,6 @@ export function doorstepOps(plan: Plan, lod: boolean): SurfaceOp[] {
 
 const grassRoom = (plan: Plan, p: TilePt, way: Way, room: number) => plan.clear(p, way) > room && !onPaving(p, 0.1) && Math.max(p.x, p.y) < plan.radius - 0.15;
 
-/** Grass closing on the edges of every road. */
 export function vergeOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const { avenue, ways, mouths } = plan;
   const tufts = new Tufts();
@@ -162,7 +154,6 @@ export function vergeOps(plan: Plan, lod: boolean): SurfaceOp[] {
   return tufts.ops(lod);
 }
 
-/** Grass down the crown of a lane, which wear treads under. */
 export function crownTuftOps(plan: Plan, lod: boolean): SurfaceOp[] {
   const tufts = new Tufts();
   for (const way of plan.ways) {

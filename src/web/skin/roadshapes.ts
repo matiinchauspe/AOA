@@ -13,7 +13,6 @@ const CHUNK = 4;
 
 export type WayKind = "avenue" | "lane" | "path";
 
-/** One road as an even run of samples in tiles, with its half width on each side. */
 export interface Way {
   kind: WayKind;
   pts: TilePt[];
@@ -22,10 +21,8 @@ export interface Way {
   /** Half widths on the -1 and +1 side. */
   half: [number[], number[]];
   seed: number;
-  /** The foot of the front wall's middle, when the road starts at a house. */
   door?: TilePt;
   ends: "avenue" | "square" | "lane" | "rim";
-  /** The lane this one runs into. */
   into?: Way;
   /** First sample on the avenue's paving or the Square's; the length when there is none. */
   stop: number;
@@ -33,7 +30,6 @@ export interface Way {
 
 export const gap = (a: TilePt, b: TilePt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Smooth noise along a line, 0..1. */
 export function drift(x: number, seed: number): number {
   const i = Math.floor(x);
   const f = x - i;
@@ -87,10 +83,8 @@ export const lengthOf = (way: Way) => (way.pts.length - 1) * STEP;
 export const stopOf = (way: Way) => Math.min(way.stop, way.pts.length - 1) * STEP;
 export const halfAt = (way: Way, s: number, side: number) => way.half[side < 0 ? 0 : 1][Math.max(0, Math.min(way.pts.length - 1, Math.round(s / STEP)))]!;
 
-/** Two scales of ragged edge, 0..1. */
 export const rag = (way: Way, i: number, side: number, layer: number) => 0.6 * drift(i * STEP * 1.9, way.seed + side * 5.3 + layer * 31) + 0.4 * drift(i * STEP * 5.5, way.seed + side * 9.1 + layer * 47);
 
-/** The part of a shape where x·a + y·b <= c. */
 export function trim(poly: readonly TilePt[], a: number, b: number, c: number): TilePt[] {
   const out: TilePt[] = [];
   poly.forEach((p, i) => {
@@ -102,7 +96,6 @@ export function trim(poly: readonly TilePt[], a: number, b: number, c: number): 
   return out;
 }
 
-/** Cuts a shape at the island's two near edges and puts it in world pixels. */
 export function push(out: Pt[][], poly: readonly TilePt[], radius: number): void {
   let cut = poly;
   if (poly.some((p) => p.x > radius || p.y > radius)) cut = trim(trim(poly, 1, 0, radius), 0, 1, radius);
@@ -126,7 +119,6 @@ export function band(way: Way, from: number, to: number, lo: (i: number) => numb
 export const ribbon = (way: Way, from: number, to: number, width: (i: number, side: -1 | 1) => number, radius: number, cut?: (poly: TilePt[], i: number) => TilePt[]): Pt[][] =>
   band(way, from, to, (i) => -width(i, -1), (i) => width(i, 1), radius, cut);
 
-/** A lumpy round shape in tiles. */
 export function lump(c: TilePt, r: number, seed: number, corners = 7, long = 1): TilePt[] {
   const turn = noise(seed) * 6.28;
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
@@ -138,7 +130,6 @@ export function lump(c: TilePt, r: number, seed: number, corners = 7, long = 1):
   });
 }
 
-/** Rounds a shape's corners. */
 export function soften(poly: readonly TilePt[], k = 0.22): TilePt[] {
   return poly.flatMap((p, i) => {
     const q = poly[(i + 1) % poly.length]!;
@@ -194,7 +185,6 @@ const ROOTS = "rgba(74,112,46,.75)";
 /** Soft marks left out: painted twice, a shadow darkens. */
 export const standing = (ops: SurfaceOp[]) => ops.filter((op) => op.op !== "poly" || (op.fill !== SHADOW && op.fill !== ROOTS));
 
-/** Stones of one kind, gathered by colour so a whole road's worth is a handful of ops. */
 export class Stones {
   private readonly shadow: Pt[][] = [];
   private readonly flank: Pt[][] = [];
@@ -236,7 +226,6 @@ export class Stones {
 
 const BLADES = ["#4f7f34", "#699a3f", "#8bb858"] as const;
 
-/** Grass standing on a road's edge: a dark root, then blades. */
 export class Tufts {
   private readonly roots: Pt[][] = [];
   private readonly blades: Pt[][][] = BLADES.map(() => []);

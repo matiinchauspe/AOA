@@ -6,13 +6,11 @@ import { roadsOf, type Roads } from "./roads";
 import { drift, even, gap, normals, STEP, type TilePt, type Way } from "./roadshapes";
 import { onPaving, squareOutline } from "./squarepaving";
 
-/** Half the avenue's slabs in tiles, and where its kerb ends. */
 export const AVENUE_HALF = 0.56;
 export const KERB_OUT = 0.7;
-/** How far a lane flares at a door and where it opens onto something. */
 const FLARE = 0.36;
 
-/** Where a lane opens onto the avenue, in the avenue's own run. */
+/** `s` and `half` are tiles along the avenue, not along the lane. */
 export interface Mouth {
   way: Way;
   s: number;
@@ -22,11 +20,11 @@ export interface Mouth {
 
 export interface Plan {
   avenue: Way;
-  /** Lanes, then footpaths. */
+  /** Lanes first, in `roads.laneSlots` order, then footpaths. */
   ways: Way[];
   mouths: Mouth[];
   radius: number;
-  /** How far `p` stands outside every road but `except`, or only those before it in order; negative on one. */
+  /** Distance from `p` to the nearest road edge but `except`'s (`before`: earlier roads only); negative on one, Infinity when none is near. */
   clear(p: TilePt, except: Way, before?: boolean): number;
 }
 
@@ -63,7 +61,6 @@ function intoSquare(line: TilePt[]): TilePt[] {
   return line;
 }
 
-/** Marks where the way reaches paving and widens it towards that edge. */
 function arrive(way: Way, avenue: Way): void {
   const n = way.pts.length;
   for (let i = Math.max(0, n - Math.ceil(4 / STEP)); i < n; i++) {
@@ -108,7 +105,6 @@ function build(roads: Roads, village: Village): Plan {
     const { join } = pathOf(slot);
     const ends = typeof join === "number" ? "lane" : join === "avenue" ? "avenue" : "square";
     const line = ends === "square" ? intoSquare([...lane]) : lane;
-    // A lane others join, or one that reaches the paving, is the wider one.
     const base = ends !== "lane" || joined.has(slot) ? 0.34 : 0.28;
     const way = wayOf(line, "lane", ends, base, 11 + i * 17.3, homes.has(slot) ? lane[0] : undefined);
     bySlot.set(slot, way);
@@ -173,7 +169,6 @@ function build(roads: Roads, village: Village): Plan {
 
 const cache = new WeakMap<Roads, Plan>();
 
-/** Every road as it is drawn, shared by the baked ground and the wear laid over it. */
 export function planOf(village: Village): Plan {
   const roads = roadsOf(village);
   let plan = cache.get(roads);
@@ -181,5 +176,4 @@ export function planOf(village: Village): Plan {
   return plan;
 }
 
-/** A spot on a lane's own ground: off the paving, and not already dressed by an earlier road. */
 export const owned = (plan: Plan, p: TilePt, way: Way) => plan.clear(p, way, true) > 0 && !onPaving(p);

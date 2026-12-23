@@ -8,10 +8,10 @@ const SLAB_TONES = ["#b9b09d", "#a79f8e", "#c7bfac", "#b3a68e", "#9d978a"];
 const KERB_TONES = ["#c9c1ae", "#bab19e", "#d3ccba"];
 const COLUMNS = 6;
 const SLAB = { deep: 0.21, joint: 0.014 };
-/** Rows by columns a slab may take, largest first. */
+/** [rows, columns], roughly largest first: the pick leans towards the start. */
 const SIZES = [[2, 3], [3, 2], [2, 2], [1, 3], [2, 2], [1, 2], [2, 1], [1, 1]] as const;
 
-/** Slabs of several sizes laid into one grid, so no course runs right across. */
+/** Slabs of several sizes share one grid, so few courses run right across. */
 function slabs(plan: Plan, stones: Stones): void {
   const { avenue, radius } = plan;
   const wide = (AVENUE_HALF * 2) / COLUMNS;
@@ -39,7 +39,7 @@ function slabs(plan: Plan, stones: Stones): void {
 
 const SILL = 0.24;
 
-/** A course of larger stones along the island's edge, where the avenue runs off it. */
+/** A border course where the avenue runs off the island. */
 function sill(plan: Plan, stones: Stones): void {
   for (const flip of [false, true]) {
     for (let s = flip ? 0.03 : SILL + 0.03, k = flip ? 50 : 0; s < 1; k++) {
@@ -63,7 +63,6 @@ function thresholds(plan: Plan, stones: Stones): void {
   }
 }
 
-/** The stretches of one side's kerb, broken where a lane comes in. */
 function kerbRuns(mouths: readonly Mouth[], side: -1 | 1, length: number): [number, number][] {
   const runs: [number, number][] = [];
   let from = 0;
@@ -75,7 +74,6 @@ function kerbRuns(mouths: readonly Mouth[], side: -1 | 1, length: number): [numb
   return runs;
 }
 
-/** Cut stone along both sides, with a taller, squarer stone turned at each side of an opening. */
 export function kerb(plan: Plan): Stones {
   const { avenue, mouths, radius } = plan;
   const stones: { depth: number; poly: TilePt[]; pick: number; rise: number }[] = [];
@@ -83,7 +81,6 @@ export function kerb(plan: Plan): Stones {
     const mid = at(avenue, (s0 + s1) / 2, side * inner);
     if (onPaving(mid)) return;
     const shape = [{ x: s0, y: side * inner }, { x: s1, y: side * inner }, { x: s1, y: side * outer }, { x: s0, y: side * outer }];
-    // The kerb butts against the sill along the island's edge.
     const short = radius - SILL * 1.1;
     const poly = trim(trim(soften(shape, 0.08).map((q) => at(avenue, q.x, q.y)), 1, 0, short), 0, 1, short);
     if (poly.length < 3) return;
@@ -99,7 +96,6 @@ export function kerb(plan: Plan): Stones {
       const end = tail ? to - jamb : to;
       for (let s = head ? from + jamb : from, k = 0; s < end - 0.05; k++) {
         let long = 0.42 + noise(s * 3.3 + side) * 0.3;
-        // A sliver left over joins the stone before it.
         if (end - s - long < 0.2) long = end - s;
         lay(s + 0.012, s + long - 0.012, side, AVENUE_HALF + 0.01, KERB_OUT - 0.01, 2.6, noise(k * 5.1 + side));
         s += long;

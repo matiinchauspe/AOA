@@ -12,16 +12,14 @@ import { reliefOps, trace, type SurfaceOp } from "./surface";
 
 export interface WornPath {
   kind: "lane" | "footpath" | "stones";
-  /** The way's middle up to the paving, in iso pixels. */
+  /** The way's centre line in iso pixels; a lane's stops at the paving. */
   pts: Pt[];
   /** 0..1, how bare the earth is. */
   wear: number;
-  /** A lane's trampled margin, bare middle, wheel lines and their lit lips. */
   halo?: Pt[][];
   bare?: Pt[][];
   ruts?: Pt[][];
   lips?: Pt[][];
-  /** The ground's stones and grass, painted again over the earth. */
   stones?: SurfaceOp[];
 }
 
@@ -44,7 +42,7 @@ const bareHalf = (way: Way, i: number, side: -1 | 1, wear: number) => way.half[s
 
 const nearest = (pts: readonly TilePt[], p: TilePt) => pts.reduce((best, q, i) => (gap(q, p) < gap(pts[best]!, p) ? i : best), 0);
 
-/** The kerb, the Square's edge and the lanes it runs into: earth laid past one would cover stone, or lie twice. */
+/** The kerb and the lanes it runs into: earth laid past one would cover stone, or lie twice. */
 function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
   const out: Edge[] = [];
   const n = way.pts.length;
@@ -62,7 +60,7 @@ function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
   const into = way.into;
   if (!into) return out;
   const q = nearest(into.pts, way.pts[n - 1]!);
-  // Only carrying on from the other's start: the two meet end to end.
+  // At the other lane's start the two meet end to end, so there is nothing to trim.
   if (q > 0) {
     const { side, p, n: across } = beside(into, q, n - 1);
     out.push({ p, n: across, from: tail(n - 1), off: (layer) => (layer === "halo" ? haloHalf : bareHalf)(into, q, side, wear) });
@@ -70,7 +68,7 @@ function edgesOf(plan: Plan, way: Way, wear: number): Edge[] {
   return [...out, ...edgesOf(plan, into, wear).map((edge) => ({ ...edge, from: tail(n - 1) }))];
 }
 
-/** Loose flags lie this far past the Square's outline. */
+/** Wear is held this far off the Square's outline because loose flags lie past it. */
 const LOOSE_FLAGS = 0.3;
 
 /** The Square's edge is round: earth is pushed out past it, and a piece wholly inside is dropped, lest it smear a crescent. */
@@ -140,7 +138,6 @@ export function wornPaths(village: Village): WornPath[] {
     return last.out;
   }
   const out: WornPath[] = [];
-  // The plan's first ways are the lanes, in the roads' own order.
   lanes.forEach((w, i) => {
     if (w > 0) out.push(worn(plan, plan.ways[i]!, w));
   });
@@ -152,7 +149,6 @@ export function wornPaths(village: Village): WornPath[] {
   return out;
 }
 
-/** Half the width in tiles of the way the feet keep polished. */
 const TRODDEN_REACH = 0.38;
 
 /** Stone does not turn to earth: the feet polish the flags along the way pale. */
