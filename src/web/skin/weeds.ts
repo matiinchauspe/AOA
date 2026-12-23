@@ -12,7 +12,6 @@ export interface Patch {
   /** 0..1, how overgrown the workshop must be before this patch starts to show. */
   th: number;
   size: number;
-  /** Shifts a vine's sway, so neighbours do not wave in step. */
   tilt: number;
 }
 
@@ -21,11 +20,10 @@ const WALL = 20;
 const ROOF = 14;
 const VINES = 12;
 const EAVE = 0.28;
-/** Half the width of the front wall, and of the ground before it, left free for the door, in tiles. */
 const DOOR_CLEAR = 0.7;
 /** A patch takes this much of the cover to grow from nothing to full size. */
 const GROW = 0.25;
-/** How far a vine's leaves reach sideways from its root, in tiles. */
+/** The widest leaf drawVines paints, 8.8px, in tiles: change its sway or leaf size and this must follow. */
 const LEAF_REACH = 0.28;
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -72,7 +70,6 @@ export function patchesOf(f: Footprint, style: Style, seed: number): Patch[] {
     out.push({ kind: "roof", at, th: rnd(k + 209), size: 0.7 + rnd(k + 204) * 0.8, tilt: 0 });
   }
   for (let k = 0; k < VINES; k++) {
-    // The door band is skipped by remapping, not by dropping, so every workshop keeps all its vines.
     const free = w - 0.3 - 2 * clear;
     const r = rnd(k + 300) * free;
     const u = 0.15 + r + (r > w / 2 - clear - 0.15 ? 2 * clear : 0);
@@ -106,7 +103,6 @@ function drawTuft(ctx: Draw2D, { at: [x, y], th, size }: Patch, g: number, cover
   if (cover > 0.7 && th > 0.6) blob(ctx, x + 2, y - 6 * scale, 1.6, 1.6, "#ffd84a");
 }
 
-/** Every vine of a workshop shares its two colours, so the stems go in one stroke and the leaves in one fill. */
 function drawVines(ctx: Draw2D, vines: readonly Patch[], cover: number) {
   const stem = (v: Patch) => ({ len: 12 + 34 * growth(cover, v.th) * cover, sway: (k: number) => Math.sin(k * 1.3 + v.tilt * 9) * 3.2 });
   ctx.beginPath();

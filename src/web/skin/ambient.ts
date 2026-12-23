@@ -299,7 +299,6 @@ const DECK = { z: 2, h: 2 };
 const POST_GAP = 0.8;
 const POST = 0.1;
 
-/** Painted far posts, deck, near posts, so each hides what it should. */
 function drawPier(ctx: Ctx, pier: Pier) {
   const { x0, x1, y0, y1 } = pier;
   const alongX = x1 - x0 > y1 - y0;

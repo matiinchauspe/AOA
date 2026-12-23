@@ -52,7 +52,6 @@ export interface PaintFrame {
   /** Device-pixel x, y pairs the figures push while `draw` paints them, before the lamps item reads them. */
   lamps: readonly number[];
   draw: (ctx: Draw2D, item: Drawn) => void;
-  /** Names everything `draw` reads for an item that paints the same until that changes, so a still item is not painted again. */
   keyOf?: (item: Drawn) => string | undefined;
 }
 

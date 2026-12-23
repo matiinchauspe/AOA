@@ -205,9 +205,9 @@ export class PixiDraw implements Draw2D {
 
   /**
    * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
-   * A `key` must name everything the painter reads: while it and the curve flattening step hold, the painter is not run.
+   * A `key` must name everything the painter reads, since a keyed item may be reused without running the painter.
    * `passing` says the key changes within a few frames, so curves one step off are kept until it does.
-   * `batched`: from 400 vertices Pixi gives a `Graphics` a draw call of its own.
+   * `batched` forces batching: left on auto, Pixi gives a `Graphics` of 200 vertices or more a draw call of its own.
    */
   paint(draw: (ctx: this) => void, key?: string, passing = false, batched = false) {
     const segment = this.into();
@@ -624,7 +624,7 @@ export class PixiDraw implements Draw2D {
     this.g = undefined;
   }
 
-  /** The canvas is uploaded once and stretched over the box by the current transform; its pixels never change. */
+  /** A canvas is uploaded once: pixels changed after its first draw do not show. */
   drawImage(image: HTMLCanvasElement, dx: number, dy: number, dw: number, dh: number) {
     let texture = this.images.get(image);
     if (!texture) this.images.set(image, (texture = Texture.from(image)));

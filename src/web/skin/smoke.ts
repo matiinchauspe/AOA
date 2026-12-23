@@ -18,7 +18,6 @@ const SHAPE = {
   column: { puffs: 22, rise: 112, r0: 6, r1: 26, spread: 16, curl: 6, peak: 0.6 },
 } as const;
 
-/** A gust of 1 adds `GUST` to the eastward lean; the mean gust matches the old plume. */
 const DRIFT = 16;
 const GUST = 35;
 
@@ -84,7 +83,7 @@ const SIZE = 128;
 type Art = { lit: HTMLCanvasElement; shade: HTMLCanvasElement; warm: HTMLCanvasElement; halo: HTMLCanvasElement };
 const baked = new Map<boolean, Art>();
 
-/** A lumpy cloud of seven soft discs, so no puff has a rim and each reads as a billow rather than a bead. */
+/** Several soft discs, so no puff has a rim or reads as a bead. */
 function blob(rgb: string): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
@@ -112,11 +111,7 @@ function halo(rgb: string): HTMLCanvasElement {
   return canvas;
 }
 
-/**
- * Drawn once and stamped for every puff. The colours stay the same by day and by night: the village's own
- * night tint darkens them, so nothing is brightened here to survive it. The draw-list tests run on bun with
- * no DOM, where there is nothing to bake.
- */
+/** Same colours day and night, for the night tint darkens them. No DOM under `bun test`, so nothing is baked there. */
 function artOf(dark: boolean): Art | undefined {
   if (typeof document === "undefined") return undefined;
   let art = baked.get(dark);
@@ -144,7 +139,6 @@ export interface Plan {
   mouth: Pt;
   plume: Exclude<Plume, "none">;
   dark: boolean;
-  /** How much lantern light reaches the plume: at night its young puffs glow from the chimney's fire. */
   warm: number;
   /** How much daylight shades each puff's underside: a flat pale puff is lost against the pale cobbles in full sun. */
   day: number;

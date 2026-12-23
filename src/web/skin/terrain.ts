@@ -27,7 +27,7 @@ function ellipse(ctx: Draw2D, p: Pt, rx: number, ry: number, fill: string) {
   ctx.fill();
 }
 
-/** One path and one fill for every ellipse of a tint: a redraw pays per fill, not per shape. */
+/** A redraw pays per fill, not per shape. */
 function ellipses(ctx: Draw2D, list: number[][], fill: string) {
   if (!list.length) return;
   ctx.beginPath();
@@ -157,7 +157,6 @@ export interface Pebble {
 
 export interface Blade {
   at: Pt;
-  /** Tip offset from the foot. */
   tip: Pt;
   tone: number;
 }
@@ -170,7 +169,7 @@ export interface FlowerDot {
 export interface GroundTexture {
   patches: Patch[];
   pebbles: Pebble[];
-  /** Baked into the ground, so it costs nothing per frame and no quality step drops it. */
+  /** Blades, stones and dots are baked into the ground: no per-frame cost, so no quality step drops them. */
   blades: Blade[];
   stones: Pebble[];
   dots: FlowerDot[];

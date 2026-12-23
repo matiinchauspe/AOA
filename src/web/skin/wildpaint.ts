@@ -164,7 +164,6 @@ function paintQuad(ctx: Ctx, r: QuadRig) {
   const dark = boar ? 6.6 : 11.4;
 
   const bodyDetail = () => {
-    // Deer are darker on the back and cream underneath; the boar is lit from above and shaded below.
     fillPts(ctx, piece(([, h]) => h - lit), boar ? pal.light : pal.back);
     fillPts(ctx, piece(([, h]) => dark - h), boar ? pal.back : pal.belly);
     fillPts(ctx, piece(([u]) => -4 - u), "rgba(30,15,5,.16)");
@@ -351,7 +350,6 @@ function paintHare(ctx: Ctx, r: HareRig) {
   render(ctx, [ear(-0.6, -8, true), foot(-0.9, true), fleg(-0.7, true), ...(r.f.away ? [] : [tail]), foot(0.9, false), fleg(0.7, false), body, haunch, ...(r.f.away ? [tail] : []), head, ear(0.6, 6, false)]);
 }
 
-/** One animal standing at screen point `at`; the rig is built at the origin and the whole drawing scaled. */
 export function paintBeast(ctx: Ctx, sp: Species, at: Pt, heading: Heading, pose: Pose) {
   ctx.save();
   ctx.translate(at[0], at[1]);

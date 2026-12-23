@@ -29,7 +29,6 @@ export interface Frame {
   /** (forward, up, toward the camera) in animal units to screen. */
   P: (u: number, h: number, d?: number) => Pt;
   F: L;
-  /** Heading up the screen: the head is the far end of the body. */
   away: boolean;
 }
 
@@ -258,7 +257,7 @@ export function hareRig(foot: Pt, heading: Heading, pose: Pose): HareRig {
   return { f, pose, h };
 }
 
-/** A walker with a home and a reach; a follower walks its lead's path `lag` seconds behind, offset by (dx, dy). */
+/** lag is in seconds, reach in tiles. */
 export interface Beast {
   sp: Species;
   hx: number;

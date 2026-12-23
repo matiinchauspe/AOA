@@ -28,7 +28,6 @@ function cloth(ctx: Ctx, color: string, scale: number, path: () => void) {
   ctx.stroke();
 }
 
-/** A flag without one hangs still. */
 export interface Wave {
   phase: number;
   gust: number;
@@ -37,10 +36,9 @@ export interface Wave {
 const RIPPLE_STEPS = 8;
 /** How far the ripple lags per segment of cloth, so the crest travels from the pole to the free edge. */
 const RIPPLE_LAG = 0.8;
-/** Pixels, at a gust of 1, that the free edge rises and falls. */
+/** Pixels, at a gust of 1. */
 const RIPPLE_AMP = 3;
 
-/** Pixels the cloth is lifted at `u`, 0 at the pole to 1 at the free edge: the pole holds it, the edge swings most. */
 const ripple = (wave: Wave, u: number, scale: number) => Math.sin(wave.phase - u * RIPPLE_STEPS * RIPPLE_LAG) * RIPPLE_AMP * wave.gust * u * scale;
 
 function flagCloth(ctx: Ctx, x: number, y: number, scale: number) {
@@ -52,7 +50,6 @@ function flagCloth(ctx: Ctx, x: number, y: number, scale: number) {
   ctx.closePath();
 }
 
-/** A calm gust droops the free edge further, as a hanging flag does. */
 function flagClothBlown(ctx: Ctx, x: number, y: number, scale: number, wave: Wave) {
   const droop = (1 - Math.min(1, wave.gust)) * 4;
   const edge = (u: number, top: number, bottom: number) => {

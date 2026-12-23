@@ -224,7 +224,6 @@ function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
 
 const SHAPE_SAMPLES = 24;
 
-/** Sines at two, three and five times the angle make a lobed edge, scaled so the longest radius is 1. */
 function clearingRadii(seed: number): number[] {
   const raw = Array.from({ length: SHAPE_SAMPLES }, (_, i) => {
     const a = (i / SHAPE_SAMPLES) * Math.PI * 2;
@@ -234,7 +233,6 @@ function clearingRadii(seed: number): number[] {
   return raw.map((v) => v / top);
 }
 
-/** Deer are the most numerous; a group is one animal or a lead with a follower. */
 const GROUPS: readonly (readonly Species[])[] = [
   ["stag"], ["doe", "fawn"], ["boar"], ["doe"], ["hare"], ["stag", "doe"],
   ["boar", "boar"], ["fawn"], ["hare", "hare"], ["doe", "doe"], ["stag", "boar"], ["doe", "hare"],
@@ -256,7 +254,6 @@ const MIXES: readonly (readonly (readonly Species[])[])[] = (() => {
 /** Coprime with the mix count, so no clearing repeats a mix before the list runs out. */
 const MIX_STRIDE = [7, 11, 13, 5].find((p) => MIXES.length % p !== 0)!;
 
-/** Which groups a clearing holds; an extra one holds two more. */
 function mixOf(pocket: Pocket, big: boolean): (readonly Species[])[] {
   const n = Number(pocket.id.match(/(\d+)$/)?.[1] ?? 0);
   const pair = MIXES[(n * MIX_STRIDE + (big ? 31 : 0)) % MIXES.length]!;
@@ -300,7 +297,6 @@ function groundAt(pocket: Pocket, at: Spot, room: number): Ground {
   return { kind: "hunting", pocket, at, big, r, reach: r, radii, game, spots };
 }
 
-/** The animal nearest `from` at time `t`, where it stands now; undefined when the clearing holds none. */
 export function nearestGame(ground: Ground, from: Spot, t: number, still: boolean): Seen | undefined {
   let best: Seen | undefined;
   let bestD = Infinity;

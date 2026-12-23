@@ -50,7 +50,6 @@ describe("what stands in front of a mark", () => {
 });
 
 describe("a blown mark", () => {
-  /** The points each path of the mark visits, in the order drawn. */
   function pathsOf(draw: (ctx: Draw2D) => void): Pt[][] {
     const paths: Pt[][] = [];
     const ctx = new Proxy({} as Record<string, unknown>, {

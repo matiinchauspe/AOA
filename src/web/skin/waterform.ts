@@ -25,7 +25,7 @@ export interface Water {
 
 const STEPS = 144;
 const LUMP = 0.12;
-/** Past this the land patches would crowd out the water. */
+/** A smaller lake's land patches would crowd out the water. */
 const MIN_LAND_WATER = 1.4;
 
 const TAU = Math.PI * 2;
@@ -78,7 +78,6 @@ function pondShape(seed: number, a: number): number {
   return 1 + 0.28 * Math.cos(2 * (a - lobe)) + 0.07 * Math.sin(3 * a + ph) + 0.04 * Math.sin(5 * a + ph * 2);
 }
 
-/** Today's lake outline plus a cove, so it stays the closest of the two forms to the old look. */
 function lagoonShape(seed: number, a: number, amp: number): number {
   const wave = 0.6 * Math.sin(2 * a + noise(seed) * TAU) + 0.4 * Math.sin(3 * a + noise(seed + 1) * TAU);
   const cove = noise(seed * 4.4) * TAU;

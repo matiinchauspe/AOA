@@ -13,10 +13,7 @@ export const STUB = 9;
 export const ROOF_LIFT = 44;
 export const OUTLINE = "rgba(30,18,10,.45)";
 
-/**
- * Tiles and courses cost a path per tile and per block. The village opens near zoom 0.36, where they
- * blur into the shade; shot at 0.6 and 0.8 they are still faint, and from 1 they read as tiles and stones.
- */
+/** Below zoom 1 tiles and courses are not worth their geometry: the village opens near 0.36, and at 0.6 and 0.8 they are still faint. */
 export const FINE_ZOOM = 1;
 
 export interface BuildingLook {
@@ -24,7 +21,6 @@ export interface BuildingLook {
   open: number;
   lit: boolean;
   lod: boolean;
-  /** Zoomed in past `FINE_ZOOM`, where tiles and courses can be seen. */
   fine: boolean;
   highlight: "none" | "hover" | "selected";
   inside?: Inside;
@@ -233,7 +229,6 @@ function doorStep(ctx: Ctx, f: Footprint, u: number, w: number) {
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-/** Staggered shingle tiles; rows and columns follow the slope's pixel size, so a bigger roof gets finer tiles. */
 function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
   const rows = Math.max(5, Math.min(12, Math.round(dist(e0, r0) / 9)));
   const cols = Math.max(5, Math.min(12, Math.round(Math.max(dist(e0, e1), dist(r0, r1)) / 14)));
@@ -277,7 +272,7 @@ function shingles(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt) {
   });
 }
 
-/** `near` marks the slopes the camera sees; the others sit behind them and stay plain. */
+/** `near` slopes face the camera; detail on the others would go largely unseen. */
 function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean, fine: boolean, near = false) {
   fp(ctx, [e0, e1, r1, r0], shade(color, f), "rgba(25,12,6,.5)");
   if (lod || !near) return;
@@ -294,7 +289,6 @@ function roundVent(ctx: Ctx, at: Pt, lod: boolean) {
   ellipse(ctx, at[0], at[1], 2.4, 2.4, "#3b2616");
 }
 
-/** Vertical boards on a gable end: `along(t)` is the wall point at fraction t, `up(t)` the same point at the rake's height. */
 function gableBoards(ctx: Ctx, along: (t: number) => Pt, up: (t: number) => Pt) {
   ctx.beginPath();
   ctx.strokeStyle = "rgba(0,0,0,.2)";
@@ -423,7 +417,6 @@ function hangSign(ctx: Ctx, f: Footprint, color: string) {
   ctx.stroke();
 }
 
-/** The share of the front wall a barn's doors take, centred. */
 export const BARN_DOOR = 0.34;
 
 function barnDoors(ctx: Ctx, front: Face, w: number, H: number) {

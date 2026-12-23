@@ -192,7 +192,6 @@ function reedsOf(lake: Lake): Reed[] {
   return reeds;
 }
 
-/** `seconds` blows the reeds; without it they stand straight, as in the bake. */
 export function drawReeds(ctx: Draw2D, lake: Lake, seconds?: number) {
   ctx.lineCap = "round";
   ctx.lineWidth = 1.2;
