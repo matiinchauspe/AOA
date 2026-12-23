@@ -41,11 +41,23 @@ describe("a workshop's weeds", () => {
     expect(patchesOf(footprint, STYLES.house, 7)).not.toEqual(patchesOf(footprint, STYLES.house, 8));
   });
 
-  test("grow on every style that has a roof to moss, and the forge's gable is left bare", () => {
-    for (const style of [STYLES.house, STYLES.mill, STYLES.tower, STYLES.barn, STYLES.hall]) {
-      expect(patchesOf(footprint, style, 7).some((p) => p.kind === "roof")).toBe(true);
+  test("grow twelve vines and roof moss on every roof style", () => {
+    for (const style of Object.values(STYLES)) {
+      const patches = patchesOf(footprint, style, 7);
+      expect(patches.filter((p) => p.kind === "vine")).toHaveLength(12);
+      expect(patches.filter((p) => p.kind === "roof").length).toBeGreaterThan(0);
     }
-    expect(patchesOf(footprint, STYLES.forge, 7).some((p) => p.kind === "roof")).toBe(false);
+  });
+
+  test("draw the roof moss of every roof style, lifted with the roof", () => {
+    for (const roof of ["gableX", "gableY", "pyramid"] as const) {
+      const style = Object.values(STYLES).find((s) => s.roof === roof)!;
+      const moss = patchesOf(footprint, style, 7).filter((p) => p.kind === "roof");
+      const out = painted();
+      drawWeeds(out.ctx, moss, 1, 0.5, false);
+      expect(out.count()).toBeGreaterThan(0);
+      expect(out.lifts.every((lift) => lift === -0.5 * ROOF_LIFT)).toBe(true);
+    }
   });
 
   test("keep clear of the door in the middle of the front wall", () => {
