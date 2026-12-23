@@ -18,10 +18,8 @@ export const fireAt = (o: TilePt): TilePt => ({ x: o.x + FIRE.x, y: o.y + FIRE.y
 
 type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 interface Thing {
-  /** Tiles from the camp's middle: the ground it covers. */
   box: Box;
   draw(ctx: Ctx, o: TilePt): void;
-  /** Its height in px, for the sun. */
   tall: number;
   round?: boolean;
 }
@@ -63,7 +61,6 @@ const THINGS: readonly Thing[] = [
   { box: around(0.72, -2.3, 0.22), tall: 26, round: true, draw: (ctx, o) => backpack(ctx, o.x + 0.72, o.y - 2.3) },
 ];
 
-/** The ground each standing thing covers, where no grass grows. */
 export const campBare = (o: TilePt) => THINGS.map(({ box: [x0, y0, x1, y1] }) => ({ x0: o.x + x0, y0: o.y + y0, x1: o.x + x1, y1: o.y + y1 }));
 
 function propOf({ box: [x0, y0, x1, y1], tall, round, draw }: Thing, o: TilePt): Prop {
@@ -79,7 +76,6 @@ function hearth(o: TilePt, by: number, draw: (ctx: Ctx, c: Pt, r: number) => voi
   return { depth: f.x + f.y + by, draw: (ctx) => draw(ctx, iso(f.x, f.y), FIRE.r), foot: { x0: f.x - 0.42, y0: f.y - 0.42, x1: f.x + 0.42, y1: f.y + 0.42 } };
 }
 
-/** `now` is 0 with reduced motion, which holds the flames still. */
 export function campProps(o: TilePt, now: number): Prop[] {
   const key = `camp|${o.x},${o.y}`;
   const f = fireAt(o);
@@ -87,7 +83,7 @@ export function campProps(o: TilePt, now: number): Prop[] {
   return [...kept, { depth: f.x + f.y, draw: (ctx) => flames(ctx, iso(f.x, f.y), FIRE.size, now), still: now ? undefined : `${key}|flames` }];
 }
 
-/** The fire and the tent's lantern, at full night; the sky dims them by the hour. */
+/** Alphas are for full night: the sky scales them down by the hour. */
 export function campLights(o: TilePt, now: number): LightSource[] {
   const f = fireAt(o);
   const beat = 1 + Math.sin(now / 130) * 0.04 + Math.sin(now / 47) * 0.025;

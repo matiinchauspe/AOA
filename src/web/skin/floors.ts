@@ -13,7 +13,6 @@ import type { SurfaceOp } from "./surface";
 import { sceneryOf } from "./terrain";
 import { workFloor } from "./workcamps";
 
-/** Later floors lie over earlier ones. */
 const FLOORS: readonly ((village: Village, lod: boolean) => SurfaceOp[])[] = [
   campFloor,
   quarryFloors,

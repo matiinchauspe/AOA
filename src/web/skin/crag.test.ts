@@ -30,7 +30,6 @@ function crowded(): Village {
 const villages = [buildVillage(board), crowded()];
 const quarriesOf = (village: Village) => [...sitesOf(village).values()].filter((s): s is Quarry => s.kind === "quarry");
 
-/** Everything of stone on the whole map: the sites' rock and the loose boulders. */
 function stone(village: Village, step = 0, now = 0): Prop[] {
   const { items } = sceneList(village, { open: new Map(), now }, { size: { width: 40000, height: 40000 }, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), labels, step }, measure);
   return items.flatMap((item) => (item.kind === "prop" && /^(rock|boulder)\|/.test(item.prop.still ?? "") ? [item.prop] : []));

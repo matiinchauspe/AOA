@@ -33,25 +33,21 @@ export function rope(ctx: Ctx, a: Pt, b: Pt, sag = 2, color = "#d9c79c") {
   line(ctx, pts, color, 0.9);
 }
 
-/** A peg driven in at `p`, leaning away from its rope. */
 export function peg(ctx: Ctx, p: Pt, lean: number) {
   ellipse(ctx, p[0] + 1, p[1] + 0.6, 3.4, 1.5, CONTACT);
   stick(ctx, p, add(p, lean, -5), 1.7, "#a0764a");
 }
 
 type Axis = "x" | "y";
-/** A point on the rim of a disc that faces along `axis`; `t` 0 is the ground side towards the viewer. */
 const onDisc = (axis: Axis, c: Pt, r: number, t: number): Pt => [c[0] + (axis === "x" ? -0.78 : 0.78) * r * Math.cos(t), c[1] + 0.39 * r * Math.cos(t) - 0.95 * r * Math.sin(t)];
 const discPts = (axis: Axis, c: Pt, r: number, n = 18) => Array.from({ length: n }, (_, i) => onDisc(axis, c, r, (i / n) * Math.PI * 2));
 
 export interface Roll {
-  /** Middle, in tiles, and the height of the centre line in px. */
+  /** Tiles: x, y (the middle), long. Pixels: z (the centre line's height), r. */
   x: number;
   y: number;
   z: number;
-  /** Tiles. */
   long: number;
-  /** Pixels. */
   r: number;
   axis: Axis;
   color: string;
@@ -167,7 +163,6 @@ export function backpack(ctx: Ctx, x: number, y: number) {
   ellipse(ctx, cx, cy - 6.6, 1.3, 1.3, "#d9b35a");
 }
 
-/** The cold half of a fire: ash bed, coals and the stones behind it. The flames stand between this and `hearthFront`. */
 export function hearthBack(ctx: Ctx, c: Pt, r: number) {
   ellipse(ctx, c[0] + 1, c[1] + 1, r * 1.06, r * 0.54, "#4a3f36");
   ellipse(ctx, c[0], c[1], r * 0.8, r * 0.4, "#2b211c");
@@ -187,7 +182,7 @@ function stones(ctx: Ctx, c: Pt, r: number, back: boolean) {
   for (const a of all.sort((p, q) => Math.sin(p) - Math.sin(q))) rock(ctx, [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r * 0.5], r * 0.26 * (0.85 + 0.35 * noise(a * 9)), a * 11, ["#a39b8c", "#8f887c", "#b3a894"][Math.floor(noise(a * 5) * 3)]);
 }
 
-/** `now` 0 is a still, well-shaped flame. */
+/** Reduced motion draws `now` 0, so the flame must look right there. */
 export function flames(ctx: Ctx, c: Pt, size: number, now: number) {
   const tongue = (x: number, w: number, h: number, i: number, fill: string) => {
     const tall = h * size * (1 + 0.13 * Math.sin(now / 95 + i * 2.1) + 0.07 * Math.sin(now / 41 + i));

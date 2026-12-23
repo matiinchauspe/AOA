@@ -1,4 +1,3 @@
-// A site's rock as broken crags: faceted peaks, ledges with moss, gold in jagged veins through browner stone.
 import { noise } from "./colors";
 import type { Pt } from "./iso";
 import { frame, lantern, mouthOf, tub, tunnel } from "./minemouth";
@@ -109,7 +108,6 @@ function dress(sheet: Sheet, stack: Ring[], lips: number[], b: Box, seed: number
 
 const ore = (gold: boolean) => (gold ? [GOLD.body, GOLD.lit, "#8a7a64"] : ["#a39c8e", "#7d786f", "#bfb6a4"]);
 
-/** The mine and the chunks of a site as one drawing, with the mouth in it. */
 export function rockMass(q: Quarry): Sheet {
   const gold = isGold(q);
   const sheet = new Sheet();

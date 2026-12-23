@@ -18,7 +18,6 @@ const foot = (b: Block) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.d });
 const depthOf = (b: Block) => b.x + b.w / 2 + b.y + b.d / 2;
 const shadowOf = (b: Block) => ({ kind: "blob" as const, x: b.x + b.w / 2, y: b.y + b.d / 2, reach: b.h / 40, half: Math.max(b.w, b.d) * 18 });
 
-/** `still` freezes each animal at its time-0 spot, never mid-stride. */
 export function gameProps(sites: Iterable<Site>, seen: (p: Pt) => boolean, t: number, still: boolean): Prop[] {
   const props: Prop[] = [];
   for (const site of sites) {
@@ -50,13 +49,12 @@ export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean): Prop
   const props: Prop[] = [];
   for (const site of sites) {
     if (site.kind !== "quarry" || !seen(iso(site.at.x, site.at.y))) continue;
-    // A site's blocks follow from where it stands and how wide it is, so those name its drawing.
+    // The drawing follows from the pocket (gold, big), the spot and the radius, so those name it.
     props.push(...keptProps(site, `rock|${site.pocket.id}|${site.at.x},${site.at.y}|${site.r}`, () => rockProps(site)));
   }
   return props;
 }
 
-/** The lantern, the dark of the tunnel and the light it spills on the ground. */
 export function mineLights(q: Quarry): LightSource[] {
   const mouth = mouthOf(q.mine);
   const lamp = lanternAt(q.mine);
@@ -69,7 +67,6 @@ export function mineLights(q: Quarry): LightSource[] {
   ];
 }
 
-/** Clips to everything but the land patches, so ripples and foam never cross an island or a peninsula. */
 function clipOutOfLand(ctx: Ctx, lake: Lake, cx: number, cy: number, wide: number) {
   if (!lake.land.length) return;
   ctx.beginPath();

@@ -9,7 +9,6 @@ import type { SurfaceOp } from "./surface";
 
 const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 
-/** A closed ragged edge in tiles round a circle of `r` tiles. `rough` is a share of the radius. */
 function ragged(c: TilePt, r: number, seed: number, rough: number, n: number): TilePt[] {
   const wave = (a: number, k: number, s: number) => Math.sin(a * k + noise(seed + s) * 6.28);
   return Array.from({ length: n }, (_, i) => {
@@ -19,7 +18,6 @@ function ragged(c: TilePt, r: number, seed: number, rough: number, n: number): T
   });
 }
 
-/** The edge of a quarry's ground at `k` of its radius, in world pixels. */
 export const quarryEdge = (q: Quarry, k: number): Pt[] => px(ragged(q.at, q.r * k, seedAt(q.at), 0.05, 120));
 
 const blocksOf = (q: Quarry) => [q.mine, ...q.chunks, ...q.boulders];
@@ -141,5 +139,4 @@ function floorOf(q: Quarry, lod: boolean): SurfaceOp[] {
   return lod ? beds(q) : [...beds(q), cracks(q), skirt(q), ...rails(q), ...litter(q), ...rimGrass(q)];
 }
 
-/** The sharp ground of every quarry and gold mine, over the soft base in the ground bake. */
 export const quarryFloors = (village: Village, lod: boolean): SurfaceOp[] => [...sitesOf(village).values()].flatMap((site) => (site.kind === "quarry" ? floorOf(site, lod) : []));

@@ -6,7 +6,6 @@ import { blob, pole, timber, type Sheet } from "./rockgeo";
 export interface Mouth {
   u0: number;
   u1: number;
-  /** The face it opens in. */
   y: number;
   tall: number;
 }

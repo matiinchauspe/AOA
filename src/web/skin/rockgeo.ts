@@ -1,4 +1,3 @@
-// Rock is a stack of rings in tiles, and the faces between two rings are shaded by their normal.
 import { mixHex, noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
@@ -12,12 +11,11 @@ export const INK = "#2c251f";
 export const at3 = ([x, y, z]: P3): Pt => iso(x, y, z);
 export const seedAt = (b: { x: number; y: number }) => Math.round(b.x * 31 + b.y * 17);
 
-/** Collects shapes and paints them with one fill per colour and layer. */
+/** One path per style within a layer, so shapes in a layer do not paint in call order. */
 export class Sheet {
   readonly ops: Op[] = [];
   private from = 0;
 
-  /** What comes next lies over all there is. */
   layer(): this {
     this.from = this.ops.length;
     return this;
@@ -73,10 +71,9 @@ export class Sheet {
 
 const TONES = 8;
 
-/** Dark to light. */
 export type Ramp = readonly string[];
 
-/** `f` 0..1 along the ramp, in flat tones so that faces share fills. */
+/** Tones are stepped so that faces share fills. */
 function tone(ramp: Ramp, f: number): string {
   const q = Math.round(Math.max(0, Math.min(1, f)) * TONES) / TONES;
   const s = q * (ramp.length - 1);
@@ -98,9 +95,7 @@ function light(a: P3, b: P3, c: P3): number {
 export interface Tier {
   /** Height in pixels. */
   z: number;
-  /** Share of the block's half size. */
   k: number;
-  /** Shift of the whole ring, in tiles. */
   dx?: number;
   dy?: number;
   /** Pixels the ring rises toward the back. */
@@ -116,7 +111,7 @@ export interface Shape {
   seed: number;
 }
 
-/** Rings on a block's footprint, from the ground up. Vertex 0 looks along +x and they turn toward +y. */
+/** `onSide` and `facets` count on vertex 0 lying near +x and the rest turning toward +y. */
 export function rings(b: Pick<Block, "x" | "y" | "w" | "d">, tiers: readonly Tier[], s: Shape): Ring[] {
   const [cx, cy, hx, hy] = [b.x + b.w / 2, b.y + b.d / 2, b.w / 2, b.d / 2];
   return tiers.map((t, j) =>
@@ -153,7 +148,6 @@ export interface Skin {
   ramp: Ramp;
   seed: number;
   jitter?: number;
-  /** How dark the foot gets, 0..1. */
   sink?: number;
   tall: number;
 }
@@ -174,7 +168,7 @@ export function facets(sheet: Sheet, stack: readonly Ring[], skin: Skin): void {
     const [lo, hi] = [stack[j]!, stack[j + 1]!];
     for (let i = 0; i < lo.length; i++) {
       const k = (i + 1) % lo.length;
-      // The far side of a ledge lies behind the next tier; left out, no two faces overlap and one layer holds them all.
+      // The far side of a ledge lies behind the next tier; leaving it out removes overlap that one layer cannot order by depth.
       const mid = ((i + 0.5) / lo.length) * Math.PI * 2;
       if (j < stack.length - 2 && Math.cos(mid) + Math.sin(mid) < -0.3) continue;
       const id = j * 50 + i * 2;

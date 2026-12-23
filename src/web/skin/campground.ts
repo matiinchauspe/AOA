@@ -13,17 +13,14 @@ interface TilePt {
 
 const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 
-/** A bulge of the edge: where it points, how wide it is (radians) and how far it moves the edge (a share of the radius). */
 type Lobe = readonly [angle: number, wide: number, by: number];
 
 const SEED = 11;
 const LOBES: readonly Lobe[] = [[2.5, 0.5, 0.06], [1.45, 0.38, -0.2], [-2.3, 0.45, -0.16], [-0.35, 0.5, 0.03]];
-/** Bare spots worn pale by feet: tiles from the middle, half length, half width, turn. */
 const WORN = [[0.4, 0.1, 1.9, 1.25, 0.8], [2.1, -1.1, 1.25, 1.1, 0.2], [-0.8, 1.2, 0.8, 0.6, 0.1]] as const;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** The clearing's radius in tiles at angle `a`, `base` tiles before its lobes; `layer` picks another ragged edge. */
 function reach(a: number, base: number, layer: number, rough: number): number {
   const wave = (k: number, s: number) => Math.sin(a * k + noise(SEED + s) * 6.28);
   const lobes = LOBES.reduce((sum, [at, wide, by]) => sum + by * Math.exp(-((wrap(a - at) / wide) ** 2)), 1);
