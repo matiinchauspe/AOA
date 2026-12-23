@@ -1,4 +1,4 @@
-import { lp, ROOF_LIFT } from "./buildings";
+import { BARN_DOOR, lp, ROOF_LIFT } from "./buildings";
 import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
@@ -12,7 +12,7 @@ export interface Patch {
   /** 0..1, how overgrown the workshop must be before this patch starts to show. */
   th: number;
   size: number;
-  /** Where on a wall the patch grows from, so a vine can climb and the painter can place a tuft's blades. */
+  /** Shifts a vine's sway, so neighbours do not wave in step. */
   tilt: number;
 }
 
@@ -21,10 +21,12 @@ const WALL = 20;
 const ROOF = 14;
 const VINES = 12;
 const EAVE = 0.28;
-/** Half the width of the door and the tuft-free ground in front of it, in tiles. */
+/** Half the width of the front wall, and of the ground before it, left free for the door, in tiles. */
 const DOOR_CLEAR = 0.7;
 /** A patch takes this much of the cover to grow from nothing to full size. */
 const GROW = 0.25;
+/** How far a vine's leaves reach sideways from its root, in tiles. */
+const LEAF_REACH = 0.28;
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -50,7 +52,8 @@ function roofPoint(f: Footprint, style: Style, u: number, t: number): Pt {
 export function patchesOf(f: Footprint, style: Style, seed: number): Patch[] {
   const { x, y, w, d, H } = f;
   const rnd = (k: number) => noise(seed * 131 + k * 7.31);
-  const front = (u: number) => Math.abs(u - w / 2) > DOOR_CLEAR;
+  const clear = style.kind === "barn" ? Math.max(DOOR_CLEAR, (w * BARN_DOOR) / 2 + LEAF_REACH) : DOOR_CLEAR;
+  const front = (u: number) => Math.abs(u - w / 2) > clear;
   const out: Patch[] = [];
   for (let k = 0; k < TUFTS; k++) {
     const a = rnd(k) * (w + d);
@@ -70,9 +73,9 @@ export function patchesOf(f: Footprint, style: Style, seed: number): Patch[] {
   }
   for (let k = 0; k < VINES; k++) {
     // The door band is skipped by remapping, not by dropping, so every workshop keeps all its vines.
-    const free = w - 0.3 - 2 * DOOR_CLEAR;
+    const free = w - 0.3 - 2 * clear;
     const r = rnd(k + 300) * free;
-    const u = 0.15 + r + (r > w / 2 - DOOR_CLEAR - 0.15 ? 2 * DOOR_CLEAR : 0);
+    const u = 0.15 + r + (r > w / 2 - clear - 0.15 ? 2 * clear : 0);
     out.push({ kind: "vine", at: iso(x + u, y + d, 0), th: rnd(k + 309), size: 0.7 + rnd(k + 304) * 0.8, tilt: rnd(k + 305) });
   }
   return out;

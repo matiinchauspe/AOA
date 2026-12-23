@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Draw2D } from "./draw2d";
 import { footprintOf, STYLES, type Style } from "./layout";
 import { drawWeeds, patchesOf } from "./weeds";
-import { ROOF_LIFT } from "./buildings";
+import { BARN_DOOR, ROOF_LIFT } from "./buildings";
 import type { Workshop } from "../../model/village";
 
 const shop: Workshop = { project: "alpha", name: "alpha", plot: { x: 6, y: 6 }, inForge: false, tier: "house" };
@@ -65,6 +65,19 @@ describe("a workshop's weeds", () => {
     for (const p of patchesOf(footprint, STYLES.house, 7)) {
       if (p.kind !== "vine") continue;
       expect(Math.abs(p.at[0] - doorX)).toBeGreaterThan(0.6 * 32 - 1);
+    }
+  });
+
+  test("keep their leaves off a barn's doors, which are wider than a house door", () => {
+    for (const tier of ["cabin", "house", "hall"] as const) {
+      const f = footprintOf({ ...shop, tier });
+      for (let seed = 0; seed < 40; seed++) {
+        for (const p of patchesOf(f, STYLES.barn, seed)) {
+          if (p.kind !== "vine") continue;
+          const u = p.at[0] / 32 + f.y + f.d - f.x;
+          expect(Math.abs(u - f.w / 2)).toBeGreaterThanOrEqual((f.w * BARN_DOOR) / 2 + 0.27);
+        }
+      }
     }
   });
 

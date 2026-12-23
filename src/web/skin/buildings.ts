@@ -423,9 +423,12 @@ function hangSign(ctx: Ctx, f: Footprint, color: string) {
   ctx.stroke();
 }
 
+/** The share of the front wall a barn's doors take, centred. */
+export const BARN_DOOR = 0.34;
+
 function barnDoors(ctx: Ctx, front: Face, w: number, H: number) {
-  const u = w * 0.33;
-  const bw = w * 0.34;
+  const u = (w * (1 - BARN_DOOR)) / 2;
+  const bw = w * BARN_DOOR;
   const h = H * 0.68;
   fp(ctx, [front(u, 0), front(u + bw, 0), front(u + bw, h), front(u, h)], "#6a2018", "rgba(0,0,0,.4)");
   ctx.beginPath();
