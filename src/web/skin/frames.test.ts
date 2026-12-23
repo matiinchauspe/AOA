@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALERT_MS, AMBIENT_FPS, FULL, gapOf, levelsOf, metered, paceOf, qualityOf, TYPING_FPS, UNATTENDED_MS, WARM_UP_FRAMES, WINDOW_FRAMES, type Liveliness, type Meter } from "./frames";
+import { ALERT_MS, AMBIENT_FPS, FULL, gapOf, levelsOf, metered, paceOf, qualityOf, refreshOf, relearned, TYPING_FPS, UNATTENDED_MS, WARM_UP_FRAMES, WINDOW_FRAMES, type Liveliness, type Meter } from "./frames";
 
 const idleDay: Liveliness = {
   reduced: false,
@@ -107,12 +107,45 @@ const ON_TIME = { ms: REFRESH, busy: REFRESH / 2 };
 const GPU_SLOW = { ms: REFRESH * 2, busy: REFRESH / 2 };
 const JS_SLOW = { ms: REFRESH * 2, busy: REFRESH * 1.8 };
 
-const READY: Meter = { ...FULL, warm: 0 };
+const READY: Meter = { ...FULL, warm: 0, refresh: REFRESH };
+
+/** Draws one frame after another, each starting where the wait for the next one was due. */
+class Run {
+  at = 0;
+  constructor(
+    public meter: Meter,
+    readonly dpr = 2,
+  ) {}
+  frame(took: { ms: number; busy: number }, due = 0) {
+    this.meter = metered(this.meter, { at: this.at, due, ...took }, this.dpr);
+    this.at += Math.max(took.ms, due);
+  }
+  /** Runs for `ms`, every frame on time but for the share `missed` picks out; returns the ms it took to reach `level`. */
+  until(level: number, within: number, { due = 0, took = (_: number): { ms: number; busy: number } => ON_TIME } = {}): number {
+    const from = this.at;
+    for (let i = 0; this.at - from < within; i++) {
+      this.frame(took(i), due);
+      if (this.meter.level <= level) return this.at - from;
+    }
+    return Infinity;
+  }
+  rest(ms: number, due = 0) {
+    this.until(-1, ms, { due });
+  }
+  gesture(frames = 3 * WINDOW_FRAMES) {
+    for (let i = 0; i < frames; i++) this.frame(GPU_SLOW);
+  }
+}
+const AMBIENT = 1000 / AMBIENT_FPS;
+
+let clock = 0;
 
 function windowOf(meter: Meter, slow: number, dpr = 2, missed = GPU_SLOW): Meter {
-  let m = meter;
-  for (let i = 0; i < WINDOW_FRAMES; i++) m = metered(m, i < slow ? missed : ON_TIME, REFRESH, dpr);
-  return m;
+  const run = new Run(meter, dpr);
+  run.at = clock;
+  for (let i = 0; i < WINDOW_FRAMES; i++) run.frame(i < slow ? missed : ON_TIME);
+  clock = run.at;
+  return run.meter;
 }
 
 const slowWindow = (m: Meter, dpr = 2) => windowOf(m, WINDOW_FRAMES / 2, dpr);
@@ -148,7 +181,7 @@ describe("the step controller", () => {
 
   test("nothing changes before a whole window is measured", () => {
     let m = READY;
-    for (let i = 0; i < WINDOW_FRAMES - 1; i++) m = metered(m, GPU_SLOW, REFRESH, 2);
+    for (let i = 0; i < WINDOW_FRAMES - 1; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, ...GPU_SLOW }, 2);
     expect(m.level).toBe(0);
   });
 
@@ -198,8 +231,8 @@ describe("the step controller", () => {
   });
 
   test("the frames right after the engine starts are ignored, however slow", () => {
-    let m = FULL;
-    for (let i = 0; i < WARM_UP_FRAMES; i++) m = metered(m, GPU_SLOW, REFRESH, 2);
+    let m: Meter = { ...FULL, refresh: REFRESH };
+    for (let i = 0; i < WARM_UP_FRAMES; i++) m = metered(m, { at: i * GPU_SLOW.ms, due: 0, ...GPU_SLOW }, 2);
     expect(m.level).toBe(0);
     expect(slowWindow(m).level).toBe(1);
   });
@@ -223,5 +256,113 @@ describe("the step controller", () => {
     for (let i = 0; i < 6; i++) m = slowWindow(m);
     for (let i = 0; i < 20; i++) m = jsWindow(m);
     expect(qualityOf(m.level, 2)).toEqual({ step: 5, dpr: 1.75 });
+  });
+});
+
+describe("every step taken comes back once the map runs smoothly", () => {
+  const taken = (level = 3): Run => new Run({ ...READY, level });
+
+  test("a few seconds after the slow frames end, at any pace and from the deepest step", () => {
+    for (const due of [0, AMBIENT, 1000 / TYPING_FPS]) expect(taken().until(0, 60_000, { due })).toBeLessThan(10_000);
+    expect(taken(levelsOf(2)).until(0, 60_000, { due: AMBIENT })).toBeLessThan(25_000);
+  });
+
+  test("though a steady one frame in twenty misses its vsync", () => {
+    const took = (i: number) => (i % 20 === 7 ? GPU_SLOW : ON_TIME);
+    expect(taken().until(0, 60_000, { took })).toBeLessThan(10_000);
+  });
+
+  test("at the ambient pace, where a frame that misses one vsync is still on time for the next one drawn", () => {
+    expect(taken().until(0, 60_000, { due: AMBIENT, took: () => GPU_SLOW })).toBeLessThan(10_000);
+    const late = new Run(READY);
+    for (let i = 0; i < 3 * WINDOW_FRAMES; i++) late.frame({ ms: AMBIENT * 1.5, busy: 4 }, AMBIENT);
+    expect(late.meter.level).toBeGreaterThan(0);
+  });
+
+  test("however many gestures came before, each cutting short a step just given back", () => {
+    for (const due of [0, AMBIENT]) {
+      const run = new Run(READY);
+      for (let k = 0; k < 30; k++) {
+        run.gesture();
+        run.rest(2_500, due);
+      }
+      run.gesture();
+      expect(run.until(1, 600_000, { due })).toBeLessThan(due ? 25_000 : 45_000);
+    }
+  });
+
+  test("a gesture that ends mid window takes no step once the map is at rest", () => {
+    const run = new Run(READY);
+    run.gesture(WINDOW_FRAMES / 2);
+    run.rest(20_000, AMBIENT);
+    expect(run.meter.level).toBe(0);
+    run.gesture(WINDOW_FRAMES + WINDOW_FRAMES / 2);
+    const { level } = run.meter;
+    for (let i = 0; i < 90; i++) {
+      run.frame(ON_TIME, AMBIENT);
+      expect(run.meter.level).toBeLessThanOrEqual(level);
+    }
+  });
+
+  test("a stray short gap does not make every later frame look slow", () => {
+    const run = new Run(READY);
+    run.frame({ ms: REFRESH * 1.4, busy: 4 });
+    run.frame({ ms: REFRESH * 0.6, busy: 4 });
+    run.rest(60_000);
+    expect(run.meter.level).toBe(0);
+    expect(run.meter.refresh).toBeCloseTo(REFRESH, 0);
+  });
+
+  test("on a slower screen, once a few bare frames have shown its refresh", () => {
+    const slower = { ms: 1000 / 60, busy: 4 };
+    const run = taken(0);
+    for (let i = 0; i < WINDOW_FRAMES && !run.meter.doubt; i++) run.frame(slower);
+    expect(run.meter.doubt).toBe(true);
+    run.meter = relearned(run.meter, [30, slower.ms, slower.ms, slower.ms]);
+    expect(run.meter.doubt).toBe(false);
+    expect(run.until(0, 60_000, { took: () => slower })).toBeLessThan(10_000);
+    run.until(-1, 20_000, { took: () => slower });
+    expect(run.meter.level).toBe(0);
+  });
+
+  test("on a faster screen the bar follows it up", () => {
+    const run = new Run({ ...READY, refresh: 1000 / 60 });
+    run.rest(2_000);
+    run.gesture();
+    expect(run.meter.level).toBeGreaterThan(0);
+  });
+
+  test("a load the map cannot carry is not retried every few seconds", () => {
+    const run = taken(1);
+    let last = 1;
+    let tries = 0;
+    for (const end = 120_000; run.at < end; ) {
+      run.frame(run.meter.level === 0 ? GPU_SLOW : ON_TIME);
+      if (run.meter.level < last) tries++;
+      last = run.meter.level;
+    }
+    expect(tries).toBeGreaterThan(0);
+    expect(tries).toBeLessThan(12);
+  });
+
+  test("a frame rate too low to fill a window before the wait is over gives nothing back", () => {
+    const run = taken(3);
+    expect(run.until(2, 60_000, { took: () => ({ ms: 80, busy: 70 }) })).toBe(Infinity);
+  });
+
+  test("a map at rest that lost a step keeps a slow beat until it is whole", () => {
+    expect(gapOf("rest", true)).toBe(1000 / TYPING_FPS);
+    expect(gapOf("rest", false)).toBeUndefined();
+    expect(gapOf("asleep", true)).toBeUndefined();
+    expect(gapOf("ambient", true)).toBe(AMBIENT);
+  });
+});
+
+describe("the refresh the screen really has", () => {
+  test("a frame that lands late or early on the clock does not move it", () => {
+    expect(refreshOf([8.3, 11.4, 5.2, 8.4])).toBeCloseTo(8.33, 0);
+  });
+  test("frames held up by a busy page or a loaded GPU do not hide it", () => {
+    expect(refreshOf([52, 16.7, 8.3, 8.4, 8.3, 30])).toBeCloseTo(8.33, 0);
   });
 });

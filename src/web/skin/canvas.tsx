@@ -21,7 +21,7 @@ import { stateOf } from "../../model/states";
 import type { SessionState } from "../../model/sessionstate";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
-import { FULL, gapOf, metered, paceOf, qualityOf, type Measured, type Meter } from "./frames";
+import { AMBIENT_FPS, FULL, gapOf, metered, paceOf, qualityOf, relearned, type Measured, type Meter } from "./frames";
 import { alertsBetween, watchOf } from "../../model/alerts";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
@@ -60,6 +60,8 @@ const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".
 const CLOCK_MS = 30_000;
 /** A timer fired exactly one pace after a frame lands just past its vsync and waits a whole extra frame for the next. */
 const EARLY_MS = 4;
+/** Enough to average the clock's jitter out, and too few to see the map stop. */
+const BARE_FRAMES = 4;
 const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
 const OPENING_AT: [number, number] = [60, -10];
@@ -128,8 +130,11 @@ interface Live {
   /** When the map fell asleep: it draws at that instant until something wakes it, so nothing jumps on a repaint. */
   asleep: number | undefined;
   meter: Meter;
-  refresh: number;
   follow: number;
+  /** Something other than the pace's timer wants the next frame, so it is due at the very next vsync. */
+  hurried: boolean;
+  /** Frames pass undrawn while the screen's own refresh is learnt. */
+  learning: boolean;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -211,8 +216,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     alerted: undefined,
     asleep: undefined,
     meter: FULL,
-    refresh: Infinity,
     follow: 0,
+    hurried: true,
+    learning: false,
   });
   const bake = useRef<GroundBake>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
@@ -300,6 +306,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
 
     const render = (vsync: number) => {
       state.frame = 0;
+      if (state.learning) return;
+      const { hurried } = state;
+      state.hurried = false;
       const ctx = canvas.getContext("2d");
       const { size } = state;
       if (!ctx || size.width === 0 || ctx.isContextLost()) return;
@@ -403,39 +412,55 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       );
       track.current();
       const busy = performance.now() - vsync;
-      state.follow = requestAnimationFrame((next) => measure({ ms: next - vsync, busy }));
-      const gap = gapOf(pace);
+      const gap = gapOf(pace, state.meter.level > 0);
+      // A frame the timer asked for has until the next ambient one; a typing map draws less, but a slow frame still delays the echo.
+      const due = hurried || gap === 0 ? 0 : 1000 / AMBIENT_FPS;
+      state.follow = requestAnimationFrame((next) => measure({ at: vsync, ms: next - vsync, busy, due }));
       if (gap === 0) schedule();
       else if (gap !== undefined && state.ambient === undefined) {
         const wait = Math.max(0, gap - (performance.now() - vsync) - EARLY_MS);
         state.ambient = setTimeout(() => {
           state.ambient = undefined;
-          schedule();
+          ask();
         }, wait);
       }
     };
-    const schedule = () => {
+    const ask = () => {
       if (state.frame === 0) state.frame = requestAnimationFrame(render);
+    };
+    const schedule = () => {
+      state.hurried = true;
+      ask();
     };
     // A gap shorter than any real refresh is two callbacks of one frame.
     const SAME_FRAME_MS = 3;
     const measure = (frame: Measured) => {
       if (unmounted || !engine || frame.ms < SAME_FRAME_MS) return;
-      state.refresh = Math.min(state.refresh, frame.ms);
       const device = window.devicePixelRatio || 1;
       const was = state.meter.level;
-      state.meter = metered(state.meter, frame, state.refresh, device);
+      state.meter = metered(state.meter, frame, device);
+      if (state.meter.doubt && !state.learning) {
+        state.learning = true;
+        learn(BARE_FRAMES, () => {
+          state.learning = false;
+          schedule();
+        });
+      }
       if (state.meter.level === was) return;
       const { step, dpr } = qualityOf(state.meter.level, device);
       console.info(`The village ${state.meter.level > was ? "took" : "gave back"} a quality step: ${step} of 5 drop steps off, drawn at DPR ${dpr}.`);
       schedule();
     };
     // A map that is slow from its first render never shows a gap of one refresh, so a few bare frames learn it first.
-    const learn = (left: number, last?: number) =>
+    const learn = (left: number, done?: () => void, gaps: number[] = [], last?: number) =>
       requestAnimationFrame((at) => {
-        if (last !== undefined && at - last >= SAME_FRAME_MS) state.refresh = Math.min(state.refresh, at - last);
-        if (left > 0 && !unmounted) learn(left - 1, at);
+        if (unmounted) return;
+        if (last !== undefined && at - last >= SAME_FRAME_MS) gaps.push(at - last);
+        if (left > 0) return void learn(left - 1, done, gaps, at);
+        state.meter = relearned(state.meter, gaps);
+        done?.();
       });
+    state.learning = false;
     learn(10);
     request.current = schedule;
     const wake = (now: number) => {
