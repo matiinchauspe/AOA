@@ -17,8 +17,46 @@ What the village draws to tell you something: agents, plates, alerts, workshop c
 _Avoid_: content, essentials
 
 **Decoration**:
-What the village draws only for atmosphere: particles, water glints, clouds, the vignette, ambient lights and shadows. It may be turned off, in that order, to keep frames on a slower machine.
+What the village draws only for atmosphere: particles, moving water, clouds, the vignette, ambient lights and shadows. It may be turned off, in that order, to keep frames on a slower machine.
 _Avoid_: effects, eye candy
+
+## River
+
+**River**:
+The water that crosses the whole island beside the workshops, from one edge to the other. Its course depends only on how large the village is.
+_Avoid_: stream, creek, channel
+
+**Reach**:
+One short step along the river's course, with its own width.
+_Avoid_: segment, section
+
+**Bank**:
+The strip of ground along each side of the river, wet sand and reeds, where nothing else stands.
+_Avoid_: shore, margin
+
+**Current**:
+The streaks, foam and ripples that run downstream on the river. Decoration.
+_Avoid_: flow, glints
+
+**Crossing**:
+Where a road or a trail goes over the river. It is always a bridge or a ford.
+_Avoid_: pass
+
+**Bridge**:
+The plank crossing that carries a road over the river.
+_Avoid_: pier, deck (its surface only)
+
+**Ford**:
+The crossing of stones where a trail goes through the river.
+_Avoid_: stepping stones, bridge
+
+**Pier**:
+The planks agents fish from. It ends over the water and never reaches the far bank.
+_Avoid_: dock, bridge
+
+**Served site**:
+A fishing site on a bend of the river, whose pier stands in the river instead of in a pond of its own.
+_Avoid_: river lake
 
 ## Terminals
 
