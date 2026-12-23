@@ -98,20 +98,23 @@ function pine(ctx: Draw2D, px: number, py: number, size: number) {
   }
 }
 
-/** The shadow ignores `lean` so it keeps lying flat on the ground while the crown tilts. */
-export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number, lean = 0) {
+const isOak = ({ kind }: Tree) => kind % 2 === 1;
+
+export function treeShade(ctx: Draw2D, tree: Tree) {
+  const [px, py] = iso(tree.x, tree.y);
+  ellipse(ctx, [px + 2, py], (isOak(tree) ? 16 : 12) * tree.size, 5 * tree.size, "rgba(20,30,10,.25)");
+}
+
+export function treeBody(ctx: Draw2D, tree: Tree) {
+  const { x, y, size } = tree;
   const [px, py] = iso(x, y);
-  const round = kind % 2 === 1;
-  ellipse(ctx, [px + 2, py], (round ? 16 : 12) * size, 5 * size, "rgba(20,30,10,.25)");
-  if (lean !== 0) {
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(lean);
-    ctx.translate(-px, -py);
-  }
-  if (round) oak(ctx, px, py, size, Math.abs(Math.round(x * 31 + y * 17)));
+  if (isOak(tree)) oak(ctx, px, py, size, Math.abs(Math.round(x * 31 + y * 17)));
   else pine(ctx, px, py, size);
-  if (lean !== 0) ctx.restore();
+}
+
+export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number) {
+  treeShade(ctx, { x, y, size, kind });
+  treeBody(ctx, { x, y, size, kind });
 }
 
 export function soilOf(R: number): { faces: { pts: Pt[]; fill: string }[]; strata: Pt[][] } {

@@ -14,7 +14,7 @@ import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
 import { arrange, overlap, RANK, type Box } from "./declutter";
 import { drawVillage } from "./scene";
-import { stillKeyOf } from "./scenepaint";
+import { partsOf, stillKeyOf } from "./scenepaint";
 import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from "./scenelist";
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
@@ -632,13 +632,14 @@ describe("wind, dust and flags are decoration that moves", () => {
     expect(moved).toBeGreaterThan(0);
   });
 
-  test("a tree's key holds while its lean step does, and no other tree shares it", () => {
+  test("a tree keeps one drawing however it leans, and no other tree shares it", () => {
     const [first, second] = trees(at(0));
-    const key = stillKeyOf(first!);
-    expect(key).toBeDefined();
-    expect(stillKeyOf({ ...first!, tree: { ...first!.tree } })).toBe(key!);
-    expect(stillKeyOf({ ...first!, lean: first!.lean + 0.01 })).not.toBe(key!);
-    expect(stillKeyOf({ ...second!, lean: first!.lean })).not.toBe(key!);
+    const keys = (item: typeof first) => partsOf(item!).map((part) => part.key);
+    const [shade, body] = partsOf({ ...first!, lean: 0.05 });
+    expect(keys({ ...first!, lean: 0.05 })).toEqual(keys({ ...first!, tree: { ...first!.tree }, lean: 0 }));
+    expect(new Set([...keys(first), ...keys(second)]).size).toBe(4);
+    const [x, y] = iso(first!.tree.x, first!.tree.y);
+    expect([shade!.turn, body!.turn]).toEqual([undefined, { x, y, angle: 0.05 }]);
   });
 
   test("under reduced motion the trees stand straight, no dust rises and the flags hang", () => {

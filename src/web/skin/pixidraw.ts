@@ -1,10 +1,12 @@
 import { Color, Container, FillGradient, Graphics, Matrix, Sprite, Texture } from "pixi.js";
 import type { Draw2D } from "./draw2d";
+import type { Turn } from "./engine";
 
 type Mat = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
 type Paint = string | CanvasGradient | CanvasPattern;
 
 const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
+const UPRIGHT: Turn = { x: 0, y: 0, angle: 0 };
 const TAU = Math.PI * 2;
 
 /** How far, in device pixels, a flattened curve may stray from the true one. */
@@ -40,6 +42,17 @@ interface Memo {
   flat: number;
   gradients: string[];
 }
+
+interface Keep {
+  /** More frames are coming, so after one flattening step the curves are redrawn a few items a frame, not all at once. */
+  late?: boolean;
+  /** Left on auto, Pixi gives a `Graphics` of 200 vertices or more a draw call of its own. */
+  batched?: boolean;
+  /** Turns the kept drawing about a point, so `key` must not name the angle. */
+  turn?: Turn;
+}
+
+export const LATE_REDRAWS = 24;
 
 interface Run {
   group: Container;
@@ -137,6 +150,7 @@ export class PixiDraw implements Draw2D {
   private target: Node[] | undefined;
   private g: Cmd[] | undefined;
   private frame = 0;
+  private redrawn = 0;
   private readonly holders = { free: [] as Container[], used: [] as Container[] };
   private readonly held = new Map<number, Held[]>();
   private kept: Container[] = [];
@@ -150,6 +164,7 @@ export class PixiDraw implements Draw2D {
 
   begin() {
     this.frame++;
+    this.redrawn = 0;
     for (const h of this.holders.used) {
       h.removeFromParent();
       h.removeChildren();
@@ -206,15 +221,15 @@ export class PixiDraw implements Draw2D {
   /**
    * Keeps an item's display objects while it paints the same, so Pixi neither rebuilds nor re-tessellates it.
    * A `key` must name everything the painter reads, since a keyed item may be reused without running the painter.
-   * `passing` says the key changes within a few frames, so curves one step off are kept until it does.
-   * `batched` forces batching: left on auto, Pixi gives a `Graphics` of 200 vertices or more a draw call of its own.
    */
-  paint(draw: (ctx: this) => void, key?: string, passing = false, batched = false) {
+  paint(draw: (ctx: this) => void, key?: string, { late = false, batched = false, turn }: Keep = {}) {
     const segment = this.into();
-    const memo = key === undefined ? undefined : this.memos.get(key);
-    const slack = passing ? 1.5 : 1;
-    if (memo && memo.flat <= this.flat * slack && this.flat <= memo.flat * slack && memo.held.frame === this.frame - 1 && !memo.held.root.destroyed) {
+    const last = key === undefined ? undefined : this.memos.get(key);
+    const memo = last && last.held.frame === this.frame - 1 && !last.held.root.destroyed ? last : undefined;
+    const stepOff = late && memo && memo.flat !== this.flat && memo.flat <= this.flat * 1.5 && this.flat <= memo.flat * 1.5;
+    if (memo && (memo.flat === this.flat || (stepOff && ++this.redrawn > LATE_REDRAWS))) {
       memo.held.frame = this.frame;
+      pose(memo.held.root, turn);
       for (const name of memo.gradients) {
         const gradient = this.gradients.get(name);
         if (gradient) gradient.frame = this.frame;
@@ -250,6 +265,7 @@ export class PixiDraw implements Draw2D {
       this.place();
       segment.addChild(root);
     }
+    pose(held.root, turn);
     if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, gradients: recording.gradients });
   }
 
@@ -832,6 +848,12 @@ function same(a: readonly Node[], b: readonly Node[]): boolean {
     } else if (y.k !== "s" || x.texture !== y.texture || x.alpha !== y.alpha || !sameNumbers(x.m, y.m)) return false;
   }
   return true;
+}
+
+function pose(root: Container, { x, y, angle }: Turn = UPRIGHT) {
+  root.pivot.set(x, y);
+  root.position.set(x, y);
+  root.rotation = angle;
 }
 
 function build(nodes: readonly Node[], into: Container, batched: boolean) {

@@ -36,6 +36,20 @@ export type Drawn = Exclude<SceneItem, Native>;
 
 export const isNative = (item: SceneItem): item is Native => (NATIVE as readonly string[]).includes(item.kind);
 
+/** Radians about a point in the item's own space. */
+export interface Turn {
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export interface Part {
+  key: string;
+  draw: (ctx: Draw2D) => void;
+  turn?: Turn;
+  late?: boolean;
+}
+
 export interface PaintFrame {
   /** The scene list, already filtered to a layer where one is asked for. */
   items: readonly SceneItem[];
@@ -53,6 +67,8 @@ export interface PaintFrame {
   lamps: readonly number[];
   draw: (ctx: Draw2D, item: Drawn) => void;
   keyOf?: (item: Drawn) => string | undefined;
+  /** The parts an item is kept as, where some of it moves and the rest does not. They replace `draw` and `keyOf`. */
+  partsOf?: (item: Drawn) => readonly Part[] | undefined;
 }
 
 export interface WorldEngine {

@@ -10,7 +10,7 @@ import { drawMarks } from "./marks";
 import { drawOwnerLine, drawOwnerYard } from "./owner";
 import { drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import type { Draw2D } from "./draw2d";
-import { isLabel, isStanding, type GroundItem, type Label, type Standing, type WorldEngine } from "./engine";
+import { isLabel, isStanding, type GroundItem, type Label, type Part, type Standing, type WorldEngine } from "./engine";
 import type { Spot } from "./roads";
 import { type SceneList, type WorldItem } from "./scenelist";
 import { drawLakeLife } from "./siteprops";
@@ -20,7 +20,7 @@ import { drawSmoke } from "./smoke";
 import { drawWelcomeBoard } from "./welcomeboard";
 import { drawWeeds, patchesOf } from "./weeds";
 import { drawReeds } from "./paintwater";
-import { paintGround, tree } from "./terrain";
+import { paintGround, treeBody, treeShade, type Tree } from "./terrain";
 import { drawWornPaths, type WornPath } from "./wear";
 
 type Ctx = CanvasRenderingContext2D;
@@ -75,12 +75,27 @@ function wearIdOf(paths: readonly WornPath[]): number {
 export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undefined {
   if (item.kind === "prop") return item.prop.still;
   if (item.kind === "path-wear") return `path-wear|${wearIdOf(item.paths)}|${item.lod}`;
-  if (item.kind === "wind") return `wind|${JSON.stringify(item.tree)}|${item.lean}`;
   if (item.kind === "lantern") return `lantern|${item.at.x}|${item.at.y}|${item.at.kind}|${item.lit}`;
   if (item.kind === "weeds" && item.open === 0) return `weeds|${JSON.stringify(item.f)}|${item.style.kind}|${item.seed}|${item.cover}|${item.lod}`;
   if (item.kind !== "building" || item.scaffold || item.look.open !== 0) return undefined;
   const { lit, lod, fine, highlight } = item.look;
   return `building|${JSON.stringify(item.workshop)}|${lit}|${lod}|${fine}|${highlight}`;
+}
+
+const treeParts = new WeakMap<Tree, { shade: Part; body: Part }>();
+
+/** Only the crown turns with the wind: the shade keeps lying flat, and neither is painted again. */
+export function partsOf(item: Extract<WorldItem, { kind: "wind" }>): Part[] {
+  const { tree, lean } = item;
+  let parts = treeParts.get(tree);
+  if (!parts) {
+    const id = `${tree.x}|${tree.y}|${tree.size}|${tree.kind}`;
+    parts = { shade: { key: `tree-shade|${id}`, draw: (ctx) => treeShade(ctx, tree) }, body: { key: `tree|${id}`, draw: (ctx) => treeBody(ctx, tree) } };
+    treeParts.set(tree, parts);
+  }
+  const [x, y] = iso(tree.x, tree.y);
+  const late = lean !== 0;
+  return [{ ...parts.shade, late }, { ...parts.body, late, turn: { x, y, angle: lean } }];
 }
 
 export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, engine }: Painter) {
@@ -104,6 +119,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
     clouds: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr],
     draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
     keyOf: (item) => ("slot" in item ? undefined : stillKeyOf(item)),
+    partsOf: (item) => (item.kind === "wind" ? partsOf(item) : undefined),
   });
   if (!painted) return;
   // A copy, not a blend: the 2D canvas only carries Pixi's frame for hit-testing and readback.
@@ -180,8 +196,6 @@ function paintItem(ctx: Draw2D, item: Exclude<WorldItem, GroundItem>, glows: num
       return drawWornPaths(ctx, item.paths, item.lod);
     case "reeds":
       return drawReeds(ctx, item.lake, item.seconds);
-    case "wind":
-      return tree(ctx, item.tree.x, item.tree.y, item.tree.size, item.tree.kind, item.lean);
     case "lake-life":
       return drawLakeLife(ctx, item.sites, item.seconds, item.night, item.visible);
     case "owner-line":

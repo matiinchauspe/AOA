@@ -3,7 +3,7 @@ import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
 import type { Workshop } from "../../model/village";
 import { drawBuilding, type BuildingLook } from "./buildings";
 import { footprintOf, STYLES } from "./layout";
-import { PixiDraw } from "./pixidraw";
+import { LATE_REDRAWS, PixiDraw } from "./pixidraw";
 import { stillKeyOf } from "./scenepaint";
 import { drawWeeds, patchesOf } from "./weeds";
 
@@ -74,7 +74,7 @@ describe("PixiDraw", () => {
     const ctx = new PixiDraw();
     ctx.begin();
     const segment = ctx.open(WORLD);
-    ctx.paint(disc, undefined, false, true);
+    ctx.paint(disc, undefined, { batched: true });
     ctx.paint(square("#c33"));
     const [large, small] = segment.children.map((root) => root.children[0] as Graphics);
     expect([large!.context.batchMode, small!.context.batchMode]).toEqual(["batch", "auto"]);
@@ -332,17 +332,52 @@ describe("PixiDraw", () => {
       expect(n.painted).toBe(2);
     });
 
-    test("whose key is about to change keeps its curves across one flattening step, not two", () => {
+    describe("that may wait for its curves", () => {
+      const many = LATE_REDRAWS * 2 + 1;
+      const zoomed = () => {
+        const ctx = new PixiDraw();
+        const n = { painted: 0 };
+        return (scale: number) => {
+          n.painted = 0;
+          ctx.begin();
+          ctx.open({ ...WORLD, scale });
+          for (let i = 0; i < many; i++) ctx.paint((c) => (n.painted++, c.translate(i * 9, 0), disc(c)), `a${i}`, { late: true });
+          ctx.end();
+          return n.painted;
+        };
+      };
+
+      test("is painted again over the next frames after one flattening step, and then rests", () => {
+        const at = zoomed();
+        expect([at(2), at(2.5), at(2.5), at(2.5), at(2.5)]).toEqual([many, LATE_REDRAWS, LATE_REDRAWS, 1, 0]);
+      });
+
+      test("is painted again at once after two", () => {
+        const at = zoomed();
+        expect([at(2), at(4)]).toEqual([many, many]);
+      });
+    });
+
+    test("turns about its foot without being painted again, and lands where Canvas would have put it", () => {
       const ctx = new PixiDraw();
       const n = { painted: 0 };
-      const at = (scale: number) => {
+      const turned = (angle?: number) => {
         ctx.begin();
-        ctx.open({ ...WORLD, scale });
-        ctx.paint(counted(n), "a", true);
+        const segment = ctx.open(WORLD);
+        ctx.paint(counted(n), "a", angle === undefined ? {} : { turn: { x: 1, y: 3, angle } });
         ctx.end();
-        return n.painted;
+        return segment.children[0]!;
       };
-      expect([at(2), at(2.5), at(2), at(1.5), at(2), at(4)]).toEqual([1, 1, 1, 1, 1, 2]);
+      const first = turned(0);
+      const leaning = turned(0.3);
+      expect([n.painted, leaning === first]).toEqual([1, true]);
+      const [c, s] = [Math.cos(0.3), Math.sin(0.3)];
+      leaning.updateLocalTransform();
+      const at = leaning.localTransform.apply({ x: 4, y: 0 });
+      expect([at.x, at.y]).toEqual([expect.closeTo(1 + 3 * c + 3 * s, 9), expect.closeTo(3 + 3 * s - 3 * c, 9)]);
+      const upright = turned();
+      upright.updateLocalTransform();
+      expect(upright.localTransform.apply({ x: 4, y: 0 })).toMatchObject({ x: 4, y: 0 });
     });
 
     test("is painted again after a frame that skipped it", () => {
