@@ -24,6 +24,8 @@ const DECK_HALF = { avenue: 0.95, lane: 0.6 };
 const FORD_HALF = 0.55;
 /** Dry ground a crossing takes on each bank. */
 const LANDING = 0.35;
+/** Within this many reaches of a crossing a walker steps straight onto it. */
+const AT_HAND = 4;
 /** Closer than this along the water, two crossings read as one. */
 const APART = 7;
 /** How far a ford moves along the water to find it narrow. */
@@ -76,15 +78,21 @@ export function wetRuns(river: River, road: readonly Spot[], keep = 0): Spot[][]
   for (let i = 1; i < road.length; i++) {
     const [a, b] = [road[i - 1]!, road[i]!];
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / SAMPLE));
+    const pace = Math.hypot(b.x - a.x, b.y - a.y) / steps;
     for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
       const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
-      if (river.gap(p) < keep) {
+      const gap = river.gap(p);
+      if (gap < keep) {
         run ??= [dry ?? p];
         if (k === steps) run.push(p);
       } else {
         if (run) runs.push([...run, p]);
         run = undefined;
         dry = p;
+        // Nothing nearer than the water's edge can be wet.
+        const skip = pace > 0 ? Math.floor((gap - keep) / pace) : 0;
+        if (k + skip > steps) dry = b;
+        k += Math.max(0, skip - 1);
       }
     }
   }
@@ -152,7 +160,8 @@ export function dryWay(river: River, crossings: readonly Crossing[], a: Spot, b:
   const over = crossings.reduce<Crossing | undefined>((best, c) => (!c.same && (!best || way(c) < way(best)) ? c : best), undefined);
   if (!over) return [];
   const ends = s < 0 ? over.path : [...over.path].reverse();
-  return [...alongBank(river, s, i, over.index), ...ends, ...alongBank(river, t, over.index, j), to, ...rest(to)];
+  const beside = (k: number) => Math.abs(k - over.index) <= AT_HAND;
+  return [...(beside(i) ? [] : alongBank(river, s, i, over.index)), ...ends, ...(beside(j) ? [] : alongBank(river, t, over.index, j)), to, ...rest(to)];
 }
 
 /** On a deck or its landings, where the water below is no matter. */

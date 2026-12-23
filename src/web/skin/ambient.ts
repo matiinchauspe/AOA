@@ -6,6 +6,7 @@ import { iso, type Pt } from "./iso";
 import { footprintOf } from "./layout";
 import type { Prop } from "./props";
 import type { Draw2D } from "./draw2d";
+import type { Spot } from "./waterform";
 
 type Ctx = Draw2D;
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -37,6 +38,18 @@ export interface Pier {
   x1: number;
   y1: number;
   long: boolean;
+  /** A pier off the axes, from its root on the bank to its end over the water; the box then only bounds it. */
+  line?: readonly [Spot, Spot];
+}
+
+export const PIER_HALF = 0.25;
+
+export function onPier(pier: Pier, p: Spot, pad = 0): boolean {
+  if (pier.line) {
+    const [[ax, ay], [bx, by]] = pier.line.map((q): Pt => [q.x, q.y]) as [Pt, Pt];
+    return distToSegment([p.x, p.y], [ax, ay], [bx, by]) <= PIER_HALF + pad;
+  }
+  return p.x >= pier.x0 - pad && p.x <= pier.x1 + pad && p.y >= pier.y0 - pad && p.y <= pier.y1 + pad;
 }
 
 export interface Firefly {

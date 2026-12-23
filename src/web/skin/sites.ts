@@ -2,7 +2,9 @@ import { marketBox, marketsFor, sitesInUse, type Pocket } from "../../model/pock
 import type { Work } from "../../model/gathering";
 import { stateOf } from "../../model/states";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import type { Pier } from "./ambient";
+import { onPier, PIER_HALF, type Pier } from "./ambient";
+import { bankAt, crossingsOf, dryWay, onCrossing, riverOf, sideOf, type Crossing } from "./crossings";
+import type { Bend, River } from "./river";
 import type { Pt } from "./iso";
 import { noise } from "./colors";
 import { inLand, radiusAt, waterOf, type Form, type Land } from "./waterform";
@@ -71,6 +73,14 @@ export interface Lake extends SiteBase {
   form: Form;
   radii: readonly number[];
   land: readonly Land[];
+  /** Set when the river serves this site, whose water is then the river's and not a pond of its own. */
+  channel?: Channel;
+}
+
+export interface Channel {
+  river: River;
+  bend: Bend;
+  crossings: readonly Crossing[];
 }
 
 export interface Quarry extends SiteBase {
@@ -100,7 +110,6 @@ const QUARRY = 3.6;
 const GROUND = 3.3;
 /** A clearing is larger than the shared outskirts room, because it is a meadow and nothing grows on it. */
 const GROUND_ROOM = { fixed: 3.4, extra: 3.7 };
-const PIER_HALF = 0.25;
 const PIER_CLEARANCE = 0.7;
 const PIER_MID_CLEARANCE = 0.4;
 /** Camera-near first, so the pier a lake gets is the one in view. */
@@ -113,7 +122,9 @@ const seedOf = (p: Pocket) => Math.round(p.at.x * 31 + p.at.y * 17);
 
 export const shoreAt = (lake: Lake, angle: number): number => radiusAt(lake.radii, angle);
 
-export const inWater = (lake: Lake, p: Spot) =>
+export const inWater = (lake: Lake, p: Spot): boolean => (lake.channel ? lake.channel.river.gap(p) < 0 : inPond(lake, p));
+
+const inPond = (lake: Lake, p: Spot) =>
   Math.hypot(p.x - lake.at.x, p.y - lake.at.y) < shoreAt(lake, Math.atan2(p.y - lake.at.y, p.x - lake.at.x)) && !lake.land.some((l) => inLand(l, p));
 export const inBlock = (b: Block, p: Spot, pad = 0) => p.x > b.x - pad && p.x < b.x + b.w + pad && p.y > b.y - pad && p.y < b.y + b.d + pad;
 
@@ -174,6 +185,50 @@ export function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [
   }
   lake.spots = [...pierSpots, ...shore];
   return lake;
+}
+
+/** Straight at the viewer a pier foreshortens to a stub, so it turns at least this far aside. */
+const PIER_ASIDE = 0.7;
+const PIER_ROOT = 0.35;
+const PIER_LENGTH = 1.9;
+const BANK_STAND = 0.3;
+/** Where anglers stand along the outer bank, in reaches from the pier. */
+const BANK_STANDS = [4, -4, 8, -8, 12, -12, 16, -16];
+
+function pierDirection(out: Spot): Spot {
+  const facing = Math.atan2(-out.y, -out.x);
+  const off = Math.atan2(Math.sin(facing - Math.PI / 4), Math.cos(facing - Math.PI / 4));
+  const angle = Math.abs(off) < PIER_ASIDE ? Math.PI / 4 + (off < 0 ? -PIER_ASIDE : PIER_ASIDE) : facing;
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+/** A fishing site the river serves: the same number of spots as its pond had, on the outer bank of the bend. */
+function servedLake(pond: Lake, channel: Channel): Lake {
+  const { river, bend } = channel;
+  const { line } = river;
+  const apex = line[bend.index]!;
+  const side = sideOf(line, { x: apex.x + bend.out.x * 4, y: apex.y + bend.out.y * 4 });
+  const root = bankAt(line, bend.index, side, PIER_ROOT);
+  const dir = pierDirection(bend.out);
+  const length = Math.min(PIER_LENGTH, apex.half * 1.5 + PIER_ROOT);
+  const end = { x: root.x + dir.x * length, y: root.y + dir.y * length };
+  const pier: Pier = {
+    x0: Math.min(root.x, end.x) - PIER_HALF,
+    x1: Math.max(root.x, end.x) + PIER_HALF,
+    y0: Math.min(root.y, end.y) - PIER_HALF,
+    y1: Math.max(root.y, end.y) + PIER_HALF,
+    long: false,
+    line: [root, end],
+  };
+  const at = { x: end.x - dir.x * 0.2, y: end.y - dir.y * 0.2 };
+  const spots: WorkSpot[] = [{ at, look: { x: at.x - dir.y * 1.1, y: at.y + dir.x * 1.1 } }];
+  for (const k of BANK_STANDS) {
+    if (spots.length >= pond.spots.length) break;
+    const stand = bankAt(line, bend.index + k, side, BANK_STAND);
+    if (onPier(pier, stand, 0.2) || river.gap(stand) < BANK_STAND / 2) continue;
+    spots.push({ at: stand, look: bankAt(line, bend.index + k, side, -0.8) });
+  }
+  return { ...pond, channel, land: [], piers: [pier], spots };
 }
 
 function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
@@ -327,6 +382,15 @@ function fitInside(b: Block, at: Spot, r: number) {
 /** Past a site's own spots a crowd stands in widening rings on the near side, never in the water or the rock. */
 export function spotAt(site: Site, n: number): WorkSpot {
   if (n < site.spots.length) return site.spots[n]!;
+  if (site.kind === "lake" && site.channel) {
+    const { river, bend } = site.channel;
+    // The pier has room for one, so a crowd fills in behind the bank.
+    const bank = site.spots.slice(1);
+    const base = bank[(n - site.spots.length) % bank.length]!;
+    const back = 0.3 * (Math.floor((n - site.spots.length) / bank.length) + 1);
+    const at = { x: base.at.x + bend.out.x * back, y: base.at.y + bend.out.y * back };
+    return { at: river.gap(at) < 0 ? base.at : at, look: base.look };
+  }
   if (!site.big) {
     const base = site.spots[n % site.spots.length]!;
     const k = Math.floor(n / site.spots.length);
@@ -343,10 +407,16 @@ export const sitesOf = byLayout((village): Map<string, Site> => {
   const sites = new Map<string, Site>();
   const roads = strokesOf(village).map(([a, b, pad]): [Spot, Spot, number] => [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, pad]);
   const clear = keepClear(village);
+  const river = riverOf(village);
+  const crossings = crossingsOf(village);
   for (const pocket of allPockets(village)) {
     const extra = pocket.id.startsWith("extra.");
     const room = extra ? ROOM.extra : ROOM.fixed;
-    if (pocket.kind === "lake") sites.set(pocket.id, lakeAt(pocket, pocket.at, room, roads, clear));
+    if (pocket.kind === "lake") {
+      const pond = lakeAt(pocket, pocket.at, room, roads, clear);
+      const bend = river.bends.find((b) => b.site === pocket.id);
+      sites.set(pocket.id, bend ? servedLake(pond, { river, bend, crossings }) : pond);
+    }
     else if (pocket.kind === "quarry" || pocket.kind === "gold") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
     else if (pocket.kind === "hunting") sites.set(pocket.id, groundAt(pocket, pocket.at, extra ? GROUND_ROOM.extra : GROUND_ROOM.fixed));
   }
@@ -376,14 +446,12 @@ export function trailStart(a: Spot, b: Spot, sites: Map<string, Site>): Spot | u
 
 const ARC_STEP = 0.4;
 
-const onPier = (lake: Lake, p: Spot) => lake.piers.some((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1);
-
 function blocks(site: Site, a: Spot, b: Spot): boolean {
   if (site.kind === "hunting") return false;
   const steps = Math.max(24, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.1));
   for (let k = 0; k <= steps; k++) {
     const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
-    if (site.kind === "lake" ? inWater(site, p) && !onPier(site, p) : [site.mine, ...site.chunks, ...site.boulders].some((r) => inBlock(r, p, 0.05))) return true;
+    if (site.kind === "lake" ? inWater(site, p) && !site.piers.some((q) => onPier(q, p)) : [site.mine, ...site.chunks, ...site.boulders].some((r) => inBlock(r, p, 0.05))) return true;
   }
   return false;
 }
@@ -413,24 +481,52 @@ function skirt(site: Site, a: Spot, b: Spot): Spot[] {
   });
 }
 
-export const legBetween = (site: Site, a: Spot, b: Spot): Spot[] => (blocks(site, a, b) ? skirt(site, a, b) : []);
+export function legBetween(site: Site, a: Spot, b: Spot): Spot[] {
+  if (site.kind === "lake" && site.channel) return overWater(site.channel.river, site.channel.crossings, site.piers, [a, b]).slice(1, -1);
+  return blocks(site, a, b) ? skirt(site, a, b) : [];
+}
+
+/** Keeps a walk out of the river: on and off a pier by its root, and over the water by a crossing. */
+function overWater(river: River, crossings: readonly Crossing[], piers: readonly Pier[], walk: readonly Spot[]): Spot[] {
+  const [from, to] = [walk[0]!, walk.at(-1)!];
+  const dry = (p: Spot) => river.gap(p) >= 0;
+  const root = (p: Spot) => (dry(p) ? undefined : piers.find((q) => q.line && onPier(q, p, 0.1))?.line?.[0]);
+  const [off, on] = [root(from), root(to)];
+  const inner = walk.slice(1, -1).filter(dry);
+  const next = off ?? inner[0] ?? on ?? to;
+  // A walker sent elsewhere while still on a deck leaves it by the end nearest their new way.
+  const deck = dry(from) || off ? undefined : crossings.find((c) => onCrossing([c], from));
+  const step = deck && [deck.a, deck.b].reduce((p, q) => (Math.hypot(q.x - next.x, q.y - next.y) < Math.hypot(p.x - next.x, p.y - next.y) ? q : p));
+  const stops = [off ?? step, ...inner, on].filter((p) => p !== undefined);
+  const out: Spot[] = [from];
+  for (const p of [...stops, to]) {
+    const last = out.at(-1)!;
+    if (dry(last) && dry(p)) out.push(...dryWay(river, crossings, last, p));
+    out.push(p);
+  }
+  return out;
+}
 
 /** A lake's or quarry's own node sits in water or rock, so it is dropped. */
 export const routeOf = byLayout((village): Roads["route"] => {
   const sites = [...sitesOf(village).values()];
+  const ponds = sites.filter((s) => s.kind !== "lake" || !s.channel);
+  const piers = piersOf(village);
+  const [river, crossings] = [riverOf(village), crossingsOf(village)];
   const road = roadsOf(village).route;
   const route: Roads["route"] = (from, to) => {
     const raw = road(from, to);
-    const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.kind !== "hunting" && s.pocket.at.x === p.x && s.pocket.at.y === p.y));
+    // The river first: where a walk meets a site depends on the crossing it came by.
+    const path = overWater(river, crossings, piers, raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.kind !== "hunting" && s.pocket.at.x === p.x && s.pocket.at.y === p.y)));
     const out: Spot[] = [path[0]!];
     for (let i = 1; i < path.length; i++) {
       const a = out[out.length - 1]!;
       const b = path[i]!;
-      const site = sites.find((s) => segmentGap(s.at, a, b) < s.reach && blocks(s, a, b));
+      const site = ponds.find((s) => segmentGap(s.at, a, b) < s.reach && blocks(s, a, b));
       if (site) out.push(...skirt(site, a, b));
       out.push(b);
     }
-    return out;
+    return overWater(river, crossings, piers, out);
   };
   return route;
 });

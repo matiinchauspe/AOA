@@ -1,6 +1,7 @@
 import { spotOf, type Resource } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { hash } from "./colors";
+import { riverOf, wetRuns } from "./crossings";
 import type { Pt } from "./iso";
 import { FORGE_BODY, FORGE_YARD, keepClear } from "./layout";
 import type { Keep } from "./props";
@@ -36,6 +37,8 @@ const HALF = { x: 1.1, y: 0.85 };
 const MARGIN = 0.6;
 const STEP = 1;
 const TRIES = 5;
+/** What a camp keeps between its floor and the river. */
+const FROM_RIVER = 0.6;
 /** A forest has no shore or rock: its reach is the spots its fellers stand on, plus room to swing an axe. */
 const FELLING = 0.7;
 /** The tangent sides first, so the camp sits beside its site rather than across the trail to it. */
@@ -84,6 +87,16 @@ export function campsOf(village: Village): Map<string, Camp> {
     .filter((p) => p.kind === "forest" || p.kind === "grove")
     .flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const camps = new Map<string, Camp>();
+  const river = riverOf(village);
+  /** Where a site's work happens, so its camp lands on the same bank. */
+  const workAt = (disc: Disc): Spot => {
+    const site = sitesOf(village).get(disc.id);
+    return site?.kind === "lake" && site.channel ? site.spots.at(-1)!.at : disc.c;
+  };
+  const sameBank = (from: Spot, box: Box) => {
+    const at = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+    return river.gap(at) > Math.hypot(HALF.x, HALF.y) + FROM_RIVER && wetRuns(river, [from, at]).length === 0;
+  };
   const fits = (box: Box) =>
     strokes.every(([a, b, pad]) => strokeGap(box, a, b) >= pad + 0.15) &&
     solids.every((s) => !overlaps(box, s, 0.2)) &&
@@ -103,7 +116,7 @@ export function campsOf(village: Village): Map<string, Camp> {
     const flip = hash(disc.id) % 2 ? -1 : 1;
     let placed: Camp | undefined;
     for (let k = 0; k < TRIES && !placed; k++) {
-      placed = TURNS.map((turn) => campAt(disc, toward + turn * flip, k * STEP)).find((c) => fits(c.box));
+      placed = TURNS.map((turn) => campAt(disc, toward + turn * flip, k * STEP)).find((c) => fits(c.box) && sameBank(workAt(disc), c.box));
     }
     camps.set(disc.id, placed ?? campAt(disc, toward + TURNS[0]! * flip, 0));
   }
