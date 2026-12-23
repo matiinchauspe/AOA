@@ -24,7 +24,7 @@ export interface Plan {
   ways: Way[];
   mouths: Mouth[];
   radius: number;
-  /** Distance to the nearest road edge but `except`'s (`before`: earlier roads only); negative on a road, Infinity if none near. */
+  /** Gap to the nearest road edge but `except`'s (`before`: earlier roads only); negative on one, Infinity if none near. */
   clear(p: TilePt, except: Way, before?: boolean): number;
 }
 
