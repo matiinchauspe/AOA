@@ -1,7 +1,7 @@
 import { extraSite, marketBox, marketsFor, pocketsFor, spotOf, type Pocket } from "../../model/pockets";
 import { bandRadius, FORGE_BOX, outskirtsAt, PLOT_BOX, scatterPlots, seeded } from "../../model/scatter";
 import { OUTSKIRTS_HALF, SQUARE_HALF } from "./layout";
-import { Heap } from "./paths";
+import { Heap, pathOf } from "./paths";
 import type { Spot } from "./waterform";
 
 /** The wet halo and the reeds: what the river keeps between its water and anything that stands. */
@@ -80,6 +80,9 @@ const SERVED_LOOK = 5;
 const WRAP = 2.1;
 /** How far in from the last houses it may cut when the sites leave no way round them. */
 const AMONG_HOUSES = 22;
+/** Dear enough that it crosses a lane square on instead of running down it. */
+const LANE_COST = 5;
+const LANE_ROOM = 1;
 const STEP = 0.25;
 
 const cache = new Map<number, River>();
@@ -190,6 +193,24 @@ function makeRiver(world: number): River {
   return { line, bends, gap: gapOf(line) };
 }
 
+/** Every lane the outer bands could have, lived on or not, every half tile. */
+function lanesNear(world: number): Spot[] {
+  const out: Spot[] = [];
+  const from = Math.max(0, bandRadius(world) - AMONG_HOUSES);
+  for (let band = 0, slot = 0; band < world; band++) {
+    for (const plot of scatterPlots(band)) {
+      const { points } = pathOf(slot++);
+      if (Math.hypot(plot.x, plot.y) < from) continue;
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1]!, points[i]!];
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / CELL));
+        for (let k = 0; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+      }
+    }
+  }
+  return out;
+}
+
 /** Cheapest way from the north edge to the south one on the village's east side, by way of the lakes worth serving. */
 function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], lakes: readonly Pocket[]): Course | undefined {
   const outer = bandRadius(world);
@@ -204,6 +225,15 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
   const ny = Math.ceil((2 * far) / CELL) + 1;
   const at = (c: number): Spot => ({ x: left + (c % nx) * CELL, y: -far + Math.floor(c / nx) * CELL });
   const cellOf = (p: Spot) => Math.round((p.y + far) / CELL) * nx + Math.round((p.x - left) / CELL);
+  const lane = new Uint8Array(nx * ny);
+  for (const p of lanesNear(world)) {
+    for (let dx = -LANE_ROOM; dx <= LANE_ROOM; dx += CELL) {
+      for (let dy = -LANE_ROOM; dy <= LANE_ROOM; dy += CELL) {
+        const q = { x: p.x + dx, y: p.y + dy };
+        if (q.x > left && q.x < right) lane[cellOf(q)] = 1;
+      }
+    }
+  }
   const price = new Float32Array(nx * ny).fill(-1);
   const priceOf = (c: number): number => {
     if (price[c]! >= 0) return price[c]!;
@@ -212,7 +242,7 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
     const room = inside > AMONG_HOUSES ? 0 : clear(p);
     // Hills the shortest way would otherwise run straight across, so open country gives meanders.
     const hills = Math.sin(p.x * 0.42 + phase[0]) + Math.sin(p.y * 0.38 + phase[1]) + Math.sin((p.x + p.y) * 0.27 + phase[2]);
-    const cost = room < TIGHT ? Infinity : 1 + Math.max(0, ROOMY - room) * 1.2 + (hills + 3) * 0.8 + (inside > 0 ? 2.5 : 0) + Math.max(0, p.x - rim + 3) * 2;
+    const cost = room < TIGHT ? Infinity : 1 + Math.max(0, ROOMY - room) * 1.2 + (hills + 3) * 0.8 + (inside > 0 ? 2.5 : 0) + (lane[c] ? LANE_COST : 0) + Math.max(0, p.x - rim + 3) * 2;
     return (price[c] = cost);
   };
 
