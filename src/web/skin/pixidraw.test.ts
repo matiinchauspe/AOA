@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
 import type { Workshop } from "../../model/village";
 import { drawBuilding, type BuildingLook } from "./buildings";
+import { footprintOf, STYLES } from "./layout";
 import { PixiDraw } from "./pixidraw";
 import { stillKeyOf } from "./scenepaint";
+import { drawWeeds, patchesOf } from "./weeds";
 
 // Bun has no DOMMatrix, and the painter only reads its six fields back.
 (globalThis as { DOMMatrix?: unknown }).DOMMatrix ??= class {
@@ -223,6 +225,19 @@ describe("PixiDraw", () => {
     expect(items[0]).toBe(kept!);
     expect(kept!.destroyed).toBe(false);
     expect([segment.position.x, segment.position.y]).toEqual([400, -90]);
+  });
+
+  test("a workshop's weeds keep their display objects on a still frame, near and far", () => {
+    const f = footprintOf({ project: "shop", name: "shop", plot: { x: 6, y: 6 }, inForge: false, tier: "house" });
+    for (const lod of [false, true]) {
+      const weeds = (c: PixiDraw) => drawWeeds(c, patchesOf(f, STYLES.house, 7), 1, 0, lod);
+      const ctx = new PixiDraw();
+      const first = frame(ctx, WORLD, weeds).items;
+      const still = frame(ctx, WORLD, weeds).items;
+      expect(first.length).toBeGreaterThan(0);
+      expect(still).toHaveLength(first.length);
+      expect(still.every((item, i) => item === first[i])).toBe(true);
+    }
   });
 
   test("an item that paints anything else is drawn afresh, and what nobody painted is destroyed", () => {
