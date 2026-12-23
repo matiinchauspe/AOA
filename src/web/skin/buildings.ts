@@ -13,7 +13,7 @@ export const STUB = 9;
 export const ROOF_LIFT = 44;
 export const OUTLINE = "rgba(30,18,10,.45)";
 
-/** Below zoom 1 tiles and courses are not worth their geometry: the village opens near 0.36, and at 0.6 and 0.8 they are still faint. */
+/** Below zoom 1, tiles and courses aren't worth drawing: the village opens near 0.36, and at 0.8 they're still faint. */
 export const FINE_ZOOM = 1;
 
 export interface BuildingLook {

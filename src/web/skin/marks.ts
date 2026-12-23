@@ -36,7 +36,7 @@ export interface Wave {
 const RIPPLE_STEPS = 8;
 /** How far the ripple lags per segment of cloth, so the crest travels from the pole to the free edge. */
 const RIPPLE_LAG = 0.8;
-/** Pixels, at a gust of 1. */
+/** Pixels of lift, at a gust of 1. */
 const RIPPLE_AMP = 3;
 
 const ripple = (wave: Wave, u: number, scale: number) => Math.sin(wave.phase - u * RIPPLE_STEPS * RIPPLE_LAG) * RIPPLE_AMP * wave.gust * u * scale;

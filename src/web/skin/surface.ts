@@ -55,7 +55,7 @@ function roadOps(plan: Plan, lod: boolean): SurfaceOp[] {
 /** The ground's small relief again, for whatever is laid over the ground not to veil it. */
 export function reliefOps(plan: Plan, yard: boolean): SurfaceOp[] {
   const road = standing([...pebbleOps(plan, false), ...kerb(plan).ops(false), ...spillOps(plan, false), ...doorstepOps(plan, false), ...vergeOps(plan, false)]);
-  // The Square's loose flags lie over the lanes' ends, so they are repainted too.
+  // The Square's loose flags lie over the lanes' ends: repaint them, but only solid fills look the same painted twice.
   return [...road, ...squareFlags({ lod: false, yard }).filter((op) => op.op === "poly" && !op.fill.startsWith("rgba("))];
 }
 
