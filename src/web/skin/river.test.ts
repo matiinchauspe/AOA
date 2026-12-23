@@ -45,6 +45,17 @@ describe("the river's course", () => {
     }
   });
 
+  test("it never turns a corner", () => {
+    const heading = (a: Spot, b: Spot) => Math.atan2(b.y - a.y, b.x - a.x);
+    for (const world of WORLDS) {
+      const { line } = riverFor(world);
+      for (let i = 8; i < line.length - 8; i++) {
+        const turn = heading(line[i]!, line[i + 8]!) - heading(line[i - 8]!, line[i]!);
+        expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(0.95);
+      }
+    }
+  });
+
   test("it serves fishing sites, each from the outer bank of a bend", () => {
     for (const world of WORLDS) {
       const { line, bends } = riverFor(world);

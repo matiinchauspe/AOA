@@ -1,13 +1,17 @@
 import type { Village } from "../../model/village";
 import { byLayout } from "./layoutKey";
+import { nearestOn } from "./paths";
 import { riverFor, type Reach, type River } from "./river";
 import { roadsOf, type Spot } from "./roads";
 
 export interface Crossing {
   kind: "bridge" | "ford";
-  /** Where it lands on each bank: `a` left of the current, `b` right of it. */
+  /** Where it lands on each bank: `a` left of the current, `b` right of it, unless it lands back on the `same` one. */
   a: Spot;
   b: Spot;
+  same?: boolean;
+  /** The road it carries, from `a` to `b`. */
+  path: readonly Spot[];
   /** Half its width. */
   half: number;
   /** The reach it crosses at, in the river's `line`. */
@@ -65,19 +69,21 @@ export function sideOf(line: readonly Reach[], p: Spot): Side {
 }
 
 /** The stretches of a polyline that are under water, each from its last dry point to its next one. */
-export function wetRuns(river: River, road: readonly Spot[], keep = 0): [Spot, Spot][] {
-  const runs: [Spot, Spot][] = [];
+export function wetRuns(river: River, road: readonly Spot[], keep = 0): Spot[][] {
+  const runs: Spot[][] = [];
   let dry: Spot | undefined;
-  let start: Spot | undefined;
+  let run: Spot[] | undefined;
   for (let i = 1; i < road.length; i++) {
     const [a, b] = [road[i - 1]!, road[i]!];
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / SAMPLE));
     for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
       const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
-      if (river.gap(p) < keep) start ??= dry ?? p;
-      else {
-        if (start) runs.push([start, p]);
-        start = undefined;
+      if (river.gap(p) < keep) {
+        run ??= [dry ?? p];
+        if (k === steps) run.push(p);
+      } else {
+        if (run) runs.push([...run, p]);
+        run = undefined;
         dry = p;
       }
     }
@@ -93,10 +99,13 @@ export const crossingsOf = byLayout((village): Crossing[] => {
   const out: Crossing[] = [];
   const near = (i: number) => out.some((c) => Math.abs(line[c.index]!.along - line[i]!.along) < APART);
   const bridge = (road: readonly Spot[], half: number) => {
-    for (const [from, to] of wetRuns(river, road, LANDING)) {
+    for (const path of wetRuns(river, road, LANDING)) {
+      if (wetRuns(river, path).length === 0) continue;
+      const [from, to] = [path[0]!, path.at(-1)!];
       const [s, t] = [sideOf(line, from), sideOf(line, to)];
       const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-      if (s !== t) out.push({ kind: "bridge", a: s < 0 ? from : to, b: s < 0 ? to : from, half, index: nearestReach(line, mid) });
+      if (s > 0) path.reverse();
+      out.push({ kind: "bridge", a: path[0]!, b: path.at(-1)!, path, half, index: nearestReach(line, mid), ...(s === t && { same: true }) });
     }
   };
   bridge(roads.avenue, DECK_HALF.avenue);
@@ -104,12 +113,16 @@ export const crossingsOf = byLayout((village): Crossing[] => {
   const ford = (at: number) => {
     let index = at;
     for (let i = Math.max(0, at - NARROW_LOOK); i <= Math.min(line.length - 1, at + NARROW_LOOK); i++) if (line[i]!.half < line[index]!.half) index = i;
-    if (!near(index)) out.push({ kind: "ford", a: bankAt(line, index, -1, LANDING), b: bankAt(line, index, 1, LANDING), half: FORD_HALF, index });
+    const [a, b] = [bankAt(line, index, -1, LANDING), bankAt(line, index, 1, LANDING)];
+    if (!near(index)) out.push({ kind: "ford", a, b, path: [a, b], half: FORD_HALF, index });
   };
   for (const trail of [...roads.grass, ...roads.trails, ...roads.footpaths]) {
-    for (const [from, to] of wetRuns(river, trail)) if (sideOf(line, from) !== sideOf(line, to)) ford(nearestReach(line, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }));
+    for (const run of wetRuns(river, trail)) {
+      const [from, to] = [run[0]!, run.at(-1)!];
+      if (sideOf(line, from) !== sideOf(line, to)) ford(nearestReach(line, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }));
+    }
   }
-  if (out.length === 0) ford(Math.floor(line.length / 2));
+  if (out.every((c) => c.same)) ford(Math.floor(line.length / 2));
   return out;
 });
 
@@ -130,25 +143,22 @@ export function dryWay(river: River, crossings: readonly Crossing[], a: Spot, b:
   const run = wetRuns(river, [a, b])[0];
   if (!run) return [];
   const { line } = river;
-  const [from, to] = run;
+  const [from, to] = [run[0]!, run.at(-1)!];
   const [s, t] = [sideOf(line, from), sideOf(line, to)];
   const [i, j] = [nearestReach(line, from), nearestReach(line, to)];
   const rest = (p: Spot) => (depth < 6 ? dryWay(river, crossings, p, b, depth + 1) : []);
   if (s === t) return [...alongBank(river, s, i, j), to, ...rest(to)];
   const way = (c: Crossing) => Math.abs(c.index - i) + Math.abs(c.index - j);
-  const over = crossings.reduce<Crossing | undefined>((best, c) => (!best || way(c) < way(best) ? c : best), undefined);
+  const over = crossings.reduce<Crossing | undefined>((best, c) => (!c.same && (!best || way(c) < way(best)) ? c : best), undefined);
   if (!over) return [];
-  const ends = s < 0 ? [over.a, over.b] : [over.b, over.a];
+  const ends = s < 0 ? over.path : [...over.path].reverse();
   return [...alongBank(river, s, i, over.index), ...ends, ...alongBank(river, t, over.index, j), to, ...rest(to)];
 }
 
 /** On a deck or its landings, where the water below is no matter. */
 export function onCrossing(crossings: readonly Crossing[], p: Spot, pad = 0): boolean {
-  return crossings.some(({ a, b, half }) => {
-    const [dx, dy] = [b.x - a.x, b.y - a.y];
-    const len = Math.hypot(dx, dy) || 1;
-    const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len;
-    const across = Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len;
-    return along > -pad && along < len + pad && across < half + pad;
+  return crossings.some(({ path, half }) => {
+    const q = nearestOn(path, p);
+    return Math.hypot(p.x - q.x, p.y - q.y) < half + pad;
   });
 }

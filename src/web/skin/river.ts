@@ -1,7 +1,7 @@
 import { extraSite, marketBox, marketsFor, pocketsFor, spotOf, type Pocket } from "../../model/pockets";
 import { bandRadius, FORGE_BOX, outskirtsAt, PLOT_BOX, scatterPlots, seeded } from "../../model/scatter";
 import { OUTSKIRTS_HALF, SQUARE_HALF } from "./layout";
-import { Heap, pathOf } from "./paths";
+import { pathOf } from "./paths";
 import type { Spot } from "./waterform";
 
 /** The wet halo and the reeds: what the river keeps between its water and anything that stands. */
@@ -61,8 +61,8 @@ const EXTRA_ROOM = 3.7;
 const STANDING_ROOM = { grove: 1.9, forest: 1.7, quarry: 2.9, lake: 2.9, gold: 2.9, hunting: 3.4 } as const;
 const SPOT_ROOM = 0.35;
 const GATE_ROOM = 4.4;
-/** How much of a bend smoothing leaves alone. */
-const BEND_HELD = 2.8;
+/** How much of a bend, either side of its apex, smoothing leaves alone. */
+const BEND_HELD = 2.4;
 /** Half the length of a bend and how far its ends fall back from the apex. */
 const BEND_REACH = 3.4;
 const BEND_DEPTH = 1.5;
@@ -73,7 +73,7 @@ const FEW_SITES = 7;
 /** Between two served sites, so some lakes stay ponds. */
 const SERVED_APART = 24;
 const SERVED_WORTH = 45;
-const CORNER = 30;
+const CORNER = 200;
 const CORNER_CELLS = 5;
 const SERVED_LOOK = 5;
 /** Either side of east that the course may wander before it would wrap behind the village. */
@@ -84,6 +84,9 @@ const AMONG_HOUSES = 22;
 const LANE_COST = 5;
 const LANE_ROOM = 1;
 const STEP = 0.25;
+/** How far apart, in points, the smoothing looks: the long looks shape a reach, the short ones its grain. */
+const STIFF_STRIDES = [8, 4, 2, 1];
+const STIFF_PASSES = 40;
 
 const cache = new Map<number, River>();
 
@@ -185,7 +188,8 @@ function makeRiver(world: number): River {
   if (!course) throw new Error(`no dry course for a river at world ${world}`);
   const served = new Set(course.bends.map((b) => b.site));
   const clear = clearance([...discs, ...lakes.filter((l) => !served.has(l.id)).map((l) => ({ ...l.at, r: STANDING_ROOM.lake }))], boxes, 5);
-  const line = widen(resample(relax(course.points, clear)), clear, world, course.bends.map((b) => b.at));
+  const rim = rimOf(world) + BANK - 0.1;
+  const line = widen(resample(relax(course.points, (p) => Math.min(clear(p), rim - Math.abs(p.x)))), clear, world, course.bends.map((b) => b.at));
   const bends = course.bends.map(({ site, at, out }) => {
     const away = line.map((p) => Math.hypot(p.x - at.x, p.y - at.y));
     return { site, out, index: away.indexOf(Math.min(...away)) };
@@ -253,51 +257,64 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
     return bends.slice(0, onEast.length > FEW_SITES ? 2 : undefined).map((bend) => ({ site, rank, ...bend }));
   });
 
-  const pond = new Int16Array(nx * ny).fill(-2);
-  const pondOf = (c: number, p: Spot) => {
-    if (pond[c] === -2) pond[c] = lakes.findIndex((l) => Math.hypot(p.x - l.at.x, p.y - l.at.y) < STANDING_ROOM.lake + TIGHT);
-    return pond[c]!;
-  };
+  // Which pond a cell is in, counted from 1; the search opens only the ponds it runs between.
+  const pond = new Uint8Array(nx * ny);
+  lakes.forEach((l, k) => {
+    const r = STANDING_ROOM.lake + TIGHT;
+    for (let y = l.at.y - r; y <= l.at.y + r; y += CELL) {
+      for (let x = l.at.x - r; x <= l.at.x + r; x += CELL) {
+        const c = cellOf({ x, y });
+        if (x < left || x > right || Math.abs(y) > far) continue;
+        const p = at(c);
+        if (Math.hypot(p.x - l.at.x, p.y - l.at.y) < r) pond[c] = k + 1;
+      }
+    }
+  });
+  const turns = new Float32Array(nx * ny);
+  for (let c = 0; c < turns.length; c++) turns[c] = bearing(at(c));
   const best = new Float64Array(nx * ny);
   const back = new Int32Array(nx * ny);
   const search = (from: readonly number[], lo: number, hi: number, ends: readonly Pocket[], goals: ReadonlySet<number>, first = false): Map<number, { cost: number; cells: number[] }> => {
     const found = new Map<number, { cost: number; cells: number[] }>();
-    const open = [-1, ...ends.map((l) => lakes.indexOf(l))];
+    const open = new Uint8Array(lakes.length + 1);
+    open[0] = 1;
+    for (const l of ends) open[lakes.indexOf(l) + 1] = 1;
     best.fill(Infinity);
     back.fill(-1);
-    const heap = new Heap();
-    for (const c of from) {
-      best[c] = 0;
-      heap.push(0, c);
-    }
-    while (heap.size > 0) {
-      const [cost, c] = heap.pop();
-      if (cost > best[c]!) continue;
-      if (goals.has(c) && !found.has(c)) {
-        const cells = [c];
-        for (let b = back[c]!; b >= 0; b = back[b]!) cells.push(b);
-        found.set(c, { cost, cells: cells.reverse() });
-        if (first || found.size === goals.size) break;
-      }
-      const x = c % nx;
-      const y = Math.floor(c / nx);
-      for (let dx = -1; dx <= 1; dx++) {
+    // No step costs less than a bucket is wide, so a bucket never refills behind the one being emptied.
+    const buckets: number[][] = [[...from]];
+    for (const c of from) best[c] = 0;
+    for (let k = 0; k < buckets.length; k++) {
+      for (const c of buckets[k] ?? []) {
+        const cost = best[c]!;
+        if (Math.floor(cost / CELL) !== k) continue;
+        if (goals.has(c) && !found.has(c)) {
+          const cells = [c];
+          for (let b = back[c]!; b >= 0; b = back[b]!) cells.push(b);
+          found.set(c, { cost, cells: cells.reverse() });
+          if (first || found.size === goals.size) return found;
+        }
+        const x = c % nx;
+        const y = (c - x) / nx;
         for (let dy = -1; dy <= 1; dy++) {
-          if ((!dx && !dy) || x + dx < 0 || x + dx >= nx || y + dy < 0 || y + dy >= ny) continue;
-          const n = c + dy * nx + dx;
-          let step = priceOf(n);
-          if (step === Infinity && !goals.has(n)) continue;
-          if (step === Infinity) step = 1;
-          const p = at(n);
-          const turn = bearing(p);
-          if (turn < lo || turn > hi || !open.includes(pondOf(n, p))) continue;
-          // Square on, so the avenue's bridge is short.
-          if (p.x > 0 && Math.abs(p.x - p.y) < 5) step *= dx === dy ? 6 : dx === -dy ? 1 : 2;
-          const next = cost + step * CELL * Math.hypot(dx, dy);
-          if (next < best[n]!) {
+          if (y + dy < 0 || y + dy >= ny) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if ((!dx && !dy) || x + dx < 0 || x + dx >= nx) continue;
+            const n = c + dy * nx + dx;
+            if (best[n]! <= cost || !open[pond[n]!] || turns[n]! < lo || turns[n]! > hi) continue;
+            let step = priceOf(n);
+            if (step === Infinity) {
+              if (!goals.has(n)) continue;
+              step = 1;
+            }
+            // Square on, so the avenue's bridge is short.
+            const px = left + (x + dx) * CELL;
+            if (px > 0 && Math.abs(px + far - (y + dy) * CELL) < 5) step *= dx === dy ? 6 : dx === -dy ? 1 : 2;
+            const next = cost + step * CELL * (dx && dy ? Math.SQRT2 : 1);
+            if (next >= best[n]!) continue;
             best[n] = next;
             back[n] = c;
-            heap.push(next, n);
+            (buckets[Math.floor(next / CELL)] ??= []).push(n);
           }
         }
       }
@@ -351,16 +368,35 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
   return whole && { points: whole.points, bends: whole.sites.map((s) => ({ site: s.site.id, at: s.site.at, out: s.out })) };
 }
 
-/** Rounds the grid's corners off without letting any point come nearer to what stands than the narrowest water needs. */
-function relax(points: readonly Pin[], clear: (p: Spot) => number): Spot[] {
+/**
+ * Bends the searched way like a stiff rod, long reaches first, so it swings wide of what it turns round; what stands
+ * pushes it back out.
+ */
+function relax(points: readonly Pin[], room: (p: Spot) => number): Spot[] {
   const line = points.map((p) => ({ ...p }));
-  const fixed = points.map((p, i) => i === 0 || i === points.length - 1 || p.held);
-  for (let k = 0; k < 160; k++) {
-    for (let i = 1; i < line.length - 1; i++) {
-      if (fixed[i]) continue;
-      const [a, b, c] = [line[i - 1]!, line[i]!, line[i + 1]!];
-      const p = { x: (a.x + 2 * b.x + c.x) / 4, y: (a.y + 2 * b.y + c.y) / 4 };
-      if (clear(p) >= Math.min(TIGHT, clear(b))) line[i] = p;
+  const last = line.length - 1;
+  const at = (i: number) => line[Math.max(0, Math.min(last, i))]!;
+  const pushed = (p: Spot, enough: number): Spot => {
+    for (let k = 0; k < 4 && room(p) < enough; k++) {
+      const [dx, dy] = [room({ x: p.x + 0.05, y: p.y }) - room({ x: p.x - 0.05, y: p.y }), room({ x: p.x, y: p.y + 0.05 }) - room({ x: p.x, y: p.y - 0.05 })];
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-6) break;
+      const by = enough - room(p) + 0.01;
+      p = { x: p.x + (dx / d) * by, y: p.y + (dy / d) * by };
+    }
+    return p;
+  };
+  for (const stride of STIFF_STRIDES) {
+    for (let k = 0; k < STIFF_PASSES; k++) {
+      for (let j = 1; j < last; j++) {
+        const i = k % 2 ? last - j : j;
+        const b = line[i]!;
+        if (b.held) continue;
+        const [a2, a, c, c2] = [at(i - 2 * stride), at(i - stride), at(i + stride), at(i + 2 * stride)];
+        const enough = Math.min(TIGHT, room(b));
+        const p = pushed({ x: (4 * a.x + 4 * c.x - a2.x - c2.x) / 6, y: (4 * a.y + 4 * c.y - a2.y - c2.y) / 6 }, enough);
+        if (room(p) >= enough) line[i] = p;
+      }
     }
   }
   return line;
