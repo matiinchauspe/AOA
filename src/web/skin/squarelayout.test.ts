@@ -34,7 +34,7 @@ describe("the Town Square layout", () => {
       { x0: OVEN.x, y0: OVEN.y, x1: OVEN.x + OVEN.w, y1: OVEN.y + OVEN.d },
       { x0: SELLER_AT.x - 0.25, y0: SELLER_AT.y - 0.25, x1: SELLER_AT.x + 0.25, y1: SELLER_AT.y + 0.25 },
     ];
-    // The basin is skirted, and the thin poles stand where the Forge's way to the rows leaves no other room.
+    // Poles and ropes are left out: the Forge's way to the rows leaves no other room for them.
     const furniture = plazaProps(0).flatMap((prop, i) => (i > 0 && prop.foot && prop.foot.x1 - prop.foot.x0 > 0.3 ? [prop.foot] : []));
     const crossed: string[] = [];
     const check = (path: readonly { x: number; y: number }[], solid: typeof boxes, what: string) => {
@@ -102,7 +102,7 @@ describe("the Town Square's furniture", () => {
         const t = k / 200;
         const [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + ROPE_SAG * 4 * t * (1 - t)];
         for (const [what, box] of Object.entries(KEPT_IN_SIGHT)) {
-          // A lantern is 6 px wide and hangs 14 below its rope.
+          // A lantern is about 6 px wide and reaches 12 below its rope; 14 adds slack.
           if (x > box.x0 - 3 && x < box.x1 + 3 && y + 14 > box.y0 && y - 1 < box.y1) covered.push(`rope ${i} over ${what}`);
         }
       }

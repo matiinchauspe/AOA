@@ -4,16 +4,13 @@ import type { Post } from "./layout";
 
 export const HALO = 2.2;
 
-/** One additive light of a lamp post, in world pixels. */
 export interface LampGlow {
   of: "pool" | "head";
   at: Pt;
   radius: number;
   alpha: number;
   rgb: string;
-  /** Height over width. */
   squash: number;
-  /** Fades out with no visible rim, for a small bright light on dark ground. */
   soft?: true;
 }
 

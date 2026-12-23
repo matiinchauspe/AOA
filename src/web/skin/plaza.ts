@@ -1,4 +1,3 @@
-// The Town Square's furniture: what stands on the paving, and the little of it that moves.
 import { ellipse, fp, OUTLINE } from "./buildings";
 import type { Draw2D } from "./draw2d";
 import { drawFigure } from "./figure";
@@ -15,24 +14,21 @@ type TilePt = { x: number; y: number };
 export const FOUNTAIN_REACH = 1.1;
 export { OVEN, SELLER_AT, STALL, WELL_AT };
 
-/** The quality steps at which the moving water and the bunting go; the bunting's lantern glows drop at the same one. */
+// BUNTING_STEP matches the step that drops the ambient lights, so a rope's glows never outlive its lanterns.
 const WATER_STEP = 2;
 const BUNTING_STEP = 4;
 
 const STONE = "#a79d87";
 const OVEN_AT = { x: OVEN.x + OVEN.w / 2, y: OVEN.y + OVEN.d / 2 };
 const OVEN_LOOK = { body: "#c08a62", brick: "#8d4a34" };
-/** The chimney's spot on the ground, where the wind that bends its smoke is read. */
 export const OVEN_CHIMNEY = { x: OVEN_AT.x + 0.12, y: OVEN_AT.y - 0.2 };
-/** Draw order of the smoke: just over the oven's own. */
+// Must stay above the oven prop's +0.4 depth, or the oven paints over its own smoke.
 export const OVEN_SMOKE_DEPTH = OVEN_AT.x + OVEN_AT.y + 0.9;
 
-/** Top of the chimney, where the smoke leaves. */
 export function ovenMouth(): Pt {
   return iso(OVEN_CHIMNEY.x, OVEN_CHIMNEY.y, 53);
 }
 
-/** Where the fire in the oven's mouth throws its light. */
 export function ovenFire(): Pt {
   const [x, y] = iso(OVEN_AT.x, OVEN_AT.y);
   return [x - 10, y - 6];
@@ -43,7 +39,7 @@ const POLES: readonly TilePt[] = [{ x: 3.2, y: -3.4 }, { x: 4.12, y: -1.3 }, { x
 const POLE_H = 62;
 export const BOARD_AT = { x: -2.65, y: 2.95 };
 
-/** The fire's arch and the board's panels, in world pixels: what no rope may hang across. */
+// World-pixel boxes of the fire's arch and the board: no rope or lantern may hang across them.
 export const KEPT_IN_SIGHT = (() => {
   const [x, y] = iso(OVEN_AT.x, OVEN_AT.y);
   const [left, top] = iso(BOARD_AT.x, BOARD_AT.y + 0.05, 39);
@@ -53,11 +49,9 @@ export const KEPT_IN_SIGHT = (() => {
 
 const PILLAR_TOP: Pt = [0, -73];
 export const ROPE_SAG = 13;
-/** Each rope runs from a pole's head to the top of the fountain's pillar, in world pixels. */
 export const ROPES: readonly (readonly [Pt, Pt])[] = POLES.map((p) => [iso(p.x, p.y, POLE_H - 2), PILLAR_TOP]);
 
 const box = (x: number, y: number, rx: number, ry = rx) => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
-/** A rope shares its pole's footprint, as the fountain's parts share the basin's: one thing on the ground. */
 const POLE_FEET = POLES.map((p) => box(p.x, p.y, 0.12));
 
 function standing(at: TilePt, foot: ReturnType<typeof box>, reach: number, half: number, draw: (ctx: Ctx) => void): Prop {
@@ -97,10 +91,6 @@ function fountain(now: number): Prop[] {
   ];
 }
 
-/**
- * Everything that stands or moves on the square. `now` is in ms and 0 under reduced motion.
- * The fountain's basin comes first: it is the one prop that stands where the roads meet.
- */
 export function plazaProps(now: number): Prop[] {
   const seconds = now / 1000;
   const seller = (ctx: Ctx) => drawFigure(ctx, iso(SELLER_AT.x, SELLER_AT.y), { look: lookOf("market-seller"), color: "#b5651d", pose: poseOf({ kind: "stand" }, seconds, 0, 0.3), dir: "front", clock: seconds });
@@ -140,7 +130,6 @@ export function plazaProps(now: number): Prop[] {
 const FIRE = "255,176,92";
 const LAMP = "255,206,128";
 
-/** The square's own light at `night` 0..1: lit ropes, the fire, the stall, and lamps under the water. */
 export function squareGlows(night: number): { at: Pt; radius: number; alpha: number; rgb: string; squash: number }[] {
   const glow = (at: Pt, radius: number, alpha: number, rgb = FIRE, squash = 1) => ({ at, radius, alpha: alpha * night, rgb, squash });
   const pooled = (x: number, y: number, radius: number, alpha: number) => glow(iso(x, y), radius, alpha, FIRE, 0.5);

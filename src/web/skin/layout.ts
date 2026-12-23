@@ -120,7 +120,6 @@ export function workshopSpot(village: Village, project: string): { x: number; y:
 
 export const SQUARE_HALF = 2.5;
 export const WELL_AT = { x: -2.0, y: -2.3 };
-/** East of the fountain: further south a standing row would land inside it. */
 export const STALL = { x: 2.7, y: -1.05, w: 1.15, d: 0.95 };
 export const OVEN = { x: -1.0, y: -3.75, w: 1.0, d: 0.8 };
 export const SELLER_AT = { x: 2.6, y: 0.2 };
@@ -231,7 +230,6 @@ export function gateOf(village: Village): Gate {
   };
 }
 
-/** A lamp post; `kind` marks the ones that get the grander model. */
 export interface Post {
   x: number;
   y: number;
@@ -246,7 +244,7 @@ export function lanterns(village: Village): Post[] {
     const off = sx === 1 && sy === 1 ? 0.6 : 0;
     posts.push({ x: sx * c + off, y: sy * c - off, kind: "square" });
   }
-  // Off its corner, so the notice board hides neither lantern, and between the walks from the Forge's bays.
+  // Off its corner so the notice board doesn't hide its lantern, and between the walks from the Forge's bays.
   posts.push({ x: -3.9, y: 1.9, kind: "square" });
   posts.push(...gateOf(village).lamps.map((lamp): Post => ({ ...lamp, kind: "gate" })));
   for (const w of village.workshops) {

@@ -19,12 +19,10 @@ export interface Head {
   s: number;
 }
 
-/** Pixels from the foot of the post: `u` to the right, `v` up. */
 type At = (u: number, v: number) => Pt;
 
 const roll = ({ x, y }: Post, k: number) => noise(x * 3.17 + y * 7.31 + k * 11.3);
 
-/** The Square's lanterns all hang right: on the left, the Forge's lean-to hides the west one. */
 const sideOf = (post: Post) => (post.kind === undefined && roll(post, 2) < 0.5 ? -1 : 1);
 
 export function headsOf(post: Post): Head[] {
@@ -33,7 +31,6 @@ export function headsOf(post: Post): Head[] {
   return [{ u: sideOf(post) * 14, v: 26, s: 1.18 }];
 }
 
-/** Seen from its front corner; `r0` and `r1` are the half widths at bottom and top. */
 function block(ctx: Draw2D, p: At, v0: number, r0: number, v1: number, r1: number, color: string) {
   const [f0, f1] = [v0 - r0 / 2, v1 - r1 / 2];
   fp(ctx, [p(-r0, v0), p(0, f0), p(0, f1), p(-r1, v1)], shade(color, 1.04), LINE, 0.8);
@@ -41,7 +38,7 @@ function block(ctx: Draw2D, p: At, v0: number, r0: number, v1: number, r1: numbe
   if (r1 > 0.5) fp(ctx, [p(-r1, v1), p(0, f1), p(r1, v1), p(0, v1 + r1 / 2)], shade(color, 1.24), LINE, 0.6);
 }
 
-/** The same with six sides, so a wide pane faces the viewer. */
+/** Six-sided, not `block`'s four, so a wide pane faces the viewer. */
 function hexBlock(ctx: Draw2D, p: At, u: number, v0: number, r0: number, v1: number, r1: number) {
   const [c0, c1, f0, f1] = [r0 * 0.52, r1 * 0.52, v0 - r0 * 0.42, v1 - r1 * 0.42];
   fp(ctx, [p(u - r0, v0), p(u - c0, f0), p(u - c1, f1), p(u - r1, v1)], shade(IRON, 1.5), LINE, 0.7);
@@ -64,7 +61,7 @@ function candle(ctx: Draw2D, p: At, u: number, base: number, h: number, s: numbe
   if (!lit) ellipse(ctx, fx, fy + 0.7 * s, 0.7 * s, 1.2 * s, "#fbe08c");
 }
 
-/** Six-sided glass round a candle. Lit panes carry no blue: the night tint greys a pale one once the glow drops. */
+/** Lit panes carry little blue: the night tint greys a pale one once the lamp glows are dropped under load. */
 function glazing(ctx: Draw2D, p: At, { u, v, s }: Head, lit: boolean) {
   const r = 5 * s;
   const h = 10 * s;
@@ -81,7 +78,6 @@ function glazing(ctx: Draw2D, p: At, { u, v, s }: Head, lit: boolean) {
   for (const pane of [left, right, front]) fp(ctx, pane, null, IRON_DARK, 1.05 * s);
 }
 
-/** A capped iron lantern hung from the arm at height `arm`. */
 function lantern(ctx: Draw2D, p: At, head: Head, arm: number, lit: boolean) {
   const { u, v, s } = head;
   const t = v + 10 * s;
@@ -113,7 +109,6 @@ function basket(ctx: Draw2D, p: At, post: Post, u: number, arm: number) {
   }
 }
 
-/** An arm with its brace, in the thickness of a squared beam. */
 function bracket(ctx: Draw2D, p: At, side: number, reach: number, arm: number) {
   const brace: Pt[] = [p(side * 1.5, arm - 13), p(side * reach * 0.62, arm - 0.5)];
   line(ctx, brace, "#3a2413", 3.4);
@@ -128,7 +123,6 @@ function contactShadow(ctx: Draw2D, p: At, r: number) {
   for (let k = 0; k < 6; k++) ellipse(ctx, x, y, r * (1.75 - k * 0.14), r * (0.84 - k * 0.067), "rgba(20,24,8,.085)");
 }
 
-/** A stepped stone plinth under a grand post, three loose stones round any other. */
 function footing(ctx: Draw2D, p: At, grand: boolean) {
   if (grand) {
     block(ctx, p, 0, 8, 4, 7.4, STONE);
@@ -142,7 +136,6 @@ function footing(ctx: Draw2D, p: At, grand: boolean) {
   }
 }
 
-/** A timber post with its lantern hanging from a braced arm; the Square's and the gate's are taller, under a tiled roof. */
 export function drawLampPost(ctx: Draw2D, post: Post, lit: boolean): void {
   const [x, y] = iso(post.x, post.y);
   const p: At = (u, v) => [x + u, y - v];

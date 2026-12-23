@@ -1,4 +1,3 @@
-// What stands on the Town Square, painted.
 import { ellipse, fp, OUTLINE, seg, solid } from "./buildings";
 import { lerp, noise, parseHex } from "./colors";
 import type { Draw2D } from "./draw2d";
@@ -9,24 +8,20 @@ type Ctx = Draw2D;
 /** Like colors.ts's `shade`, but the result is hex again, so `solid` and `drum` can shade it further. */
 export const shade = (color: string, by: number): string => `#${parseHex(color).map((c) => Math.max(0, Math.min(255, Math.round(c * by))).toString(16).padStart(2, "0")).join("")}`;
 
-/** Light falls from the left: 1 on the left flank of something round, dark on the right. */
+// Light falls from the left: `a` runs from 0 (right flank) to π (left).
 const lightAt = (a: number) => 0.9 - Math.cos(a) * 0.17 + Math.sin(a) * 0.04;
 
 interface Drum {
-  /** Half width at the foot and at the top, in px; height over width is always half. */
   r0: number;
   r1: number;
-  /** Heights over the ground, in px. */
   z0: number;
   z1: number;
   color: string;
-  /** Rows of blocks; none leaves it smooth. */
   courses?: number;
   blocks?: number;
   sides?: number;
 }
 
-/** The visible half of a round (or many-sided) wall. */
 export function drum(ctx: Ctx, cx: number, cy: number, d: Drum) {
   const at = (a: number, z: number): Pt => {
     const r = lerp(d.r0, d.r1, (z - d.z0) / (d.z1 - d.z0));
@@ -73,7 +68,6 @@ export function disc(ctx: Ctx, cx: number, cy: number, r: number, fill: string, 
   ctx.stroke();
 }
 
-/** A round rim with a hole: top face, lit inner wall and what lies inside. */
 function rim(ctx: Ctx, cx: number, cy: number, r: number, inner: number, stone: string, deep: string, drop: number) {
   disc(ctx, cx, cy, r, shade(stone, 1.1));
   disc(ctx, cx, cy, inner, shade(stone, 0.62));
@@ -82,7 +76,6 @@ function rim(ctx: Ctx, cx: number, cy: number, r: number, inner: number, stone: 
 
 export const WATER = { deep: "#27658f", mid: "#3f8fbd", light: "#7cc3dc", foam: "#e6f6f8" };
 
-/** Still water: dark at the rim, light where the sky falls. */
 export function pool(ctx: Ctx, cx: number, cy: number, r: number) {
   ellipse(ctx, cx, cy, r, r * 0.48, WATER.deep);
   ellipse(ctx, cx - r * 0.02, cy + r * 0.03, r * 0.9, r * 0.42, WATER.mid);
@@ -107,7 +100,6 @@ export function ripples(ctx: Ctx, cx: number, cy: number, from: number, to: numb
   }
 }
 
-/** Water falling in an arc: a pale body, bright threads that run down it, and foam where it lands. */
 export function spout(ctx: Ctx, from: Pt, to: Pt, rise: number, width: number, now: number, seed = 0) {
   const top: Pt = [lerp(from[0], to[0], 0.55), Math.min(from[1], to[1]) - rise];
   const arc = () => {
@@ -132,7 +124,6 @@ export function spout(ctx: Ctx, from: Pt, to: Pt, rise: number, width: number, n
   ellipse(ctx, to[0], to[1], width * 1.7 + pop, width * 0.8, "rgba(236,248,250,.8)");
 }
 
-/** A basin on the ground: footing, block wall, rim, water. */
 export function basin(ctx: Ctx, cx: number, cy: number, r: number, h: number, stone: string, sides = 14) {
   ellipse(ctx, cx + 3, cy + 3, r + 8, (r + 8) / 2, "rgba(40,26,14,.26)");
   drum(ctx, cx, cy, { r0: r + 3, r1: r + 3, z0: 0, z1: 3, color: shade(stone, 0.86), sides });
@@ -190,7 +181,6 @@ export interface OvenLook {
   brick: string;
 }
 
-/** A clay dome on a stone bench, its fire facing the square. Centre in tiles. */
 export function domeOven(ctx: Ctx, x: number, y: number, look: OvenLook) {
   const [gx, gy] = iso(x, y);
   ellipse(ctx, gx + 4, gy + 4, 34, 16, "rgba(40,26,14,.28)");
@@ -257,7 +247,6 @@ export interface StallLook {
 
 const PRODUCE = ["#d8472f", "#e9a13a", "#7fa83c", "#b84a6a", "#e8c84a"];
 
-/** The market stall: crates tilted towards the square, scalloped awning, a lantern under it. */
 export function marketStall(ctx: Ctx, x: number, y: number, w: number, d: number, look: StallLook) {
   const [cx, cy] = iso(x + w / 2, y + d / 2);
   ellipse(ctx, cx + 3, cy + 3, w * 30, d * 15, "rgba(40,26,14,.28)");
@@ -306,7 +295,7 @@ export function marketStall(ctx: Ctx, x: number, y: number, w: number, d: number
   smallLantern(ctx, hx, hy);
 }
 
-/** A hanging lantern; its light is a glow of the caller's. */
+// Paints no light: the caller adds the glow at the same point.
 export function smallLantern(ctx: Ctx, x: number, y: number) {
   ctx.fillStyle = "#2a2523";
   ctx.fillRect(x - 0.5, y - 8, 1, 4);
@@ -317,7 +306,6 @@ export function smallLantern(ctx: Ctx, x: number, y: number) {
   ctx.fillRect(x - 3, y + 2.2, 6, 1.4);
 }
 
-/** A bench with a back, along x (`turn` false) or along y. */
 export function seat(ctx: Ctx, x: number, y: number, turn: boolean, wood = "#a5743f", leg = "#4a4038") {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 2, py + 2, 20, 7.5, "rgba(40,26,14,.26)");
@@ -342,7 +330,6 @@ export function basket(ctx: Ctx, x: number, y: number, fruit: string) {
   }
 }
 
-/** A cask with bulging staves and iron hoops. */
 export function cask(ctx: Ctx, x: number, y: number) {
   const [cx, cy] = iso(x, y);
   ellipse(ctx, cx + 2, cy + 1.5, 11, 5, "rgba(40,26,14,.28)");
@@ -354,7 +341,6 @@ export function cask(ctx: Ctx, x: number, y: number) {
   ellipse(ctx, cx, cy - 19, 5.4, 2.6, "#a37141");
 }
 
-/** The notices, under a little pitched roof, facing the square. */
 export function noticeBoard(ctx: Ctx, x: number, y: number) {
   const w = 1.0;
   const [cx, cy] = iso(x + w / 2, y);
@@ -382,10 +368,8 @@ const FLAGS = ["#c9402f", "#f1e6cc", "#3f7fae", "#e3a936", "#5b9a48"];
 
 const ropeAt = (a: Pt, b: Pt, sag: number, t: number): Pt => [lerp(a[0], b[0], t), lerp(a[1], b[1], t) + sag * 4 * t * (1 - t)];
 
-/** Where the small lanterns hang between the pennants. */
 export const ropeLanterns = (a: Pt, b: Pt, sag: number): Pt[] => [0.18, 0.45, 0.72].map((t) => ropeAt(a, b, sag, t)).map(([x, y]) => [x, y + 8]);
 
-/** Pennants on a sagging rope between two heights in world pixels. */
 export function bunting(ctx: Ctx, a: Pt, b: Pt, sag: number, now: number, seed = 0) {
   const at = (t: number) => ropeAt(a, b, sag, t);
   ctx.beginPath();

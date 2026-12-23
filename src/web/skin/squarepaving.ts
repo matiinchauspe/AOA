@@ -1,4 +1,3 @@
-// The Town Square's floor: irregular flagstones, grass in the joints and a worn edge.
 import { noise, shade } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { SurfaceOp } from "./surface";
@@ -11,7 +10,7 @@ const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 const polyOp = (polys: readonly (readonly Pt[])[], fill: string): SurfaceOp => ({ op: "poly", polys, fill });
 const polar = (a: number, r: number): TilePt => ({ x: Math.cos(a) * r, y: Math.sin(a) * r });
 
-/** Cuts every sharp corner, so a stone reads as cut by hand. */
+// Chamfers every corner so a flag reads as hand-cut.
 function soften(pts: readonly Pt[], cut: number): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i < pts.length; i++) {
@@ -33,7 +32,6 @@ class Floor {
   private readonly all: Pt[][] = [];
   constructor(private readonly lod: boolean) {}
 
-  /** `seed` picks one of five near tones of `color`. */
   stone(corners: readonly TilePt[], color: string, seed: number, cut = 2.2, spread = 0.07) {
     const pts = soften(px(corners), cut);
     const step = Math.floor(noise(seed * 7.31 + 3.7) * 5) - 2;
@@ -51,7 +49,7 @@ class Floor {
   }
 }
 
-/** The part of a convex `poly` nearer to `at` than to `other`, less half a joint. */
+// `joint` is half the gap: each of two neighbouring stones pulls back by it.
 function clipNearer(poly: TilePt[], at: TilePt, other: TilePt, joint: number): TilePt[] {
   const [nx, ny] = [other.x - at.x, other.y - at.y];
   const len = Math.hypot(nx, ny);
@@ -72,7 +70,6 @@ interface Flag {
   corners: TilePt[];
 }
 
-/** Irregular flagstones over a square of `half` tiles: the cells round jittered points. */
 function flagstones(half: number, pitch: number, joint: (at: TilePt) => number): Flag[] {
   const n = Math.ceil((half * 2) / pitch);
   const at = (i: number, j: number): TilePt => {
@@ -94,7 +91,6 @@ function flagstones(half: number, pitch: number, joint: (at: TilePt) => number):
 
 const LEAN = [-1.6, 0.4, 1.8];
 
-/** Blades growing at a spot, collected by the caller into one op per green. */
 function tuft(at: TilePt, seed: number, size = 1): Pt[][] {
   const [x, y] = iso(at.x, at.y);
   return LEAN.map((lean, i) => {
@@ -104,13 +100,12 @@ function tuft(at: TilePt, seed: number, size = 1): Pt[][] {
   });
 }
 
-/** Whether a direction from the centre is one of the two mouths where roads come in. */
+// The two angles are where roads enter the Square.
 function mouth(a: number, spare = 0): boolean {
   const off = (to: number) => Math.abs(Math.atan2(Math.sin(a - to), Math.cos(a - to)));
   return off(Math.PI / 4) < 0.13 + spare || off(-Math.PI / 4) < 0.2 + spare;
 }
 
-/** Grass creeping over an edge, away from the mouths and the Forge yard. */
 function creepingGrass(edge: readonly TilePt[], perSide: number, spread: number): SurfaceOp[] {
   const greens: Pt[][][] = [[], [], []];
   edge.forEach((p, i) => {
@@ -132,17 +127,14 @@ const grown = (edge: readonly TilePt[], by: number): TilePt[] => edge.map((p) =>
 const around = (n: number, r: (a: number) => number): TilePt[] => Array.from({ length: n }, (_, i) => polar((i / n) * TAU, r((i / n) * TAU)));
 const wornReach = (a: number) => 4.25 + Math.sin(a * 3 + 1.1) * 0.14 + Math.sin(a * 5 + 2.3) * 0.11 + Math.sin(a * 11) * 0.05;
 
-/** The paved edge in tiles, clockwise. */
 export const squareOutline: readonly TilePt[] = around(80, wornReach);
 
-/** `p`, or the spot straight out from it, `margin` past the paving's edge. */
 export function offPaving(p: TilePt, margin: number): TilePt {
   const far = Math.hypot(p.x, p.y);
   const edge = wornReach(Math.atan2(p.y, p.x)) + margin;
   return far >= edge || far === 0 ? p : { x: (p.x * edge) / far, y: (p.y * edge) / far };
 }
 
-/** `margin`: how far past the edge, in tiles, still counts. */
 export function onPaving(p: TilePt, margin = 0): boolean {
   return Math.hypot(p.x, p.y) < wornReach(Math.atan2(p.y, p.x)) + margin;
 }
@@ -150,7 +142,7 @@ export function onPaving(p: TilePt, margin = 0): boolean {
 // Joints widen towards the edge, where fewer feet keep the grass down.
 const joint = (at: TilePt) => 0.022 + Math.max(0, Math.hypot(at.x, at.y) - 2.2) * 0.02;
 
-/** The stones that are laid; `yard`: the Forge's cobbles border the west side, so none strays onto them. */
+// `yard`: the Forge's cobbles border the west side, so no stone strays onto them.
 function laid(yard: boolean): (Flag & { i: number })[] {
   return flagstones(5.2, 0.62, joint).flatMap(({ at, corners }, i) => {
     const r = Math.hypot(at.x, at.y);
@@ -166,7 +158,6 @@ function laid(yard: boolean): (Flag & { i: number })[] {
 const CUT = 3.4;
 let trodden: (Flag & { i: number })[] | undefined;
 
-/** The outlines of the stones within `reach` tiles of the way from `from` to `to`, as they are drawn. */
 export function stonesAlong(from: TilePt, to: TilePt, reach: number): Pt[][] {
   trodden ??= laid(true);
   const [dx, dy] = [to.x - from.x, to.y - from.y];
@@ -178,7 +169,6 @@ export function stonesAlong(from: TilePt, to: TilePt, reach: number): Pt[][] {
     .map(({ corners }) => soften(px(corners), CUT));
 }
 
-/** The flags and the grass between them, without the bed they are laid on. */
 export function squareFlags({ lod, yard }: { lod: boolean; yard: boolean }): SurfaceOp[] {
   const floor = new Floor(lod);
   const greens: Pt[][][] = [[], [], []];
@@ -196,7 +186,6 @@ export function squareFlags({ lod, yard }: { lod: boolean; yard: boolean }): Sur
   return [...floor.ops(), ...(lod ? [] : ["#5c8f3a", "#6fa648", "#86b558"].map((green, i) => polyOp(greens[i]!, green))), ...(lod ? [] : creepingGrass(squareOutline, 4, 0.14))];
 }
 
-/** `lod`: the far view, where fine detail is not worth its geometry. */
 export function squarePaving(view: { lod: boolean; yard: boolean }): SurfaceOp[] {
   return [
     polyOp([px(grown(squareOutline, 1.07))], "rgba(104,92,48,.28)"),
