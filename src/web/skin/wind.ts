@@ -24,5 +24,5 @@ export function leanAt(x: number, y: number, seconds: number, amp: number = SWAY
   return Math.round((amp * gust * (flutter + 0.8)) / STEP) * STEP;
 }
 
-/** Below this zoom a tree is a few pixels wide, so its sway would be noise, not motion. */
+/** Below this zoom a tree or a streak on the river is a few pixels wide, so its movement would be noise, not motion. */
 export const WIND_ZOOM = 0.6;

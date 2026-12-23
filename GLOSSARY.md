@@ -35,7 +35,7 @@ The strip of ground along each side of the river, wet sand and reeds, where noth
 _Avoid_: shore, margin
 
 **Current**:
-The streaks, foam and ripples that run downstream on the river. Decoration.
+The streaks, foam and ripples that run downstream on the river, seen only from close up. Decoration.
 _Avoid_: flow, glints
 
 **Crossing**:

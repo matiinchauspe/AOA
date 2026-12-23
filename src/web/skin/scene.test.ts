@@ -19,10 +19,11 @@ import { riverFlowOf } from "./riverflow";
 import { partsOf, stillKeyOf } from "./scenepaint";
 import { sceneList, spaceOf, type Labels, type SceneItem, type SceneState } from "./scenelist";
 import type { Plates } from "../usePlates";
-import { toScreen } from "./camera";
+import { fitCamera, toScreen } from "./camera";
 import { iso, type Pt } from "./iso";
 import { sitesOf } from "./sites";
-import { footprintOf, forgeMembers, styleFor } from "./layout";
+import { footprintOf, forgeMembers, islandBounds, islandRadius, styleFor } from "./layout";
+import { WIND_ZOOM } from "./wind";
 import { chimneyMouth } from "./smoke";
 import { RECEDES_MS, WEEK_MS } from "../../model/weeds";
 import { forgeGlows } from "./forge";
@@ -728,7 +729,7 @@ describe("wind, dust and flags are decoration that moves", () => {
     expect(life?.role === "decoration" && life.step).toBe(2);
   });
 
-  test("the river's current is decoration of step 2, runs with the clock, and stands still under reduced motion", () => {
+  test("the river's current is decoration of step 2, shows only from close up, runs with the clock, and stands still under reduced motion", () => {
     const over = (step: number, state: Partial<SceneState> = {}, zoom = 1.6) => {
       const [x, y] = riverFlowOf(village)[2]!.reach[4]!;
       const { items } = sceneList(village, { open: new Map(), now: NOON, ...state }, { size: SIZE, camera: { x, y, zoom }, light: skyAt(12), labels, step }, measure);
@@ -739,7 +740,10 @@ describe("wind, dust and flags are decoration that moves", () => {
     for (const item of over(0)) expect(item.role === "decoration" && item.step).toBe(2);
     expect(over(1)).toHaveLength(over(0).length);
     for (const step of [2, 3, 4, 5]) expect(over(step)).toHaveLength(0);
-    expect(over(0, {}, 0.2)).toHaveLength(0);
+    const fit = fitCamera(islandBounds(islandRadius(village)), SIZE).zoom;
+    expect(fit).toBeLessThan(WIND_ZOOM);
+    for (const far of [fit, WIND_ZOOM - 0.01]) expect(over(0, {}, far)).toHaveLength(0);
+    expect(over(0, {}, WIND_ZOOM).length).toBeGreaterThan(0);
     expect(keys(over(0, { now: NOON + 100 }))).not.toEqual(keys(over(0)));
     expect(keys(over(0))).not.toContain(undefined);
     expect(keys(over(0, { still: true, now: NOON + 100 }))).toEqual(keys(over(0, { still: true })));

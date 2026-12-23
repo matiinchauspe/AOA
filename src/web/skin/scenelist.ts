@@ -651,7 +651,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   const worn = wornPaths(village);
   if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
-  if (!lod) {
+  if (zoom >= WIND_ZOOM) {
     const at = Math.round(seconds / CURRENT_STEP) * CURRENT_STEP;
     for (const flow of riverFlowOf(village)) {
       if (flow.reach.some(visible)) items.push(world({ kind: "current", space: "world", flow, seconds: at, night: light.night }, { role: "decoration", step: 2 }));
