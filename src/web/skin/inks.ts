@@ -1,4 +1,3 @@
-// Batched drawing: many shapes of one colour cost one fill.
 import { noise } from "./colors";
 import type { Draw2D } from "./draw2d";
 import type { Pt } from "./iso";
@@ -34,7 +33,6 @@ export function lines(ctx: Draw2D, list: readonly (readonly Pt[])[], color: stri
   ctx.stroke();
 }
 
-/** [x, y, rx, ry] each. */
 export function dots(ctx: Draw2D, list: readonly (readonly [number, number, number, number])[], fill: string) {
   if (list.length === 0) return;
   ctx.beginPath();
@@ -50,7 +48,6 @@ export function shadeUnder(ctx: Draw2D, x: number, y: number, rx: number, ry: nu
   for (let k = 0; k < 5; k++) dots(ctx, [[x, y, rx * (1.25 - k * 0.12), ry * (1.25 - k * 0.12)]], SOFT);
 }
 
-/** A lumpy closed outline in pixels; `bumps` big enough makes it leafy. */
 export function lumpy(cx: number, cy: number, rx: number, ry: number, seed: number, n = 16, rough = 0.16): Pt[] {
   return Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
@@ -59,7 +56,6 @@ export function lumpy(cx: number, cy: number, rx: number, ry: number, seed: numb
   });
 }
 
-/** A leaf from a foot to a tip, bowed sideways by `bow` pixels, `w` its half width. */
 export function leaf(x0: number, y0: number, x1: number, y1: number, w: number, bow = 0): Pt[] {
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
   const [nx, ny] = [-(y1 - y0) / len, (x1 - x0) / len];

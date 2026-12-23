@@ -20,18 +20,16 @@ export function piece(foot: Foot, draw: (ctx: Ctx) => void, reach = 0.4, half = 
 const SMALL = 0.88;
 
 export interface CampPlan {
-  /** The shelter's near-left corner of the back edge, in tiles. */
+  /** The shelter's far-left corner, in tiles. */
   shelter: { x: number; y: number };
-  /** Free places, the farthest from the drop first. */
   slots: { x: number; y: number }[];
 }
 
-/** The shelter keeps to the back edge; it slides to the right when the workers come from the left. */
 export function planCamp({ at, face }: Camp, w: number): CampPlan {
   const right = face.x < -0.3 && face.y < 0.5;
   const toward = (p: { x: number; y: number }) => (p.x * face.x + p.y * face.y) / (Math.hypot(p.x, p.y) * (Math.hypot(face.x, face.y) || 1));
   const free = (p: { x: number; y: number }) => toward(p) < (p.y < 0 ? 0.3 : 0.7);
-  // Workers behind the camp must show over it, so everything moves down to them.
+  // Workers behind the camp must show over it, so the shelter and the front things move towards the viewer.
   const down = face.y < -0.5 ? 1 : 0;
   const [left, near, side] = [{ x: -0.62, y: 0.5 + down * 0.1 }, { x: 0.68, y: 0.46 + down * 0.06 }, { x: right ? -0.74 : 0.74, y: -0.42 }];
   const spots = [left, near, side].filter(free);
@@ -44,7 +42,7 @@ export function planCamp({ at, face }: Camp, w: number): CampPlan {
   };
 }
 
-/** The camp's things on the free places, the trade's main piece first. `lift` stands them on a deck. */
+/** `items` starts with the trade's main piece: a camp short of places drops the last ones. */
 export const setOut = (plan: CampPlan, items: readonly Item[], lift = 0): Prop[] =>
   items.slice(0, plan.slots.length).map((item, i) => {
     const { x, y } = plan.slots[i]!;

@@ -1,4 +1,3 @@
-// Every painter takes the middle of its thing, in tiles.
 import { ellipse, fp, OUTLINE } from "./buildings";
 import type { CampKind } from "./camps";
 import { lerp, noise } from "./colors";
@@ -6,10 +5,9 @@ import { iso, type Pt } from "./iso";
 import { disc, drum, shade } from "./squarethings";
 import { contact, DARK, fish, INK, lines, log, PALE, planked, pole, slats, stick, WOOD, type Ctx } from "./marketkit";
 
+/** `x, y` is the middle of the thing, in tiles. */
 export type Item = (ctx: Ctx, x: number, y: number) => void;
 const STEEL = "#aab4bb";
-
-// Tools, in world pixels.
 
 export function axe(ctx: Ctx, a: Pt, b: Pt, k = 1) {
   stick(ctx, a, b, 1.7 * k, "#9a6b3e");
@@ -43,7 +41,6 @@ function shovel(ctx: Ctx, a: Pt, b: Pt) {
 }
 
 const ROCK = ["#a29b8e", "#8d877b", "#b5ae9f"];
-/** An angular stone, its lit top apart from its flank. World pixels, by its foot. */
 export function stone(ctx: Ctx, x: number, y: number, r: number, seed: number, color?: string, vein?: string) {
   const c = color ?? ROCK[Math.floor(noise(seed) * 3)]!;
   const n = 7;
@@ -266,7 +263,7 @@ export const trophy: Item = (ctx, x, y) => {
   for (const s of [-1, 1]) ellipse(ctx, px + s * 1.7, py + 0.6, 0.9, 1.1, "#3a2618");
 };
 
-/** Kept dry under a camp's roof: small enough to show below the front edge. Takes its far-left corner, 0.85 wide. */
+/** Small enough to show below the roof's front edge; `x, y` is its far-left corner. */
 export function store(ctx: Ctx, kind: CampKind, x: number, y: number) {
   if (kind === "lumber") {
     for (const [dx, z] of [[0.08, 4.4], [0.3, 4.4], [0.52, 4.4], [0.74, 4.4], [0.19, 11.6], [0.41, 11.6]] as const) log(ctx, x + dx, y, z, "y", 0.34, 4.3, 0.94 + dx * 0.2);

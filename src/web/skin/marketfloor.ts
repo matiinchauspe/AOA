@@ -9,17 +9,15 @@ export interface Ground {
   rx: number;
   ry: number;
   seed: number;
-  /** 0..1: how bare the middle is. */
   bare: number;
   straw: number;
-  /** Where the feet go; prints point there. */
   way: TilePt;
   prints: number;
 }
 
 const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 
-/** A smooth edge with bays and tongues, so it reads neither as an oval nor as a cut shape. */
+/** Seven waves, so the edge reads neither as an oval nor as a cut shape. */
 function edge(g: Ground, k: number, rough: number): TilePt[] {
   const n = 180;
   const wave = (a: number, f: number) => Math.sin(a * f + noise(g.seed * 1.3 + f) * 6.28);
@@ -126,7 +124,6 @@ export function deck(box: Box, lod: boolean): SurfaceOp[] {
     const [p, q] = [at2(g - 0.2), at2(g + 0.2)];
     joints.push(dash([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], Math.hypot(q[0] - p[0], q[1] - p[1]), Math.atan2(q[1] - p[1], q[0] - p[0]), 0.8));
   }
-  // A dark bed under the boards shows as the gaps between them.
   const bed: Pt[] = [iso(x0 + 0.12, y0 + 0.12, 1), iso(x1 - 0.12, y0 + 0.12, 1), iso(x1 - 0.12, y1 - 0.12, 1), iso(x0 + 0.12, y1 - 0.12, 1)];
   return [
     ...(lod ? [] : [polyOp(shadow, "rgba(48,34,20,.28)")]),

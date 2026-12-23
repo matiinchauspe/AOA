@@ -27,7 +27,6 @@ function plate(x: number, y: number, w: number, h: number): Pt[] {
 
 const inset = (x: number, y: number, w: number, h: number, by: number): Pt[] => [[x + by, y + by], [x + w - by, y + by], [x + w - by, y + h - by], [x + by, y + h - by]];
 
-/** In screen pixels, over the beam at `at`, inside the boxes `boardSize` gives. */
 export function drawWelcomeBoard(ctx: Draw2D, at: Pt, labels: Labels, scale: number, hover: boolean) {
   ctx.save();
   ctx.translate(at[0], at[1]);

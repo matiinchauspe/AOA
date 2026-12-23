@@ -50,7 +50,6 @@ export function lines(ctx: Ctx, list: readonly (readonly [Pt, Pt])[], color: str
   ctx.stroke();
 }
 
-/** `n` planks wide. */
 export function planked(ctx: Ctx, x: number, y: number, z: number, w: number, d: number, h: number, color: string, n = 4, upright = true) {
   fp(ctx, [iso(x, y + d, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x, y + d, z + h)], shade(color, 0.94));
   fp(ctx, [iso(x + w, y, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x + w, y, z + h)], shade(color, 0.7));
@@ -71,7 +70,7 @@ export function outline(ctx: Ctx, x: number, y: number, z: number, w: number, d:
   lines(ctx, [[iso(x, y + d, z + h), iso(x + w, y + d, z + h)], [iso(x + w, y + d, z + h), iso(x + w, y, z + h)], [iso(x + w, y + d, z), iso(x + w, y + d, z + h)]], OUTLINE, 0.9);
 }
 
-/** Cut end towards the camera. `x, y, z` is the middle of the far end (tiles, px); a radius of 40 px is a tile. */
+/** `x, y, z` is the middle of the far end (tiles, px); a radius of 40 px is a tile. */
 export function roll(ctx: Ctx, x: number, y: number, z: number, along: "x" | "y", len: number, r: number, color: string, end: string, rings: "wood" | "cloth" | "none" = "wood") {
   const a = iso(x, y, z);
   const b = along === "x" ? iso(x + len, y, z) : iso(x, y + len, z);
@@ -89,7 +88,7 @@ export function roll(ctx: Ctx, x: number, y: number, z: number, along: "x" | "y"
     if (across(i) > across(top)) top = i;
     if (across(i) < across(low)) low = i;
   }
-  // The near flank runs over the top from one tangent to the other, by way of angle 0 or of its far side.
+  // Of the two arcs between the tangents, the camera sees the one through angle 0.
   const front = along === "x" ? 0 : 0;
   const path: number[] = [];
   for (let i = low; ; i = (i + 1) % N) {
@@ -130,8 +129,6 @@ const blob = (ctx: Ctx, x: number, y: number, rx: number, ry: number, fill: stri
   ctx.stroke();
 };
 
-// Goods, all placed in world pixels by the middle of their foot.
-
 export function loaf(ctx: Ctx, x: number, y: number, k = 1, tone = 1) {
   const crust = shade("#c98a3f", tone);
   ctx.beginPath();
@@ -146,7 +143,6 @@ export function loaf(ctx: Ctx, x: number, y: number, k = 1, tone = 1) {
   lines(ctx, [-2.6, 0, 2.6].map((o) => [[x + (o - 0.9) * k, y + (o * 0.5 - 1.6) * k], [x + (o + 1.1) * k, y + (o * 0.5 - 4) * k]]), "#f3d69a", 1.2 * k);
 }
 
-/** A wheel lying flat; a wedge cut out shows the paste. */
 export function cheese(ctx: Ctx, x: number, y: number, r = 6, h = 4.5, color = "#e6b440", cut = false) {
   ctx.beginPath();
   ctx.moveTo(x - r, y - h);
@@ -181,7 +177,6 @@ export function cabbage(ctx: Ctx, x: number, y: number, r = 5, color = "#7fae4a"
   ctx.stroke();
 }
 
-/** `turn` in radians, the head at the far end of it. */
 export function fish(ctx: Ctx, x: number, y: number, len: number, turn: number, color = "#8fb2c4") {
   const [c, s] = [Math.cos(turn), Math.sin(turn)];
   const p = (u: number, v: number): Pt => [x + (u * c - v * s) * len, y + (u * s + v * c) * len];
@@ -265,7 +260,6 @@ export function slats(ctx: Ctx, x: number, y: number, z: number, w: number, d: n
   fp(ctx, [iso(x + 0.03, y + 0.03, z + h), iso(x + w - 0.03, y + 0.03, z + h), iso(x + w - 0.03, y + d - 0.03, z + h), iso(x + 0.03, y + d - 0.03, z + h)], "#4a3120");
 }
 
-/** Back to front, so each row covers the one behind. */
 export function heap(x: number, y: number, z: number, w: number, d: number, nx: number, ny: number, put: (x: number, y: number, i: number) => void) {
   let i = 0;
   for (let r = 0; r < ny; r++) {

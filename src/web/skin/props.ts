@@ -126,7 +126,6 @@ export function woodpile(ctx: Ctx, x: number, y: number) {
   }
 }
 
-/** The shadow stays flat on the ground while `lean`, in radians, tilts the crown about the foot. */
 function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean, lean = 0) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py, 9 * s, 3.5 * s, "rgba(20,30,10,.28)");
@@ -446,7 +445,7 @@ function looseBoulder(x: number, y: number, index: number): Prop {
   return { depth: x + y, draw: (ctx) => sheet.draw(ctx), cast: casting(x, y, 0.4, 9) };
 }
 
-/** Every kind but the field, which `fieldProps` draws. `lean` only moves a bush. */
+/** Never a field: `fieldProps` draws those. */
 export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   const { kind, x, y } = item;
   if (kind === "boulder") return keptProps(item, `boulder|${x},${y}|${index}`, () => [looseBoulder(x, y, index)])[0]!;

@@ -11,7 +11,6 @@ import { bar, dots, leaf, LINE, lines, lumpy, polys, round, shadeUnder } from ".
 
 const ROWS = 7;
 
-/** Rows run along y and swing together, as an ox team turns. */
 function rowAt(f: Plot, i: number, t: number): TilePt {
   const swing = (roll(f, 1) < 0.5 ? -1 : 1) * 0.1 * Math.sin(t * Math.PI * 1.15 + roll(f, 2));
   const u = (i + 0.5) / ROWS;
@@ -66,7 +65,6 @@ function stub(p: TilePt, k: number, lift: number): Pt[] {
   return bar([x, y], [x + (noise(k) - 0.5) * 3, y - 4 - noise(k + 1) * 2], 2, 1.6);
 }
 
-/** `a` runs along the plough, `b` across, both in tiles. */
 function plough(p: TilePt): Prop {
   const at = (a: number, b: number, z: number): Pt => iso(p.x + b, p.y - a, z);
   const wheel = at(0.78, 0, 6.4);

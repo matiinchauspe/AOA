@@ -6,7 +6,6 @@ import type { Prop } from "./props";
 import { shade } from "./squarethings";
 import { LINE, polys, SOFT } from "./inks";
 
-/** The gate faces the camera: `u` pixels right of its middle, `v` up, `q` towards the viewer. */
 export type Front = (u: number, v: number, q?: number) => Pt;
 
 export const frontOf = (gate: Gate): Front => {
@@ -15,10 +14,8 @@ export const frontOf = (gate: Gate): Front => {
 };
 
 export const POST = 68;
-/** Tiles of a spot `u` pixels along the gate's line and `q` pixels towards the viewer. */
 const tileOf = (gate: Gate, u: number, q = 0) => ({ x: gate.g.x + u / 64 + q / 64, y: gate.g.y - u / 64 + q / 64 });
 
-/** Seen from its front corner, like the lamp posts; `r` is half its width. */
 export function corner(ctx: Draw2D, p: Front, u: number, v0: number, r0: number, v1: number, r1: number, color: string, width = 0.9) {
   polys(ctx, [[p(u - r0, v0), p(u, v0, r0), p(u, v1, r1), p(u - r1, v1)]], shade(color, 1.02), LINE, width);
   polys(ctx, [[p(u, v0, r0), p(u + r0, v0), p(u + r1, v1), p(u, v1, r1)]], shade(color, 0.66), LINE, width);

@@ -14,7 +14,6 @@ import type { Prop } from "./props";
 import { shade } from "./squarethings";
 import type { SurfaceOp } from "./surface";
 
-/** Beside the market's middle, clear of the goods. */
 const SELLER = { x: -1.58, y: 0.22 };
 
 function table(ctx: Ctx, x: number, y: number, w: number, d: number, h: number, cloth?: string) {
@@ -28,7 +27,6 @@ function table(ctx: Ctx, x: number, y: number, w: number, d: number, h: number, 
 }
 
 type Trade = (ctx: Ctx, x: number, y: number, w: number) => void;
-/** Each fills the top of a table `w` wide and 0.5 deep at z 15. */
 const bakery: Trade = (ctx, x, y, w) => {
   table(ctx, x, y, w, 0.5, 14, "#efe3c8");
   heap(x + 0.02, y, 15, w * 0.56, 0.48, 2, 3, (px, py, i) => loaf(ctx, px, py + 1, 1, 0.92 + (i % 3) * 0.08));
@@ -107,7 +105,6 @@ function stalls(m: Market, turn: number): Prop[] {
   ];
 }
 
-/** `now` in ms, 0 with reduced motion. Only the seller reads it; the rest is built once per market. */
 export function marketProps(markets: readonly Market[], now: number, shown: (m: Market) => boolean): Prop[] {
   const seconds = now / 1000;
   return markets.filter(shown).flatMap((m) => {

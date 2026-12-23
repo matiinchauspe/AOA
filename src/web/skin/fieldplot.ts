@@ -4,7 +4,6 @@ import type { Scenery, Prop } from "./props";
 import { drift, polyOp, Tufts, type TilePt } from "./roadshapes";
 import type { SurfaceOp } from "./surface";
 
-/** Tiles; the stone edge stands 0.18 outside it. */
 export interface Plot {
   x: number;
   y: number;
@@ -70,11 +69,11 @@ export function soil(f: Plot, grow: number, colors: { rim: string; earth: string
   ];
 }
 
-/** Few props, by depth: a passer-by sorts well, cheaply. `front` is the near left side and the near right. */
+/** Few props, split by depth, so a passer-by sorts among them cheaply. */
 export function fieldOf(f: Plot, back: readonly Prop[], pieces: readonly Prop[], front: readonly [readonly Prop[], readonly Prop[]]): Prop[] {
   const near = f.x + f.y;
   const together = (list: readonly Prop[], depth: number): Prop[] => (list.length ? [{ depth, draw: (ctx) => list.forEach((p) => p.draw(ctx)) }] : []);
-  // The two near sides stand before everything inside, so they follow its deepest piece.
+  // The two near sides must paint over everything inside.
   const inner = gathered(pieces);
   const last = inner[inner.length - 1]?.depth ?? near;
   const edge = Math.max(last, near + f.d) + 0.01;

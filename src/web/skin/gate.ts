@@ -74,7 +74,6 @@ function carvedHead(ctx: Draw2D, at: (u: number, v: number) => Pt, side: number)
   polys(ctx, [[at(-2, 77), at(2, 77), at(1.6, 98), at(-1.6, 98)]], "#c49a5c", LINE, 0.7);
   polys(ctx, [round([at(-14, 76.4), at(0, 75), at(14, 76.4), at(14, 80.4), at(0, 79.2), at(-14, 80.4)], 0.1)], "#c49a5c", LINE, 0.9);
   dots(ctx, [-10.4, -5.4, 5.4, 10.4].map((u) => [...at(u, 78.4 - (14 - Math.abs(u)) * 0.07), 1.1, 1.1] as const), "#5c3b21");
-  // Horns curl outwards, so the pair reads as one outline from afar.
   for (const s of [-1, 1]) polys(ctx, [round([at(s * 11.6, 83), at(s * 12.4, 88.6), at(s * 17, 91), at(s * 18.6, 98), at(s * 21, 91), at(s * 18.4, 85)], 0.2)], s === side ? "#e6d6b0" : "#efe2c2", LINE, 1);
 }
 
@@ -125,7 +124,6 @@ function bow(p: Front): Prop["draw"] {
   };
 }
 
-/** The two lamp posts are drawn as lanterns. */
 function gateProps(gate: Gate): Prop[] {
   const p = frontOf(gate);
   const depth = gate.g.x + gate.g.y;
