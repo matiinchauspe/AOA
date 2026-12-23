@@ -1,7 +1,7 @@
 import type { Village } from "../../model/village";
-import { ellipse, seg, solid } from "./buildings";
+import { ellipse, fp, seg, solid } from "./buildings";
 import { cloudsFor, type Cloud } from "./clouds";
-import { lerp, noise } from "./colors";
+import { lerp, noise, shade } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf } from "./layout";
 import type { Prop } from "./props";
@@ -309,36 +309,46 @@ export function critterProps(plan: Ambient, t: number, seen: (p: Pt) => boolean)
 }
 
 const DECK = { z: 2, h: 2 };
+const DECK_COLOR = "#8a6440";
 const POST_GAP = 0.8;
 const POST = 0.1;
 
 function drawPier(ctx: Ctx, pier: Pier) {
   const { x0, x1, y0, y1 } = pier;
   const alongX = x1 - x0 > y1 - y0;
-  const length = alongX ? x1 - x0 : y1 - y0;
-  const shade: Pt[] = [iso(x0 + 0.08, y0 + 0.08), iso(x1 + 0.08, y0 + 0.08), iso(x1 + 0.08, y1 + 0.08), iso(x0 + 0.08, y1 + 0.08)];
-  ctx.beginPath();
-  shade.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
-  ctx.closePath();
-  ctx.fillStyle = "rgba(15,35,55,.35)";
-  ctx.fill();
+  const [from, to] = pier.line ?? (alongX ? [{ x: x0, y: (y0 + y1) / 2 }, { x: x1, y: (y0 + y1) / 2 }] : [{ x: (x0 + x1) / 2, y: y0 }, { x: (x0 + x1) / 2, y: y1 }]);
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const way = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  const turn = way.x > way.y ? 1 : -1;
+  /** Towards the camera's side of the deck. */
+  const near = { x: -way.y * turn, y: way.x * turn };
+  const at = (along: number, side: number): Spot => ({ x: from.x + way.x * along + near.x * side, y: from.y + way.y * along + near.y * side });
+  const corners = [at(0, -PIER_HALF), at(length, -PIER_HALF), at(length, PIER_HALF), at(0, PIER_HALF)];
+  fp(ctx, corners.map((p) => iso(p.x + 0.08, p.y + 0.08)), "rgba(15,35,55,.35)");
   const stations = Math.max(2, Math.round(length / POST_GAP) + 1);
-  const post = (k: number, near: boolean) => {
-    const along = (length - POST) * (k / (stations - 1));
-    const px = alongX ? x0 + along : near ? x1 - POST : x0;
-    const py = alongX ? (near ? y1 - POST : y0) : y0 + along;
-    solid(ctx, px, py, -3, POST, POST, DECK.z + DECK.h + 5, "#5a3b24");
+  const posts = (side: number) => {
+    for (let k = 0; k < stations; k++) {
+      const p = at(POST / 2 + (length - POST) * (k / (stations - 1)), side * (PIER_HALF - POST / 2));
+      solid(ctx, p.x - POST / 2, p.y - POST / 2, -3, POST, POST, DECK.z + DECK.h + 5, "#5a3b24");
+    }
   };
-  for (let k = 0; k < stations; k++) post(k, false);
-  solid(ctx, x0, y0, DECK.z, x1 - x0, y1 - y0, DECK.h, "#8a6440");
+  posts(-1);
+  const top = DECK.z + DECK.h;
+  const edge = "rgba(0,0,0,.25)";
+  const face = (a: Spot, b: Spot, out: Spot) => fp(ctx, [iso(a.x, a.y, DECK.z), iso(b.x, b.y, DECK.z), iso(b.x, b.y, top), iso(a.x, a.y, top)], shade(DECK_COLOR, 0.92 * out.y ** 2 + 0.7 * out.x ** 2), edge);
+  if (way.x + way.y > 0) face(corners[1]!, corners[2]!, way);
+  else face(corners[0]!, corners[3]!, way);
+  face(corners[3]!, corners[2]!, near);
+  fp(ctx, corners.map((p) => iso(p.x, p.y, top)), shade(DECK_COLOR, 1.12), edge);
   ctx.strokeStyle = "rgba(50,30,15,.45)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  const top = DECK.z + DECK.h;
-  if (alongX) for (let x = x0 + 0.18; x < x1; x += 0.18) seg(ctx, iso(x, y0, top), iso(x, y1, top));
-  else for (let y = y0 + 0.18; y < y1; y += 0.18) seg(ctx, iso(x0, y, top), iso(x1, y, top));
+  for (let d = 0.18; d < length; d += 0.18) {
+    const [a, b] = [at(d, -PIER_HALF), at(d, PIER_HALF)];
+    seg(ctx, iso(a.x, a.y, top), iso(b.x, b.y, top));
+  }
   ctx.stroke();
-  for (let k = 0; k < stations; k++) post(k, true);
+  posts(1);
 }
 
 export function pierProps(plan: Ambient, seen: (p: Pt) => boolean): Prop[] {

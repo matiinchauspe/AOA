@@ -190,9 +190,9 @@ export function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [
 /** Straight at the viewer a pier foreshortens to a stub, so it turns at least this far aside. */
 const PIER_ASIDE = 0.7;
 const PIER_ROOT = 0.35;
-const PIER_LENGTH = 1.9;
+/** In half-widths of the river: any further and the pier looks like a way across. */
+const PIER_OUT = 0.95;
 const BANK_STAND = 0.3;
-/** Where anglers stand along the outer bank, in reaches from the pier. */
 const BANK_STANDS = [4, -4, 8, -8, 12, -12, 16, -16];
 
 function pierDirection(out: Spot): Spot {
@@ -202,7 +202,6 @@ function pierDirection(out: Spot): Spot {
   return { x: Math.cos(angle), y: Math.sin(angle) };
 }
 
-/** A fishing site the river serves: the same number of spots as its pond had, on the outer bank of the bend. */
 function servedLake(pond: Lake, channel: Channel): Lake {
   const { river, bend } = channel;
   const { line } = river;
@@ -210,7 +209,7 @@ function servedLake(pond: Lake, channel: Channel): Lake {
   const side = sideOf(line, { x: apex.x + bend.out.x * 4, y: apex.y + bend.out.y * 4 });
   const root = bankAt(line, bend.index, side, PIER_ROOT);
   const dir = pierDirection(bend.out);
-  const length = Math.min(PIER_LENGTH, apex.half * 1.5 + PIER_ROOT);
+  const length = apex.half * PIER_OUT + PIER_ROOT;
   const end = { x: root.x + dir.x * length, y: root.y + dir.y * length };
   const pier: Pier = {
     x0: Math.min(root.x, end.x) - PIER_HALF,
@@ -486,7 +485,6 @@ export function legBetween(site: Site, a: Spot, b: Spot): Spot[] {
   return blocks(site, a, b) ? skirt(site, a, b) : [];
 }
 
-/** Keeps a walk out of the river: on and off a pier by its root, and over the water by a crossing. */
 function overWater(river: River, crossings: readonly Crossing[], piers: readonly Pier[], walk: readonly Spot[]): Spot[] {
   const [from, to] = [walk[0]!, walk.at(-1)!];
   const dry = (p: Spot) => river.gap(p) >= 0;

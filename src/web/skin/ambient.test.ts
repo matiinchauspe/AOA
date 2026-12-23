@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
-import type { Pt } from "./iso";
+import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, fireflyAt, flockAt, nearRoad, pierProps, type Ambient } from "./ambient";
+import { iso, type Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
-import { allPockets, fireflySites, piersOf } from "./sites";
+import { allPockets, fireflySites, piersOf, sitesOf } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -170,6 +170,39 @@ describe("the piers", () => {
       const { input, plan } = planOf(village);
       expect(offenders(plan, village, input.roads)).toEqual([]);
     }
+  });
+
+  const served = [3, 6, 15, 25, 40, 60, 90].flatMap((n) => [...sitesOf(city(n, 300)).values()].flatMap((s) => (s.kind === "lake" && s.channel ? [{ ...s, channel: s.channel }] : [])));
+
+  test("a site the river serves keeps the number of spots its pond had", () => {
+    expect(served.length).toBeGreaterThan(0);
+    for (const site of served) expect(site.spots).toHaveLength(site.pocket.spots);
+  });
+
+  test("a pier in the river ends over the water, well short of the other bank", () => {
+    for (const { channel, piers } of served) {
+      const [root, end] = piers[0]!.line!;
+      const { river, bend } = channel;
+      expect(river.gap(root)).toBeGreaterThan(0);
+      expect(river.gap(end)).toBeLessThan(0);
+      const length = Math.hypot(end.x - root.x, end.y - root.y);
+      const onward = Array.from({ length: 60 }, (_, k) => length + k * 0.05).find((d) => river.gap({ x: root.x + ((end.x - root.x) / length) * d, y: root.y + ((end.y - root.y) / length) * d }) > 0) ?? Infinity;
+      expect(onward - length).toBeGreaterThan(river.line[bend.index]!.half * 0.6);
+    }
+  });
+
+  test("a turned pier is drawn along its own line", () => {
+    const [root, end] = [{ x: 0, y: 0 }, { x: 1.2, y: 1.6 }];
+    const points: Pt[] = [];
+    const put = (x: number, y: number) => points.push([x, y]);
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (_, key) => (key === "moveTo" || key === "lineTo" ? put : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const plan = { piers: [{ x0: -0.25, y0: -0.25, x1: 1.45, y1: 1.85, long: false, line: [root, end] }] } as unknown as Ambient;
+    for (const prop of pierProps(plan, () => true)) prop.draw(ctx);
+    const [[ax, ay], [bx, by]] = [iso(root.x, root.y), iso(end.x, end.y)];
+    const off = points.map(([x, y]) => ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / Math.hypot(bx - ax, by - ay));
+    expect(points.length).toBeGreaterThan(0);
+    // Half a deck, a post and the shadow.
+    for (const d of off) expect(Math.abs(d)).toBeLessThan(18);
   });
 });
 
