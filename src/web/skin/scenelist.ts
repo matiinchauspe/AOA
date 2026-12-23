@@ -51,6 +51,7 @@ import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, tagBox, workshopBox, type Measure, type WorkshopSign } from "./plates";
 import { marketProps } from "./market";
 import { workCampProps } from "./workcamps";
+import { railProps } from "./crossingpaint";
 import { riverReedsOf } from "./paintriver";
 import { reedsOf, type Reed } from "./paintwater";
 import { forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
@@ -501,6 +502,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   }
   if (!lod) {
     critterProps(scenery.ambient, seconds, grounded).forEach((prop) => stand(prop, { role: "decoration", step: 1 }));
+    railProps(village, grounded).forEach((prop) => stand(prop));
     pierProps(scenery.ambient, grounded).forEach((prop) => stand(prop));
     gameProps(worked.values(), visible, seconds, still).forEach((prop) => stand(prop, { role: "decoration", step: 1 }));
   }

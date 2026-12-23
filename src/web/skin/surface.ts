@@ -1,6 +1,7 @@
 import type { Village } from "../../model/village";
 import { avenueOps, kerb } from "./avenuepaint";
 import { noise } from "./colors";
+import { crossingOps } from "./crossingpaint";
 import { iso, type Pt } from "./iso";
 import { crownTuftOps, doorstepOps, earthOps, pebbleOps, spillOps, treadOps, vergeOps } from "./lanepaint";
 import { FORGE_YARD } from "./layout";
@@ -71,6 +72,7 @@ export function surfaceOps(village: Village, lod: boolean): readonly SurfaceOp[]
   if (cached[slot]) return cached[slot];
   const ops = [
     ...roadOps(plan, lod),
+    ...crossingOps(village, lod),
     ...(yard ? [plotOp(FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1, FORGE_YARD.y1, "#62584a"), ...stonesOps(yardStones, lod)] : []),
     ...squarePaving({ lod, yard }),
   ];

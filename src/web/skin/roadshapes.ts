@@ -71,7 +71,7 @@ export function normals(pts: readonly TilePt[]): TilePt[] {
 }
 
 /** The spot `s` tiles along the way and `t` tiles across it. */
-export function at(way: Way, s: number, t: number): TilePt {
+export function at(way: Pick<Way, "pts" | "nrm">, s: number, t: number): TilePt {
   const f = Math.max(0, Math.min(way.pts.length - 1.001, s / STEP));
   const i = Math.floor(f);
   const k = f - i;
