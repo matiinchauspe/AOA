@@ -556,3 +556,89 @@ describe("PixiDraw", () => {
     expect(rect.getLocalBounds().rectangle).toMatchObject({ x: 0, y: 0, width: 30, height: 30 });
   });
 });
+
+describe("a piece", () => {
+  const badge = (at: number, angle = 0, n = { drawn: 0 }) => (c: PixiDraw) => {
+    c.save();
+    c.translate(at, 0);
+    c.rotate(angle);
+    c.piece("badge", () => {
+      n.drawn++;
+      square("#c33")(c);
+    });
+    c.restore();
+  };
+  const graphicOf = (item: Container | undefined) => item!.children[0] as Graphics;
+
+  test("keeps its drawing when it moves and turns, and lands where Canvas would put it", () => {
+    const ctx = new PixiDraw();
+    const n = { drawn: 0 };
+    const before = graphicOf(frame(ctx, WORLD, badge(0, 0, n)).items[0]);
+    const context = before.context;
+    const after = graphicOf(frame(ctx, WORLD, badge(7, Math.PI / 2, n)).items[0]);
+    expect(n.drawn).toBe(1);
+    expect(after.context).toBe(context);
+    expect(context.destroyed).toBe(false);
+    after.updateLocalTransform();
+    const corner = after.localTransform.apply({ x: 4, y: 0 });
+    expect(corner.x).toBeCloseTo(7);
+    expect(corner.y).toBeCloseTo(4);
+  });
+
+  test("is drawn again at another scale or curve flattening step, and the old drawing is freed", () => {
+    const ctx = new PixiDraw();
+    const n = { drawn: 0 };
+    const first = graphicOf(frame(ctx, WORLD, badge(0, 0, n)).items[0]).context;
+    frame(ctx, WORLD, (c) => (c.save(), c.scale(3, 3), badge(0, 0, n)(c), c.restore()));
+    expect(n.drawn).toBe(2);
+    expect(first.destroyed).toBe(true);
+    frame(ctx, { ...WORLD, scale: 8 }, (c) => (c.save(), c.scale(3, 3), badge(0, 0, n)(c), c.restore()));
+    expect(n.drawn).toBe(3);
+  });
+
+  test("leaves the styles, the transform and the open path as they were, drawn or kept", () => {
+    const ctx = new PixiDraw();
+    const painter = (c: PixiDraw) => {
+      c.fillStyle = "#0f0";
+      c.beginPath();
+      c.rect(20, 0, 2, 2);
+      badge(5)(c);
+      expect(c.fillStyle).toBe("#0f0");
+      c.fill();
+    };
+    const shapes = [0, 1].map(() => {
+      const [, under] = frame(ctx, WORLD, painter).items[0]!.children as Graphics[];
+      return under!.context.bounds;
+    });
+    for (const b of shapes) expect([b.minX, b.minY, b.maxX, b.maxY]).toEqual([20, 0, 22, 2]);
+  });
+
+  test("lives as long as a kept item holds it, even while that item's painter does not run", () => {
+    const ctx = new PixiDraw();
+    const shown = () => {
+      ctx.begin();
+      const segment = ctx.open(WORLD);
+      ctx.paint(badge(0), "still");
+      ctx.end();
+      return graphicOf(segment.children[0] as Container).context;
+    };
+    const context = shown();
+    shown();
+    expect(shown()).toBe(context);
+    expect(context.destroyed).toBe(false);
+  });
+
+  test("refuses a clip, which a kept drawing cannot hold", () => {
+    const ctx = new PixiDraw();
+    ctx.begin();
+    ctx.open(WORLD);
+    const clipped = (c: PixiDraw) =>
+      c.piece("clipped", () => {
+        c.beginPath();
+        c.rect(0, 0, 4, 4);
+        c.clip();
+        square("#c33")(c);
+      });
+    expect(() => ctx.paint(clipped)).toThrow("flat paths");
+  });
+});

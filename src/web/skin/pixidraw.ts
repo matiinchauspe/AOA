@@ -1,4 +1,4 @@
-import { Color, Container, FillGradient, Graphics, Matrix, Sprite, Texture } from "pixi.js";
+import { Color, Container, FillGradient, Graphics, GraphicsContext, Matrix, Sprite, Texture } from "pixi.js";
 import type { Draw2D } from "./draw2d";
 import type { Turn } from "./engine";
 
@@ -29,7 +29,13 @@ type Cmd =
 type Node =
   | { k: "g"; cmds: Cmd[] }
   | { k: "h"; mask: number[][]; evenodd: boolean; kids: Node[] }
-  | { k: "s"; texture: Texture; m: number[]; alpha: number };
+  | { k: "s"; texture: Texture; m: number[]; alpha: number }
+  | { k: "p"; piece: Piece; m: Mat };
+
+interface Piece {
+  context: GraphicsContext;
+  frame: number;
+}
 
 interface Held {
   nodes: Node[];
@@ -41,6 +47,7 @@ interface Memo {
   held: Held;
   flat: number;
   gradients: string[];
+  pieces: Piece[];
 }
 
 interface Keep {
@@ -159,7 +166,8 @@ export class PixiDraw implements Draw2D {
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
   private readonly images = new Map<HTMLCanvasElement, Texture>();
   private readonly memos = new Map<string, Memo>();
-  private recording: { gradients: string[]; volatile: boolean } | undefined;
+  private readonly pieces = new Map<string, Piece>();
+  private recording: { gradients: string[]; pieces: Piece[]; volatile: boolean } | undefined;
   private measurer: CanvasRenderingContext2D | undefined;
 
   begin() {
@@ -184,6 +192,7 @@ export class PixiDraw implements Draw2D {
       if (kept.length === 0) this.held.delete(hash);
       else if (kept.length !== list.length) this.held.set(hash, kept);
     }
+    for (const [name, piece] of this.pieces) if (piece.frame !== this.frame) piece.context.destroy(), this.pieces.delete(name);
     if (this.words.size > 400) {
       for (const [key, word] of this.words) if (word.frame !== this.frame) word.texture.destroy(true), this.words.delete(key);
     }
@@ -234,13 +243,14 @@ export class PixiDraw implements Draw2D {
         const gradient = this.gradients.get(name);
         if (gradient) gradient.frame = this.frame;
       }
+      for (const piece of memo.pieces) piece.frame = this.frame;
       this.kept.push(memo.held.root);
       return;
     }
     const nodes: Node[] = [];
     this.item = this.target = nodes;
     this.g = undefined;
-    const recording = key === undefined ? undefined : { gradients: [], volatile: false };
+    const recording = key === undefined ? undefined : { gradients: [], pieces: [], volatile: false };
     this.recording = recording;
     try {
       draw(this);
@@ -266,7 +276,7 @@ export class PixiDraw implements Draw2D {
       segment.addChild(root);
     }
     pose(held.root, turn);
-    if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, gradients: recording.gradients });
+    if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, gradients: recording.gradients, pieces: recording.pieces });
   }
 
   /**
@@ -304,6 +314,8 @@ export class PixiDraw implements Draw2D {
     for (const texture of this.images.values()) texture.destroy(true);
     this.images.clear();
     for (const { gradient } of this.gradients.values()) gradient.destroy();
+    for (const { context } of this.pieces.values()) context.destroy();
+    this.pieces.clear();
     this.held.clear();
     this.words.clear();
     this.gradients.clear();
@@ -350,6 +362,43 @@ export class PixiDraw implements Draw2D {
       // What follows the clipped group paints above it, so it cannot go on into an earlier Graphics.
       this.g = undefined;
     }
+  }
+
+  piece(key: string, draw: () => void) {
+    // Rounded, because a turn moves the last digits of the scale and would name a new piece every frame.
+    const scale = Number(scaleOf(this.m).toFixed(4));
+    if (scale === 0) return;
+    const name = `${key}|${scale}|${this.flat}|${this.lineWidth}|${this.lineCap}|${this.lineJoin}|${this.globalAlpha}`;
+    let held = this.pieces.get(name);
+    if (!held) {
+      held = { context: this.recorded(scale, draw), frame: this.frame };
+      this.pieces.set(name, held);
+    }
+    held.frame = this.frame;
+    this.recording?.pieces.push(held);
+    this.nodes().push({ k: "p", piece: held, m: times(this.m, [1 / scale, 0, 0, 1 / scale, 0, 0]) });
+    this.g = undefined;
+  }
+
+  private recorded(scale: number, draw: () => void): GraphicsContext {
+    const { item } = this;
+    const nodes: Node[] = [];
+    this.save();
+    this.item = this.target = nodes;
+    this.g = undefined;
+    this.m = [scale, 0, 0, scale, 0, 0];
+    try {
+      this.aside(draw);
+    } finally {
+      this.item = item;
+      this.restore();
+    }
+    const context = new GraphicsContext();
+    for (const node of nodes) {
+      if (node.k !== "g") throw new Error("PixiDraw keeps only flat paths in a piece");
+      trace(node.cmds, context);
+    }
+    return context;
   }
 
   translate(x: number, y: number) {
@@ -804,6 +853,9 @@ function hashOf(nodes: readonly Node[], h: number): number {
       }
     } else if (node.k === "h") {
       h = mix(hashOf(node.kids, mix(h, 7)), node.mask.length);
+    } else if (node.k === "p") {
+      h = mix(h, node.piece.context.uid);
+      for (const v of node.m) h = mix(h, (v * 256) | 0);
     } else {
       h = mix(mix(h, 11), (node.m[4]! * 256) | 0);
     }
@@ -845,6 +897,8 @@ function same(a: readonly Node[], b: readonly Node[]): boolean {
       if (y.k !== "g" || x.cmds.length !== y.cmds.length || !x.cmds.every((cmd, j) => sameCmd(cmd, y.cmds[j]!))) return false;
     } else if (x.k === "h") {
       if (y.k !== "h" || x.evenodd !== y.evenodd || !samePolys(x.mask, y.mask) || !same(x.kids, y.kids)) return false;
+    } else if (x.k === "p") {
+      if (y.k !== "p" || x.piece !== y.piece || !sameNumbers(x.m, y.m)) return false;
     } else if (y.k !== "s" || x.texture !== y.texture || x.alpha !== y.alpha || !sameNumbers(x.m, y.m)) return false;
   }
   return true;
@@ -856,24 +910,32 @@ function pose(root: Container, { x, y, angle }: Turn = UPRIGHT) {
   root.rotation = angle;
 }
 
+function trace(cmds: readonly Cmd[], g: GraphicsContext) {
+  for (const cmd of cmds) {
+    if (cmd.k === "fill") {
+      for (const pts of cmd.polys) g.poly(pts, true);
+      // Pixi writes a gradient's texture and colour back into the style it is handed, and a
+      // recording written to that way would never match the next frame's again.
+      g.fill({ ...cmd.style });
+    } else if (cmd.k === "rect") {
+      g.rect(...cmd.rect).fill({ ...cmd.style });
+    } else {
+      cmd.polys.forEach((pts, i) => g.poly(pts, cmd.closed[i]));
+      g.stroke({ ...cmd.line, miterLimit: 10 });
+    }
+  }
+}
+
 function build(nodes: readonly Node[], into: Container, batched: boolean) {
   for (const node of nodes) {
     if (node.k === "g") {
       const g = new Graphics();
       if (batched) g.context.batchMode = "batch";
-      for (const cmd of node.cmds) {
-        if (cmd.k === "fill") {
-          for (const pts of cmd.polys) g.poly(pts, true);
-          // Pixi writes a gradient's texture and colour back into the style it is handed, and a
-          // recording written to that way would never match the next frame's again.
-          g.fill({ ...cmd.style });
-        } else if (cmd.k === "rect") {
-          g.rect(...cmd.rect).fill({ ...cmd.style });
-        } else {
-          cmd.polys.forEach((pts, i) => g.poly(pts, cmd.closed[i]));
-          g.stroke({ ...cmd.line, miterLimit: 10 });
-        }
-      }
+      trace(node.cmds, g.context);
+      into.addChild(g);
+    } else if (node.k === "p") {
+      const g = new Graphics(node.piece.context);
+      g.setFromMatrix(new Matrix(...node.m));
       into.addChild(g);
     } else if (node.k === "h") {
       const mask = new Graphics();

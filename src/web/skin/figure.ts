@@ -3,7 +3,7 @@ import { drawHandCart, ell, limb, loadAcross, loadBehind, loadSide, OUTLINE, rea
 import type { Pt } from "./iso";
 import { IRON, tone, type Look, type Tone } from "./look";
 import type { Dir, Pose } from "./pose";
-import type { Draw2D } from "./draw2d";
+import { piece, type Draw2D } from "./draw2d";
 
 type Ctx = Draw2D;
 type View = "front" | "side" | "back";
@@ -31,6 +31,15 @@ function ownOf(color: string): Own {
     owns.set(color, o);
   }
   return o;
+}
+
+/** `lookOf` hands out one object per dwarf, so the object names everything a piece reads from it. */
+const lookIds = new WeakMap<Look, number>();
+let looks = 0;
+function idOf(look: Look): number {
+  let id = lookIds.get(look);
+  if (id === undefined) lookIds.set(look, (id = ++looks));
+  return id;
 }
 
 export interface Figure {
@@ -409,10 +418,6 @@ function pitGear(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
 
 function headgear(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
   const d = f.look;
-  if (f.pit && d.pit) {
-    pitGear(ctx, f, cx, cy, view);
-    return;
-  }
   const R = d.R;
   const g = d.headTone;
   const own = ownOf(f.color);
@@ -485,8 +490,25 @@ function headgear(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
   }
 }
 
-function head(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
-  const d = f.look;
+function head(ctx: Ctx, f: Figure, x: number, y: number, view: View) {
+  const { look: d, color } = f;
+  const pit = f.pit && d.pit;
+  // Drawn afresh: the outline of a knit cap that hangs backwards crosses itself, so Pixi fills it differently at each lean.
+  const loose = d.head === "knit" && (view === "side" || d.cuff);
+  const kept = !pit && !loose;
+  ctx.save();
+  ctx.translate(x, y);
+  piece(ctx, `head|${idOf(d)}|${view}|${kept ? color : "bare"}`, () => {
+    bareHead(ctx, d, 0, 0, view);
+    if (kept) headgear(ctx, f, 0, 0, view);
+  });
+  ctx.restore();
+  // Never kept: the candle flickers, and the lamp reads the device transform for its glow.
+  if (pit) pitGear(ctx, f, x, y, view);
+  else if (loose) headgear(ctx, f, x, y, view);
+}
+
+function bareHead(ctx: Ctx, d: Look, cx: number, cy: number, view: View) {
   if (view === "side") faceSide(ctx, d, cx, cy);
   else if (view === "front") faceFront(ctx, d, cx, cy);
   else {
@@ -505,7 +527,6 @@ function head(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
     ell(ctx, cx - d.R - 0.4, cy + d.R - 0.5, 2.4, 3, d.beard.c);
     ell(ctx, cx + d.R + 0.4, cy + d.R - 0.5, 2.4, 3, d.beard.c);
   }
-  headgear(ctx, f, cx, cy, view);
 }
 
 function bodyPath(ctx: Ctx, cx: number, top: number, bot: number, W: number) {
@@ -553,11 +574,18 @@ function torso(ctx: Ctx, f: Figure, view: View, y0: number, b: number) {
 }
 
 function belt(ctx: Ctx, f: Figure, view: View, y0: number) {
+  ctx.save();
+  ctx.translate(0, y0);
+  piece(ctx, `belt|${idOf(f.look)}|${view}|${f.color}`, () => beltShapes(ctx, f, view));
+  ctx.restore();
+}
+
+function beltShapes(ctx: Ctx, f: Figure, view: View) {
   const d = f.look;
   const W = (view === "side" ? d.w * SIDE_DEPTH : d.w) * 0.86;
   const cx = view === "side" ? 0.8 : 0;
   const own = ownOf(f.color);
-  const top = y0 - 7.4;
+  const top = -7.4;
   const h = 5.4;
   ctx.fillStyle = own.cloth;
   ctx.strokeStyle = OUTLINE;
@@ -607,13 +635,19 @@ function knotTails(ctx: Ctx, f: Figure, y0: number) {
 }
 
 function boot(ctx: Ctx, d: Look, x: number, y: number, near: boolean, side: boolean) {
-  ctx.fillStyle = near ? d.boot : BOOT_SHADE;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 0.8;
-  if (side) rr(ctx, x - 4, y - 3.3, 10.6, 5, [2.4, 3.2, 1.6, 1.6]);
-  else rr(ctx, x - 4.6, y - 3.4, 9.2, 5.2, 2.4);
-  ctx.fill();
-  ctx.stroke();
+  const color = near ? d.boot : BOOT_SHADE;
+  ctx.save();
+  ctx.translate(x, y);
+  piece(ctx, `boot|${color}|${side}`, () => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 0.8;
+    if (side) rr(ctx, -4, -3.3, 10.6, 5, [2.4, 3.2, 1.6, 1.6]);
+    else rr(ctx, -4.6, -3.4, 9.2, 5.2, 2.4);
+    ctx.fill();
+    ctx.stroke();
+  });
+  ctx.restore();
 }
 
 function armDraw(ctx: Ctx, d: Look, sh: readonly [number, number], el: readonly [number, number], ha: readonly [number, number], near: boolean) {

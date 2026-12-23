@@ -13,7 +13,7 @@ function recorder() {
   let bad = 0;
   let m: M = [1, 0, 0, 1, 0, 0];
   const stack: M[] = [];
-  const state: Record<string, unknown> = { fillStyle: "#000" };
+  const state: Record<string, unknown> = { fillStyle: "#000", piece: undefined };
   const methods: Record<string, (...a: never[]) => unknown> = {
     save: () => void stack.push(m),
     restore: () => void (m = stack.pop() ?? m),
