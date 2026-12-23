@@ -52,6 +52,7 @@ import { clusterBox, tagBox, workshopBox, type Measure, type WorkshopSign } from
 import { marketProps } from "./market";
 import { workCampProps } from "./workcamps";
 import { railProps } from "./crossingpaint";
+import { riverOf } from "./crossings";
 import { riverReedsOf } from "./paintriver";
 import { reedsOf, type Reed } from "./paintwater";
 import { riverFlowOf, type FlowStretch } from "./riverflow";
@@ -319,6 +320,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
     const ambientOf = (blocked: Foot[]) =>
       ambientPlan({
         blocked,
+        gap: riverOf(village).gap,
         radius,
         roads,
         yards,

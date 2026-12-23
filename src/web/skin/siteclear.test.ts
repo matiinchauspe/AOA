@@ -10,6 +10,7 @@ import { roadsOf, strokesOf, type Spot } from "./roads";
 import { marketBox, marketsFor, spotOf } from "../../model/pockets";
 import { ANTLER_FOLLOW, beastAt, quadRig } from "./wildlife";
 import { radiusAt } from "./waterform";
+import { onCrossing } from "./crossings";
 import { allPockets, nearestGame, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
@@ -197,7 +198,7 @@ function wet(path: readonly Spot[], sites: Iterable<Site>): string[] {
       const p = { x: a.x + ((b.x - a.x) * k) / 20, y: a.y + ((b.y - a.y) * k) / 20 };
       for (const site of sites) {
         if (Math.hypot(p.x - site.at.x, p.y - site.at.y) > site.reach) continue;
-        if (site.kind === "lake" && inWater(site, p) && !onPier(site, p)) bad.push(`${site.pocket.id}: through the water at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+        if (site.kind === "lake" && inWater(site, p) && !onPier(site, p) && !onCrossing(site.channel?.crossings ?? [], p)) bad.push(`${site.pocket.id}: through the water at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
         if (blocksOf(site).some((r) => inBlock(r, p))) bad.push(`${site.pocket.id}: through the rock at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
       }
     }

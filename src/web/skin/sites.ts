@@ -4,7 +4,7 @@ import { stateOf } from "../../model/states";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { onPier, PIER_HALF, type Pier } from "./ambient";
 import { bankAt, crossingsOf, dryWay, onCrossing, riverOf, sideOf, type Crossing } from "./crossings";
-import type { Bend, River } from "./river";
+import { BANK, type Bend, type River } from "./river";
 import type { Pt } from "./iso";
 import { noise } from "./colors";
 import { inLand, radiusAt, waterOf, type Form, type Land } from "./waterform";
@@ -593,11 +593,19 @@ export function destinationOf(
   return state === "working" && spot ? { at: spot, key: `${work!.site}#${work!.n}` } : { at: standing, key: STAND };
 }
 
+const RIVER_STRIDE = 6;
+
 /** Strokes plus every standing spot and site as a zero-length stroke, and each building body, for yard props to keep off. */
 export function keepOffOf(village: Village): Keep {
   const { strokes: ground, bodies } = groundKeepOff(village);
   const strokes = [...ground];
   for (const site of sitesOf(village).values()) strokes.push([[site.at.x, site.at.y], [site.at.x, site.at.y], site.reach]);
+  const { line } = riverOf(village);
+  for (let i = 0; i < line.length - 1; i += RIVER_STRIDE) {
+    const span = line.slice(i, i + RIVER_STRIDE + 1);
+    const [a, b] = [span[0]!, span.at(-1)!];
+    strokes.push([[a.x, a.y], [b.x, b.y], Math.max(...span.map((r) => r.half)) + BANK]);
+  }
   return { strokes, bodies };
 }
 

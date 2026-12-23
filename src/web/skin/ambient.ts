@@ -74,6 +74,8 @@ export interface AmbientInput {
   piers: readonly Pier[];
   pockets: readonly Pt[];
   overflows: readonly Pt[];
+  /** Distance to the river's water. */
+  gap(p: Spot): number;
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
 }
@@ -94,6 +96,9 @@ const HOME_PAD = 0.9;
 /** A hen pecks at its home, so the home keeps a hand of clear ground from any prop. */
 const PROP_MARGIN = 0.15;
 
+/** Between the farthest an animal wanders and the water. */
+const SHY_OF_WATER = 0.3;
+
 export function ambientPlan(input: AmbientInput): Ambient {
   const { radius, roads } = input;
   const clouds = cloudsFor(radius);
@@ -105,21 +110,24 @@ export function ambientPlan(input: AmbientInput): Ambient {
   }));
 
   const critters: Critter[] = [];
+  const settle = (c: Critter) => {
+    if (input.gap({ x: c.hx, y: c.hy }) >= c.reach + SHY_OF_WATER) critters.push(c);
+  };
   let dog = false;
   const free = (p: Pt) => !nearRoad(p, roads, 0.6 + HOME_PAD * 0.7) && !input.blocked?.some((b) => inside(p, { x0: b.x0 - PROP_MARGIN, y0: b.y0 - PROP_MARGIN, x1: b.x1 + PROP_MARGIN, y1: b.y1 + PROP_MARGIN }));
   for (const yard of input.yards) {
     const home: Pt = [yard.x + yard.w + 1.9, yard.y + yard.d * 0.5];
     if (!free(home)) continue;
     if (yard.grown && noise(yard.key * 1.3 + 4) < 0.55) {
-      for (let i = 0; i < 2; i++) critters.push({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
+      for (let i = 0; i < 2; i++) settle({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
     }
     const kennel: Pt = [home[0] - 0.3, home[1] + 0.8];
     if (!dog && yard.hall && free(kennel)) {
       dog = true;
-      critters.push({ kind: "dog", hx: kennel[0], hy: kennel[1], reach: 1.1, seed: yard.key, color: "#8a5a2e" });
+      settle({ kind: "dog", hx: kennel[0], hy: kennel[1], reach: 1.1, seed: yard.key, color: "#8a5a2e" });
     }
   }
-  input.burrows.slice(0, 6).forEach(([x, y], i) => critters.push({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
+  input.burrows.slice(0, 6).forEach(([x, y], i) => settle({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
 
   const fireflies: Firefly[] = [];
   const swarm = ([x, y]: Pt, count: number, spread: number) => {

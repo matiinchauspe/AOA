@@ -4,6 +4,7 @@ import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
 import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, fireflyAt, flockAt, nearRoad, pierProps, type Ambient } from "./ambient";
 import { iso, type Pt } from "./iso";
+import { riverOf } from "./crossings";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
@@ -34,6 +35,7 @@ function planOf(village: Village) {
   const scenery = sceneryPlan(radius, clear, roads, sites, village.workshops.length);
   const yards = village.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
   const input = {
+    gap: riverOf(village).gap,
     radius,
     roads,
     yards,

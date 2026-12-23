@@ -5,7 +5,7 @@ import type { Draw2D } from "./draw2d";
 import { iso, type Pt } from "./iso";
 import { islandRadius } from "./layout";
 import { byLayout } from "./layoutKey";
-import { treesOf, type Tree } from "./terrain";
+import { crownCovers, treesOf } from "./terrain";
 
 const STRETCH = 9;
 const STREAKS_PER_TILE = 4.5;
@@ -95,14 +95,6 @@ export function rippleAt({ course }: FlowStretch, ripple: Drift, seconds: number
   return isOpen(course, at, lane) ? { at: pointAt(course, at, lane), age } : undefined;
 }
 
-/** The crown over a point of water, as `treeBody` draws it. */
-function underCrown(trees: readonly Tree[], [x, y]: Pt): boolean {
-  return trees.some((t) => {
-    const [px, py] = iso(t.x, t.y);
-    return Math.abs(x - px) < 26 * t.size && y < py + 3 && y > py - 58 * t.size;
-  });
-}
-
 export const riverFlowOf = byLayout((village): FlowStretch[] => {
   const R = islandRadius(village) - 0.1;
   const all = riverOf(village).line;
@@ -122,7 +114,7 @@ export const riverFlowOf = byLayout((village): FlowStretch[] => {
     Array.from({ length: LANES }, (_, k) => {
       const lane = (k / (LANES - 1)) * 2 - 1;
       const p = { x: r.x + sides[i]!.x * lane, y: r.y + sides[i]!.y * lane };
-      return Math.max(Math.abs(p.x), Math.abs(p.y)) < R && riverOf(village).gap(p) < 0.05 && !onCrossing(crossings, p, 0.14) && !underCrown(trees, iso(p.x, p.y));
+      return Math.max(Math.abs(p.x), Math.abs(p.y)) < R && riverOf(village).gap(p) < 0.05 && !onCrossing(crossings, p, 0.14) && !trees.some((t) => crownCovers(t, iso(p.x, p.y)));
     }),
   );
   const course: Course = { middle, across: sides.map((s) => iso(s.x, s.y)), open, step };

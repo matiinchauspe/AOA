@@ -4,6 +4,7 @@ import type { Village } from "../../model/village";
 import { entrance, footprintOf, FORGE_DOOR, islandRadius, lanterns, rimPoint, type Post } from "./layout";
 import { byLayout } from "./layoutKey";
 import { avenueControls, Heap, nearestOn, needed, pathOf, positionOn, smooth, startingAt, type Spot } from "./paths";
+import { BANK, riverFor } from "./river";
 
 export type { Spot };
 
@@ -312,10 +313,13 @@ export const groundFeatures = byLayout((village: Village): Features => {
 
 const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
+const POST_OFF_WATER = BANK + 0.15;
+const POST_SLIDES = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5, 3, -3];
 
 export const postsOf = byLayout((village: Village): Post[] => {
   const strokes = strokesOf(village);
-  return rawPosts(village).filter((p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
+  const { gap } = riverFor(village.world);
+  return rawPosts(village).filter((p) => gap(p) >= POST_OFF_WATER && strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
 });
 
 /** The prototype's (1.25, 0.2) sits on our wider avenue, so the corners between the roads are tried a little further out. */
@@ -324,9 +328,10 @@ const SIGN_SPOTS: readonly Pair[] = [1.5, 1.75, 2].flatMap((s) => ([[1, 0.16], [
 export const signpostsOf = byLayout((village: Village): Spot[] => {
   const strokes = strokesOf(village);
   const posts = postsOf(village);
+  const { gap } = riverFor(village.world);
   return roadsOf(village).crossings.flatMap((at) => {
     const spot = SIGN_SPOTS.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })).find(
-      (p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
+      (p) => gap(p) >= POST_OFF_WATER && strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
     );
     return spot ? [spot] : [];
   });
@@ -345,25 +350,27 @@ function rawPosts(village: Village): Post[] {
   const gate = entrance(village);
   const line = roadsOf(village).avenue;
   const total = line.slice(1).reduce((sum, p, i) => sum + dist(line[i]!, p), 0);
-  for (let at = AVENUE_POST_STEP + 2; at < total - AVENUE_POST_STEP; at += AVENUE_POST_STEP) {
-    let walked = 0;
+  const { gap } = riverFor(village.world);
+  const pairAt = (at: number): Spot[] => {
+    let left = at;
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1]!;
       const b = line[i]!;
       const len = dist(a, b);
-      if (walked + len < at) {
-        walked += len;
+      if (left > len) {
+        left -= len;
         continue;
       }
-      const t = (at - walked) / len;
-      const nx = -(b.y - a.y) / len;
-      const ny = (b.x - a.x) / len;
-      const x = a.x + (b.x - a.x) * t;
-      const y = a.y + (b.y - a.y) * t;
+      const [dx, dy] = [(b.x - a.x) / len, (b.y - a.y) / len];
+      const p = { x: a.x + dx * left, y: a.y + dy * left };
       // The gate brings its own lamps.
-      if (dist({ x, y }, gate) >= 5) for (const side of [-1, 1]) posts.push({ x: x + nx * side * AVENUE_POST_OFFSET, y: y + ny * side * AVENUE_POST_OFFSET });
-      break;
+      return dist(p, gate) < 5 ? [] : [-1, 1].map((side) => ({ x: p.x - dy * side * AVENUE_POST_OFFSET, y: p.y + dx * side * AVENUE_POST_OFFSET }));
     }
+    return [];
+  };
+  for (let at = AVENUE_POST_STEP + 2; at < total - AVENUE_POST_STEP; at += AVENUE_POST_STEP) {
+    const onLand = POST_SLIDES.find((by) => pairAt(at + by).every((p) => gap(p) >= POST_OFF_WATER));
+    if (onLand !== undefined) posts.push(...pairAt(at + onLand));
   }
   return posts;
 }

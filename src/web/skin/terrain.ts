@@ -9,7 +9,9 @@ import { byLayout } from "./layoutKey";
 import { LEAF, sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
+import { crossingsOf, riverOf } from "./crossings";
 import { paintRiver } from "./paintriver";
+import { BANK } from "./river";
 import { paintLake } from "./paintwater";
 import { quarryEdge } from "./rockfloor";
 import { sitesOf, type Ground, type Quarry } from "./sites";
@@ -468,6 +470,17 @@ function forestDepth(R: number, village: Village, fields: readonly { x: number; 
   };
 }
 
+const FOREST_OFF_WATER = 1.5;
+const STAND_OFF_WATER = 0.6;
+/** Further than this from the water no crown reaches over it. */
+const CROWN_REACH = 5;
+
+/** Whether the crown `treeBody` draws lies over a point of the screen. */
+export function crownCovers(tree: Tree, [x, y]: Pt): boolean {
+  const [px, py] = iso(tree.x, tree.y);
+  return Math.abs(x - px) < 26 * tree.size && y < py + 3 && y > py - 58 * tree.size;
+}
+
 /** So a small village sits in a clearing. */
 export function forestPlan(R: number, village: Village, fields: readonly { x: number; y: number }[]): Tree[] {
   const clear = keepClear(village);
@@ -476,6 +489,9 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   const camps = [...campsOf(village).values()];
   const fellers = inUse(village).filter((p) => p.kind === "forest").flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const depth = forestDepth(R, village, fields);
+  const { line, gap } = riverOf(village);
+  const fords = crossingsOf(village).flatMap((c) => (c.kind === "ford" ? [c.a, c.b] : []));
+  const water = [...line, ...fords].map((p) => iso(p.x, p.y));
   const trees: Tree[] = [];
   const step = FOREST_STEP;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {
@@ -493,7 +509,10 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
       if (worked.some((site) => Math.hypot(site.at.x - x, site.at.y - y) < site.reach + 1)) continue;
       if (camps.some(({ box }) => x > box.x0 - 1 && x < box.x1 + 1 && y > box.y0 - 1 && y < box.y1 + 1)) continue;
       if (fields.some((f) => Math.hypot(f.x - x, f.y - y) < 2.4)) continue;
-      trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
+      const tree = { x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) };
+      const off = gap(tree);
+      if (off < FOREST_OFF_WATER || (off < CROWN_REACH && water.some((p) => crownCovers(tree, p)))) continue;
+      trees.push(tree);
     }
   }
   return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
@@ -538,7 +557,8 @@ const standOf = (site: Pocket) => (site.kind === "grove" ? groveTrees : woodsTre
 export function sceneryOf(village: Village): Scenery[] {
   const ground = groundFeatures(village);
   const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y]), ...[...campsOf(village).values()].map((camp): Pt => [camp.at.x, camp.at.y])];
-  return sceneryPlan(islandRadius(village), keepClear(village), ground.roads, sites, village.workshops.length);
+  const water = riverOf(village).line.filter((_, i) => i % 3 === 0).map(({ x, y, half }) => ({ x0: x - half - BANK, y0: y - half - BANK, x1: x + half + BANK, y1: y + half + BANK }));
+  return sceneryPlan(islandRadius(village), [...keepClear(village), ...water], ground.roads, sites, village.workshops.length);
 }
 
 /** In paint order, so a tree drawn live lands where the baked one did. */
@@ -546,7 +566,7 @@ export const treesOf = byLayout((village): Tree[] => {
   const fields = sceneryOf(village).filter((s) => s.kind === "field");
   const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
   groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
-  return [...forestPlan(islandRadius(village), village, fields), ...groves.flatMap(standOf)];
+  return [...forestPlan(islandRadius(village), village, fields), ...groves.flatMap(standOf).filter((t) => riverOf(village).gap(t) >= STAND_OFF_WATER)];
 });
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>
