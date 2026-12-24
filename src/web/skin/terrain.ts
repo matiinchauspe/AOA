@@ -472,10 +472,9 @@ function forestDepth(R: number, village: Village, fields: readonly { x: number; 
 
 const FOREST_OFF_WATER = 1.5;
 const STAND_OFF_WATER = 0.6;
-/** Further than this from the water no crown reaches over it. */
 const CROWN_REACH = 5;
 
-/** Whether the crown `treeBody` draws lies over a point of the screen. */
+/** The box is matched by hand to the crowns `treeBody` draws: change both together. */
 export function crownCovers(tree: Tree, [x, y]: Pt): boolean {
   const [px, py] = iso(tree.x, tree.y);
   return Math.abs(x - px) < 26 * tree.size && y < py + 3 && y > py - 58 * tree.size;

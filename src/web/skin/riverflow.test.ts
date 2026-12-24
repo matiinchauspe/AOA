@@ -42,7 +42,7 @@ describe("the river's current", () => {
         });
       }
       expect(seen).toBeGreaterThan(100);
-      // A screen pixel per tile pixel at zoom 1: a second moves a streak about its own length.
+      // World pixels a second: about a streak's own length.
       expect((travelled / seen) * 10).toBeGreaterThan(18);
     });
 

@@ -10,32 +10,27 @@ import { crownCovers, treesOf } from "./terrain";
 const STRETCH = 9;
 const STREAKS_PER_TILE = 4.5;
 const TILES_PER_RIPPLE = 2.2;
-/** Tiles a second where the river is as wide as `EVEN`; narrower water runs faster. */
+/** Tiles a second where the river's half width is `EVEN`. */
 const SPEED = 0.75;
 const EVEN = 1.2;
 const LIFE = 3.2;
 const LONG = 0.42;
 const FLECK = 0.12;
 const PARTS = 5;
-/** Kept off the banks, as a share of the half width. */
 const REACH = 0.76;
 const LANES = 13;
-/** A narrows whitens the water below it. */
 const NARROW = 0.78;
 const FOAM_PER_REACH = 0.55;
 const FADES = [0.2, 0.38, 0.56];
 
 interface Course {
-  /** In world pixels, one to a reach: its middle, and the way from there to the left bank. */
   middle: readonly Pt[];
   across: readonly Pt[];
-  /** By reach and lane, false where a deck, a ford or a tree covers the water. */
   open: readonly boolean[];
   step: number;
 }
 
 interface Drift {
-  /** In reaches. */
   at: number;
   lane: number;
   seed: number;
@@ -72,7 +67,7 @@ function phaseOf({ seed, life }: Drift, seconds: number) {
   return { cycle: Math.floor(turn) % 997, age: turn - Math.floor(turn) };
 }
 
-/** Where a streak is at a moment, from tail to head: only the part nothing covers, so it slips under a deck. */
+/** Only the part nothing covers, so a streak slips under a deck. */
 export function streakAt({ course }: FlowStretch, streak: Streak, seconds: number): { cycle: number; line: Pt[]; head: Pt; fade: number } | undefined {
   const { cycle, age } = phaseOf(streak, seconds);
   const lane = Math.max(-REACH, Math.min(REACH, streak.lane + (noise(streak.seed + cycle * 1.9) - 0.5) * (streak.foam ? 0.2 : 0.9)));

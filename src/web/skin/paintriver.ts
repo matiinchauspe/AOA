@@ -138,7 +138,7 @@ export function paintRiver(ctx: Draw2D, village: Village, reeds: boolean) {
 }
 
 export interface ReedStretch {
-  /** Where each of them roots, in world pixels: a stretch is too long for one point to stand for it. */
+  /** Every root, since a stretch is too long for one point to stand for it. */
   reach: readonly Pt[];
   reeds: Reed[];
 }

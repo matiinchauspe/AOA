@@ -25,7 +25,6 @@ const lineOf = ({ path }: Crossing) => {
 
 const lifted = (p: TilePt, z: number): Pt => iso(p.x, p.y, z);
 
-/** The deck's outline dropped onto the water, row by row, each cut to the part that is wet. */
 function shadowOn(river: River, line: ReturnType<typeof lineOf>, half: number): Pt[][] {
   const down = SHADOW.drop / TH;
   const rows = line.pts.map((_, i) => {

@@ -22,7 +22,7 @@ const DECK_HALF = { avenue: 0.95, lane: 0.6 };
 const FORD_HALF = 0.55;
 const LANDING = 0.35;
 const AT_HAND = 4;
-/** Closer than this along the water a ford is dropped, and its trail takes the crossing already there. */
+/** Closer along the water, two crossings read as one: the ford goes, and its trail takes the other. */
 const APART = 7;
 const NARROW_LOOK = 12;
 /** The ground a quarry's rocks hide: they stand on its far side and rise straight up the screen. */
@@ -66,7 +66,6 @@ export function sideOf(line: readonly Reach[], p: Spot): Side {
   return flow.x * (p.y - line[i]!.y) - flow.y * (p.x - line[i]!.x) < 0 ? -1 : 1;
 }
 
-/** Each run includes the dry point on either side, so its ends tell which banks it joins. */
 export function wetRuns(river: River, road: readonly Spot[], keep = 0): Spot[][] {
   const runs: Spot[][] = [];
   let dry: Spot | undefined;

@@ -74,7 +74,6 @@ export interface AmbientInput {
   piers: readonly Pier[];
   pockets: readonly Pt[];
   overflows: readonly Pt[];
-  /** Distance to the river's water. */
   gap(p: Spot): number;
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
@@ -96,7 +95,6 @@ const HOME_PAD = 0.9;
 /** A hen pecks at its home, so the home keeps a hand of clear ground from any prop. */
 const PROP_MARGIN = 0.15;
 
-/** Between the farthest an animal wanders and the water. */
 const SHY_OF_WATER = 0.3;
 
 export function ambientPlan(input: AmbientInput): Ambient {
@@ -328,7 +326,6 @@ function drawPier(ctx: Ctx, pier: Pier) {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   const way = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
   const turn = way.x > way.y ? 1 : -1;
-  /** Towards the camera's side of the deck. */
   const near = { x: -way.y * turn, y: way.x * turn };
   const at = (along: number, side: number): Spot => ({ x: from.x + way.x * along + near.x * side, y: from.y + way.y * along + near.y * side });
   const corners = [at(0, -PIER_HALF), at(length, -PIER_HALF), at(length, PIER_HALF), at(0, PIER_HALF)];
