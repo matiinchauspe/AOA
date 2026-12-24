@@ -87,7 +87,6 @@ export function stillKeyOf(item: Exclude<WorldItem, GroundItem>): string | undef
 
 const treeParts = new WeakMap<Tree, { shade: Part; body: Part }>();
 
-/** Only the crown turns with the wind: the shade keeps lying flat, and neither is painted again. */
 export function partsOf(item: Extract<WorldItem, { kind: "wind" }>): Part[] {
   const { tree, lean } = item;
   let parts = treeParts.get(tree);

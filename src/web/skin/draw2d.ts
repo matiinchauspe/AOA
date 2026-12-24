@@ -41,15 +41,10 @@ export type Draw2D = Pick<
   drawImage(image: HTMLCanvasElement, dx: number, dy: number, dw: number, dh: number): void;
   fill(rule?: CanvasFillRule): void;
   clip(rule?: CanvasFillRule): void;
-  /** Only `PixiDraw` has it. Call it through `piece`. */
   piece?(key: string, draw: () => void): void;
 };
 
-/**
- * Paints a rigid part, which `PixiDraw` keeps and only moves, turns or scales from then on.
- * `key` names everything `draw` reads, because a kept part is reused without calling it. `draw` paints flat colours
- * only and does not read `getTransform`. The styles it sets do not outlive it.
- */
+/** `key` names all `draw` reads: a kept part skips `draw`. Flat colours only; `getTransform` is wrong inside. */
 export function piece(ctx: Draw2D, key: string, draw: () => void) {
   if (ctx.piece) return ctx.piece(key, draw);
   ctx.save();

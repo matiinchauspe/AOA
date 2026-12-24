@@ -493,7 +493,7 @@ function headgear(ctx: Ctx, f: Figure, cx: number, cy: number, view: View) {
 function head(ctx: Ctx, f: Figure, x: number, y: number, view: View) {
   const { look: d, color } = f;
   const pit = f.pit && d.pit;
-  // Drawn afresh: the outline of a knit cap that hangs backwards crosses itself, so Pixi fills it differently at each lean.
+  // Drawn afresh: this cap's outline crosses itself, so Pixi fills it differently once the figure is mirrored.
   const loose = d.head === "knit" && (view === "side" || d.cuff);
   const kept = !pit && !loose;
   ctx.save();

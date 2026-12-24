@@ -51,11 +51,10 @@ interface Memo {
 }
 
 interface Keep {
-  /** More frames are coming, so after one flattening step the curves are redrawn a few items a frame, not all at once. */
+  /** More frames are coming, so the redraws a flattening step causes may be spread over them. */
   late?: boolean;
   /** Left on auto, Pixi gives a `Graphics` of 200 vertices or more a draw call of its own. */
   batched?: boolean;
-  /** Turns the kept drawing about a point, so `key` must not name the angle. */
   turn?: Turn;
 }
 
@@ -365,7 +364,7 @@ export class PixiDraw implements Draw2D {
   }
 
   piece(key: string, draw: () => void) {
-    // Rounded, because a turn moves the last digits of the scale and would name a new piece every frame.
+    // Rounded: a turn shifts the scale's last digits, which would name a new piece every frame.
     const scale = Number(scaleOf(this.m).toFixed(4));
     if (scale === 0) return;
     const name = `${key}|${scale}|${this.flat}|${this.lineWidth}|${this.lineCap}|${this.lineJoin}|${this.globalAlpha}`;
@@ -914,8 +913,7 @@ function trace(cmds: readonly Cmd[], g: GraphicsContext) {
   for (const cmd of cmds) {
     if (cmd.k === "fill") {
       for (const pts of cmd.polys) g.poly(pts, true);
-      // Pixi writes a gradient's texture and colour back into the style it is handed, and a
-      // recording written to that way would never match the next frame's again.
+      // Copied: Pixi writes a gradient's colour back into the style, and `same` would then never match.
       g.fill({ ...cmd.style });
     } else if (cmd.k === "rect") {
       g.rect(...cmd.rect).fill({ ...cmd.style });
