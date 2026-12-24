@@ -60,6 +60,9 @@ interface Keep {
 
 export const LATE_REDRAWS = 24;
 
+/** Several times what a busy scene paints in one frame, so a steady scene never empties the cache every frame. */
+export const COLOR_LIMIT = 8192;
+
 interface Run {
   group: Container;
   roots: Container[];
@@ -96,6 +99,8 @@ interface Snapshot {
 }
 
 const colors = new Map<string, { color: number; alpha: number }>();
+export const heldColors = () => colors.size;
+
 function colorOf(css: string) {
   let held = colors.get(css);
   if (!held) {
@@ -106,6 +111,7 @@ function colorOf(css: string) {
       console.warn(`Pixi painter: unreadable colour ${css}`);
       held = { color: 0, alpha: 1 };
     }
+    if (colors.size >= COLOR_LIMIT) colors.clear();
     colors.set(css, held);
   }
   return held;

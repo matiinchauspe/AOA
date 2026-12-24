@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
 import type { Workshop } from "../../model/village";
 import { drawBuilding, type BuildingLook } from "./buildings";
 import { footprintOf, STYLES } from "./layout";
-import { LATE_REDRAWS, PixiDraw } from "./pixidraw";
+import { COLOR_LIMIT, heldColors, LATE_REDRAWS, PixiDraw } from "./pixidraw";
 import { stillKeyOf } from "./scenepaint";
 import { drawWeeds, patchesOf } from "./weeds";
 
@@ -554,6 +554,46 @@ describe("PixiDraw", () => {
     expect(mask.containsPoint({ x: 25, y: 5 })).toBe(false);
     const rect = holder.children.find((child) => child !== mask) as Graphics;
     expect(rect.getLocalBounds().rectangle).toMatchObject({ x: 0, y: 0, width: 30, height: 30 });
+  });
+
+  describe("the colour cache", () => {
+    const paintMany = (c: PixiDraw, count: number, blue: number) => {
+      for (let i = 0; i < count; i++) square(`rgb(${i >> 8},${i & 255},${blue})`)(c);
+    };
+
+    test("stays within its limit however many colours are painted", () => {
+      let most = 0;
+      drawn((c) => {
+        for (let round = 0; round < 6; round++) {
+          paintMany(c, COLOR_LIMIT / 2, round);
+          most = Math.max(most, heldColors());
+        }
+      });
+      expect(most).toBeGreaterThan(0);
+      expect(most).toBeLessThanOrEqual(COLOR_LIMIT);
+    });
+
+    test("a colour paints the same before and after it empties in the middle of a frame", () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const { root } = drawn((c) => {
+          square("not a colour")(c);
+          square("rgba(51,102,153,.25)")(c);
+          paintMany(c, COLOR_LIMIT, 100);
+          square("rgba(51,102,153,.25)")(c);
+          square("not a colour")(c);
+        });
+        // The repeated warning is the proof that the cache emptied in between.
+        expect(warn).toHaveBeenCalledTimes(2);
+        const styles = root.children.flatMap((g) => (g as Graphics).context.instructions.map(({ data }) => (data as { style: { color: number; alpha: number } }).style));
+        expect(styles[1]).toMatchObject({ color: 0x336699, alpha: 0.25 });
+        const [first, second, beforeLast, last] = [styles[0]!, styles[1]!, styles.at(-2)!, styles.at(-1)!];
+        expect([beforeLast.color, beforeLast.alpha]).toEqual([second.color, second.alpha]);
+        expect([last.color, last.alpha]).toEqual([first.color, first.alpha]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 });
 
