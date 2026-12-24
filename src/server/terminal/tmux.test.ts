@@ -676,6 +676,26 @@ describe("a program's own tmux commands, while its terminal is open", () => {
     await until(() => sessions().length === 1 && clients() <= before, "every session and client to go");
     expect(tmux("list-windows", "-t", "=ten", "-F", "#{window_id}")).toBe(window.id);
   });
+
+  test("aldea dying with a terminal scrolled up leaves no session behind", async () => {
+    const window = await host.open({ name: "crash", cwd: "/tmp", command: "sh -c 'seq 1 500; sleep 60'" });
+    const before = tmux("list-sessions", "-F", "#{session_name}");
+    const script = `
+      const { createTmuxHost } = await import(${JSON.stringify(`${import.meta.dir}/tmux.ts`)});
+      const viewer = await createTmuxHost({ socket: "${socket}" }).attach("${window.id}", { onData() {}, onExit() {} });
+      viewer.scroll(-20);
+      await Bun.sleep(60_000);`;
+    const aldea = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "ignore" });
+    try {
+      await until(() => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}") === "1", "the pane to enter its history");
+      expect(tmux("list-sessions", "-F", "#{session_name}")).not.toBe(before);
+    } finally {
+      aldea.kill("SIGKILL");
+    }
+    await until(() => clientOf(window.id) === "", "the terminal's client to go");
+    await Bun.sleep(5500);
+    expect(tmux("list-sessions", "-F", "#{session_name}")).toBe(before);
+  });
 });
 
 describe("control client", () => {

@@ -195,35 +195,39 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         }
       });
       const made = await control.started;
-      const hook = (on: string, name: string, command: string) => ["set-hook", "-t", on, name, command];
+      // The terminal's session has to wait for its client to come, and to outlast it by the step out of copy-mode.
+      // tmux ends the wait by itself, so aldea dying leaves nothing behind.
+      const settle = `if-shell -F -t '=${viewer}:' '#{session_attached}' 'set-option -t ${viewer} destroy-unattached on' 'kill-session -t =${viewer}'`;
+      const hold = `set-option -t ${viewer} destroy-unattached off ; run-shell -b -d 5 -C "${settle}"`;
       const named = made.ok
         ? await control.run([
-            // Both sessions end with the control client, even when aldea dies without closing the terminal.
-            ...[...hook(inside, "client-detached[0]", `kill-session -t '=${inside}' ; kill-session -t '=${viewer}'`), ";"],
+            ...["set-option", "-t", inside, "destroy-unattached", "on", ";"],
             ...["display-message", "-p", "#{client_name}"],
           ])
         : made;
       const linked = named.ok
         ? await control.run([
             ...["new-session", "-d", "-s", viewer, "sleep", "60", ";"],
+            ...["run-shell", "-b", "-d", "5", "-C", settle, ";"],
             // The human's config may turn this off, and tmux would then move the terminal to another session.
             ...["set-option", "-t", viewer, "detach-on-destroy", "on", ";"],
             ...["link-window", "-k", "-s", windowId, "-t", `=${viewer}:^`],
           ])
         : named;
+      const hook = (name: string, command: string) => ["set-hook", "-t", viewer, name, command];
       const useInside = `select-window -t '=${inside}:${windowId}' ; switch-client -E -c '${named.out}' -t '=${inside}'`;
       // The human's own `C-b c` still opens its window in the terminal's session.
       const keep = `if-shell -F '#{==:#{window_linked_sessions},1}' "link-window -d -t '${exact}:'"`;
       // In its own request, or linking the window above would fire these hooks too.
       const ready = linked.ok
         ? await control.run([
-            ...[...hook(viewer, "window-linked[0]", keep), ";"],
-            ...[...hook(viewer, "session-window-changed[0]", keep), ";"],
-            ...[...hook(viewer, "session-window-changed[1]", `kill-session -t '=${viewer}'`), ";"],
-            ...[...hook(viewer, "client-session-changed[0]", useInside), ";"],
-            ...[...hook(viewer, "client-active[0]", useInside), ";"],
+            ...[...hook("window-linked[0]", keep), ";"],
+            ...[...hook("session-window-changed[0]", keep), ";"],
+            ...[...hook("session-window-changed[1]", `kill-session -t '=${viewer}'`), ";"],
+            ...[...hook("client-session-changed[0]", useInside), ";"],
+            ...[...hook("client-active[0]", useInside), ";"],
             // tmux runs this hook before it counts the key as use of the session.
-            ...[...hook(viewer, "client-focus-out[0]", `run-shell -b -d 0.1 -C "${useInside}"`), ";"],
+            ...[...hook("client-focus-out[0]", `run-shell -b -d 0.1 -C "${useInside}"`), ";"],
             ...["select-window", "-t", `=${inside}:${windowId}`, ";"],
             ...["switch-client", "-E", "-t", `=${inside}`],
           ])
@@ -239,10 +243,14 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       let closing = false;
       void proc.exited.then(() => {
         // close() may have its copy-mode exit in flight on the control client; a kill here would lose it.
-        if (!closing) control.kill();
+        if (!closing) void end();
         events.onExit();
       });
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
+      const end = () =>
+        command(["kill-session", "-t", `=${viewer}`])
+          .catch(() => {})
+          .finally(() => control.kill());
       // Copy-mode is pane-wide, so another client may have left the pane in it.
       // In copy-mode tmux reads keys as its own commands, so input leaves it first.
       const leave = (pane: string) => ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", `send-keys -X -t ${pane} cancel`];
@@ -280,7 +288,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           enqueue({ lines: whole }, ({ lines }) => {
             const count = String(Math.abs(lines));
             // `-e` leaves copy-mode on reaching the live bottom, so typing then reaches the program again.
-            const up = ["copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
+            const up = ["if-shell", "-F", "-t", `=${viewer}:`, "#{==:#{destroy-unattached},on}", hold, ";", "copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
             const down = ["if-shell", "-F", "-t", target, "#{pane_in_mode}", `send-keys -X -t ${target} -N ${count} scroll-down`];
             return command(lines < 0 ? up : down);
           });
@@ -293,7 +301,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           queue = queue
             .then(() => command(leave(windowId)))
             .catch(() => {})
-            .finally(() => control.kill());
+            .finally(end);
         },
       };
     },
