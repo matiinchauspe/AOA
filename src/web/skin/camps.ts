@@ -37,7 +37,6 @@ const HALF = { x: 1.1, y: 0.85 };
 const MARGIN = 0.6;
 const STEP = 1;
 const TRIES = 5;
-/** What a camp keeps between its floor and the river. */
 const FROM_RIVER = 0.6;
 /** A forest has no shore or rock: its reach is the spots its fellers stand on, plus room to swing an axe. */
 const FELLING = 0.7;
@@ -88,7 +87,7 @@ export function campsOf(village: Village): Map<string, Camp> {
     .flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const camps = new Map<string, Camp>();
   const river = riverOf(village);
-  /** Where a site's work happens, so its camp lands on the same bank. */
+  /** A river site's centre is in the water; its anglers' bank is the one the camp must share. */
   const workAt = (disc: Disc): Spot => {
     const site = sitesOf(village).get(disc.id);
     return site?.kind === "lake" && site.channel ? site.spots.at(-1)!.at : disc.c;

@@ -8,15 +8,12 @@ import type { Spot } from "./waterform";
 export const BANK = 0.45;
 
 export interface Reach extends Spot {
-  /** Half the water's width here. */
   half: number;
-  /** Tiles from the first reach, along the course. */
   along: number;
 }
 
 export interface Bend {
   site: string;
-  /** The apex, in `line`. */
   index: number;
   /** Unit vector to the outer bank, which faces the village. */
   out: Spot;
@@ -25,7 +22,7 @@ export interface Bend {
 export interface River {
   line: readonly Reach[];
   bends: readonly Bend[];
-  /** Distance to the water's edge, negative in the water. */
+  /** Negative in the water; capped at 6 tiles, so further off it is only a floor. */
   gap(p: Spot): number;
 }
 
@@ -38,7 +35,6 @@ interface Box {
   x1: number;
   y1: number;
 }
-/** A point smoothing leaves alone when it is part of a bend. */
 interface Pin extends Spot {
   held?: boolean;
 }
@@ -54,23 +50,19 @@ const TIGHT = BANK + MIN_HALF;
 const ROOMY = TIGHT + 1.4;
 /** Island growth the course is already drawn for, so an extra site only uncovers more of it. */
 const BEYOND_ISLAND = 45;
-/** An island is never narrower than its ring sites plus this. */
-const ISLAND_PAST = 12.5;
 const EXTRAS = 8;
 const EXTRA_ROOM = 3.7;
 const STANDING_ROOM = { grove: 1.9, forest: 1.7, quarry: 2.9, lake: 2.9, gold: 2.9, hunting: 3.4 } as const;
 const SPOT_ROOM = 0.35;
 const GATE_ROOM = 4.4;
-/** How much of a bend, either side of its apex, smoothing leaves alone. */
 const BEND_HELD = 2.4;
-/** Half the length of a bend and how far its ends fall back from the apex. */
 const BEND_REACH = 3.4;
 const BEND_DEPTH = 1.5;
 /** How far a bend may turn off facing the village to keep its ends off a neighbour. */
 const BEND_TILTS = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9];
-/** Above this many sites the course has room enough to take each bend as it first fits. */
+/** Above this many sites the course has room enough that two tilts a bend suffice. */
 const FEW_SITES = 7;
-/** Between two served sites, so some lakes stay ponds. */
+/** So some lakes stay ponds. */
 const SERVED_APART = 24;
 const SERVED_WORTH = 45;
 const CORNER = 200;
@@ -84,16 +76,12 @@ const AMONG_HOUSES = 22;
 const LANE_COST = 5;
 const LANE_ROOM = 1;
 const STEP = 0.25;
-/** How far apart, in points, the smoothing looks: the long looks shape a reach, the short ones its grain. */
 const STIFF_STRIDES = [8, 4, 2, 1];
 const STIFF_PASSES = 40;
 
 const cache = new Map<number, River>();
 
-/**
- * Depends on the world's size alone. `extras` are the sites the island has opened; the course already clears every
- * one that can open, so they never move it.
- */
+/** The course already clears the first `EXTRAS` sites of each kind, so opening those never moves it. */
 export function riverFor(world: number, _extras: readonly Pocket[] = []): River {
   const cached = cache.get(world);
   if (cached) return cached;
@@ -131,7 +119,6 @@ function standing(world: number): { discs: Disc[]; boxes: Box[]; lakes: Pocket[]
 const toBox = (b: Box, p: Spot) => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.y0 - p.y, 0, p.y - b.y1));
 const bearing = (p: Spot) => Math.atan2(p.y, p.x);
 
-/** Distance to the nearest thing standing, looked up by coarse square and capped at `far`. */
 function clearance(discs: readonly Disc[], boxes: readonly Box[], far: number) {
   const size = 4;
   const key = (i: number, j: number) => (i + 512) * 1024 + j + 512;
@@ -155,7 +142,6 @@ function clearance(discs: readonly Disc[], boxes: readonly Box[], far: number) {
   };
 }
 
-/** The reaches a bend holds, from upstream to downstream: its apex on the site, its ends away from the village. */
 function bendAt(site: Pocket, tilt = 0): { out: Spot; points: Pin[] } {
   const facing = bearing(site.at) + Math.PI + tilt;
   const out = { x: Math.cos(facing), y: Math.sin(facing) };
@@ -168,7 +154,7 @@ function bendAt(site: Pocket, tilt = 0): { out: Spot; points: Pin[] } {
   return { out, points };
 }
 
-/** The narrowest the island can be round this world's sites. */
+/** The narrowest `islandRadius` can be: the 5 is layout's `SITE_REACH` plus `SITE_MARGIN`. */
 const rimOf = (world: number) => Math.max(...pocketsFor(world).map((p) => Math.max(Math.abs(p.at.x), Math.abs(p.at.y)))) + 5;
 
 function makeRiver(world: number): River {
@@ -197,7 +183,6 @@ function makeRiver(world: number): River {
   return { line, bends, gap: gapOf(line) };
 }
 
-/** Every lane the outer bands could have, lived on or not, every half tile. */
 function lanesNear(world: number): Spot[] {
   const out: Spot[] = [];
   const from = Math.max(0, bandRadius(world) - AMONG_HOUSES);
@@ -215,7 +200,6 @@ function lanesNear(world: number): Spot[] {
   return out;
 }
 
-/** Cheapest way from the north edge to the south one on the village's east side, by way of the lakes worth serving. */
 function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], lakes: readonly Pocket[]): Course | undefined {
   const outer = bandRadius(world);
   const far = outer + BEYOND_ISLAND;
@@ -257,7 +241,7 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
     return bends.slice(0, onEast.length > FEW_SITES ? 2 : undefined).map((bend) => ({ site, rank, ...bend }));
   });
 
-  // Which pond a cell is in, counted from 1; the search opens only the ponds it runs between.
+  // So the search runs through no pond but the ones it serves.
   const pond = new Uint8Array(nx * ny);
   lakes.forEach((l, k) => {
     const r = STANDING_ROOM.lake + TIGHT;
@@ -324,7 +308,6 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
 
   const north = Array.from({ length: nx }, (_, i) => i).filter((c) => priceOf(c) < Infinity && at(c).x > 0);
   const south = new Set(Array.from({ length: nx }, (_, i) => (ny - 1) * nx + i).filter((c) => priceOf(c) < Infinity));
-  /** What a sharp corner costs where a searched way joins a bend. */
   const corner = (a: Spot, b: Spot, c: Spot) => {
     const [u, v] = [{ x: b.x - a.x, y: b.y - a.y }, { x: c.x - b.x, y: c.y - b.y }];
     return CORNER * (1 - (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) || 1));
@@ -368,10 +351,7 @@ function courseOf(world: number, discs: readonly Disc[], boxes: readonly Box[], 
   return whole && { points: whole.points, bends: whole.sites.map((s) => ({ site: s.site.id, at: s.site.at, out: s.out })) };
 }
 
-/**
- * Bends the searched way like a stiff rod, long reaches first, so it swings wide of what it turns round; what stands
- * pushes it back out.
- */
+/** A stiff rod, long strides first, so the course swings wide of what it turns round. */
 function relax(points: readonly Pin[], room: (p: Spot) => number): Spot[] {
   const line = points.map((p) => ({ ...p }));
   const last = line.length - 1;
@@ -418,7 +398,6 @@ function resample(points: readonly Spot[]): Spot[] {
   return out;
 }
 
-/** As wide as it likes in the open and at a bend, never wider than leaves every bank dry. */
 function widen(points: readonly Spot[], clear: (p: Spot) => number, world: number, bends: readonly Spot[]): Reach[] {
   const phase = seeded(world * 733 + 7)() * 6.3;
   const rim = rimOf(world);
@@ -436,7 +415,6 @@ function widen(points: readonly Spot[], clear: (p: Spot) => number, world: numbe
 
 const GAP_CELL = 4;
 
-/** Exact within a few tiles of the water, which is as far as anyone asks; a floor beyond that. */
 function gapOf(line: readonly Reach[]): (p: Spot) => number {
   const cells = new Map<number, Reach[]>();
   const key = (i: number, j: number) => (i + 512) * 1024 + j + 512;
