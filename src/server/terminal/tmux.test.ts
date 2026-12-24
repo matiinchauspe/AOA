@@ -538,8 +538,17 @@ describe("a terminal and its window", () => {
   test("a terminal switched to another session ends, and types nothing there", async () => {
     const { window, shows } = await open("switched");
     const { viewer, exited, client, session } = await show(window.id);
-    tmux("switch-client", "-c", client, "-t", "=aldea");
-    viewer.write("stray");
+    const pid = Number(tmux("display-message", "-p", "-c", client, "#{client_pid}"));
+    // A stopped client cannot die yet, and tmux still reads what is typed in its terminal.
+    process.kill(pid, "SIGSTOP");
+    try {
+      tmux("switch-client", "-c", client, "-t", "=aldea");
+      viewer.write("stray");
+      await Bun.sleep(300);
+      expect(shows()).toBe("ready");
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
     await until(exited, "the terminal to end");
     await until(() => !tmux("list-sessions", "-F", "#{session_name}").split("\n").includes(session), "the viewer's session to go");
     expect(shows()).toBe("ready");
