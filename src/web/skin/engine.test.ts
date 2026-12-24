@@ -58,7 +58,7 @@ describe("isNative", () => {
 
   test("the ground, the sun's shadows and the full-screen light passes are the engine's own; vector items are drawn", () => {
     for (const kind of NATIVE) expect(isNative(item({ kind }))).toBe(true);
-    for (const kind of ["night", "flock", "firefly", "building", "tag", "board"]) expect(isNative(item({ kind }))).toBe(false);
+    for (const kind of ["night", "flock", "building", "tag", "board"]) expect(isNative(item({ kind }))).toBe(false);
   });
 
   test("every native kind but the ground sits on the sky layer, so parity isolates it", () => {

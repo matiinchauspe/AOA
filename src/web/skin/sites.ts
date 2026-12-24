@@ -5,7 +5,6 @@ import type { Apprentice, Village, Workshop } from "../../model/village";
 import { onPier, PIER_HALF, type Pier } from "./ambient";
 import { bankAt, crossingsOf, dryWay, onCrossing, riverOf, sideOf, type Crossing } from "./crossings";
 import { BANK, type Bend, type River } from "./river";
-import type { Pt } from "./iso";
 import { noise } from "./colors";
 import { inLand, radiusAt, waterOf, type Form, type Land } from "./waterform";
 import { footprintOf, FORGE_BODY, keepClear, scaffoldSpot, standingSpot } from "./layout";
@@ -26,13 +25,6 @@ interface Box {
 const ROOM = { fixed: 2.9, extra: 3.2 };
 
 export const allPockets = (village: Village): Pocket[] => sitesInUse(village.world, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
-
-/** Fireflies gather at every site; an extra site, further out and alone, draws a bigger swarm. */
-export function fireflySites(village: Village): { pockets: Pt[]; overflows: Pt[] } {
-  const all = allPockets(village);
-  const pt = (p: Pocket): Pt => [p.at.x, p.at.y];
-  return { pockets: all.filter((p) => !p.id.startsWith("extra.")).map(pt), overflows: all.filter((p) => p.id.startsWith("extra.")).map(pt) };
-}
 
 export function segmentGap(p: Spot, a: Spot, b: Spot): number {
   const dx = b.x - a.x;

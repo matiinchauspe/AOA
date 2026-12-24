@@ -18,7 +18,6 @@ function input(hour: number, over: Partial<SkyInput> = {}): SkyInput {
     ambient: {
       clouds: cloudsFor(20),
       flocks: [{ seed: 0, speed: 60, baseline: 0, size: 4 }],
-      fireflies: Array.from({ length: 8 }, (_, i) => ({ hx: i * 0.3, hy: 0, phase: i })),
     },
     butterflies: [{ x: 0, y: 0, phase: 0, color: "#fff4c2" }],
     posts: [{ x: 1, y: 1 }],
@@ -33,8 +32,6 @@ const everyList = () => HOURS.flatMap((hour) => [false, true].map((lod) => skyLi
 const keyOf = (item: SkyItem) => (item.kind === "glow" ? `glow:${item.of}` : item.kind);
 
 const STEPS: Record<string, number> = {
-  firefly: 1,
-  "glow:firefly": 1,
   flock: 1,
   butterfly: 1,
   clouds: 3,

@@ -61,7 +61,7 @@ function nearest(r: Rect, line: readonly Pt[]): number {
 }
 
 function groundTaken(v: Village): Foot[] {
-  const piers = ambientPlan({ gap: riverOf(v).gap, radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), yards: [], burrows: [], piers: piersOf(v), pockets: [], overflows: [] }).piers;
+  const piers = ambientPlan({ gap: riverOf(v).gap, radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), yards: [], burrows: [], piers: piersOf(v) }).piers;
   return [...plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : [])), ...piers.map((p) => ({ x0: Math.min(p.x0, p.x1), x1: Math.max(p.x0, p.x1), y0: Math.min(p.y0, p.y1), y1: Math.max(p.y0, p.y1) }))];
 }
 
@@ -115,8 +115,6 @@ function offenders(v: Village): string[] {
     blocked: owned.flatMap(({ prop }) => (prop.foot ? [prop.foot] : [])),
     burrows: [],
     piers: piersOf(v),
-    pockets: [],
-    overflows: [],
   });
   for (const c of ambient.critters) {
     if (c.kind === "rabbit") continue;

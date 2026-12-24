@@ -10,7 +10,7 @@ import { entrance, footprintOf, gateOf, islandRadius } from "./layout";
 import { marketProps } from "./market";
 import { forgeProps, yardProps, type Foot } from "./props";
 import { groundFeatures, postsOf, signpostsOf } from "./roads";
-import { fireflySites, keepOffOf, piersOf } from "./sites";
+import { keepOffOf, piersOf } from "./sites";
 import { crownCovers, sceneryOf, treesOf } from "./terrain";
 
 function city(n: number, commits: number): Village {
@@ -68,7 +68,6 @@ describe("the water", () => {
         yards: village.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y })),
         burrows: sceneryOf(village).filter((s) => s.kind === "bush").map((s) => [s.x, s.y] as const).map(([x, y]) => [x, y]),
         piers: piersOf(village),
-        ...fireflySites(village),
       });
       for (const c of plan.critters) for (let t = 0; t < 600; t += 1) expect(gap(critterAt(c, t))).toBeGreaterThan(0);
     }

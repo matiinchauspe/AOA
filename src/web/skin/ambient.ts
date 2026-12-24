@@ -52,18 +52,11 @@ export function onPier(pier: Pier, p: Spot, pad = 0): boolean {
   return p.x >= pier.x0 - pad && p.x <= pier.x1 + pad && p.y >= pier.y0 - pad && p.y <= pier.y1 + pad;
 }
 
-export interface Firefly {
-  hx: number;
-  hy: number;
-  phase: number;
-}
-
 export interface Ambient {
   clouds: Cloud[];
   flocks: Flock[];
   critters: Critter[];
   piers: Pier[];
-  fireflies: Firefly[];
 }
 
 export interface AmbientInput {
@@ -72,8 +65,6 @@ export interface AmbientInput {
   yards: readonly { x: number; y: number; w: number; d: number; hall: boolean; grown: boolean; key: number }[];
   burrows: readonly Pt[];
   piers: readonly Pier[];
-  pockets: readonly Pt[];
-  overflows: readonly Pt[];
   gap(p: Spot): number;
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
@@ -127,26 +118,7 @@ export function ambientPlan(input: AmbientInput): Ambient {
   }
   input.burrows.slice(0, 6).forEach(([x, y], i) => settle({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
 
-  const fireflies: Firefly[] = [];
-  const swarm = ([x, y]: Pt, count: number, spread: number) => {
-    for (let i = 0; i < count; i++) {
-      const seed = fireflies.length * 1.37 + x * 0.71 + y * 0.29;
-      fireflies.push({ hx: x + (noise(seed + 11) - 0.5) * spread, hy: y + (noise(seed + 23) - 0.5) * spread, phase: noise(seed + 37) * 9 });
-    }
-  };
-  for (const at of input.pockets) swarm(at, 5, 4);
-  for (const at of input.overflows) swarm(at, 6, 5);
-
-  return { clouds, flocks, critters, piers: [...input.piers], fireflies };
-}
-
-export function fireflyAt(f: Firefly, t: number): { x: number; y: number; z: number; k: number } {
-  return {
-    x: f.hx + Math.sin(t * 0.4 + f.phase) * 0.8,
-    y: f.hy + Math.cos(t * 0.33 + f.phase) * 0.8,
-    z: 8 + Math.sin(t + f.phase) * 5,
-    k: 0.5 + 0.5 * Math.sin(t * 2.3 + f.phase * 3),
-  };
+  return { clouds, flocks, critters, piers: [...input.piers] };
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));

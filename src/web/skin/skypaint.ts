@@ -11,7 +11,7 @@ export const vignetteRing = ({ width, height }: Size): [inner: number, outer: nu
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
-export type DrawnSky = Extract<SkyItem, { kind: "night" | "flock" | "butterfly" | "firefly" }>;
+export type DrawnSky = Extract<SkyItem, { kind: "night" | "flock" | "butterfly" }>;
 
 /** Only the night's stars and moon: its fill is the frame's clear colour. */
 export function drawSkyItem(ctx: Draw2D, item: DrawnSky, size: Size) {
@@ -34,11 +34,5 @@ export function drawSkyItem(ctx: Draw2D, item: DrawnSky, size: Size) {
       return drawFlock(ctx, item.flock);
     case "butterfly":
       return drawButterfly(ctx, item.butterfly);
-    case "firefly":
-      ctx.fillStyle = `rgba(230,255,150,${item.k})`;
-      ctx.beginPath();
-      ctx.arc(item.at[0], item.at[1], item.radius, 0, Math.PI * 2);
-      ctx.fill();
-      return;
   }
 }

@@ -10,7 +10,7 @@ import { campsOf, withCamps } from "./camps";
 import { campLights, campOutline, campProps, campSmoke } from "./outskirtscamp";
 import { carryFor, type Carry } from "./carry";
 import { gameProps, mineLights, siteProps } from "./siteprops";
-import { fireflySites, keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Site } from "./sites";
+import { keepOffOf, nearestGame, piersOf, sitesOf, spotAt, type Site } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, doorGlow, FINE_ZOOM, ROOF_LIFT, screenGlows, silhouetteOf, windowGlows, type BuildingLook, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -326,7 +326,6 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
         piers: piersOf(village),
-        ...fireflySites(village),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));

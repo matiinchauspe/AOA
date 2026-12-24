@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, fireflyAt, flockAt, nearRoad, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, flockAt, nearRoad, pierProps, type Ambient } from "./ambient";
 import { iso, type Pt } from "./iso";
 import { riverOf } from "./crossings";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
-import { allPockets, fireflySites, piersOf, sitesOf } from "./sites";
+import { allPockets, piersOf, sitesOf } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -41,7 +41,6 @@ function planOf(village: Village) {
     yards,
     burrows: scenery.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
     piers: piersOf(village),
-    ...fireflySites(village),
   };
   return { input, plan: ambientPlan(input) };
 }
@@ -102,45 +101,6 @@ describe("the critters", () => {
           expect(nearRoad([at.x, at.y], input.roads, 0.45)).toBe(false);
         }
       }
-    }
-  });
-});
-
-describe("the fireflies", () => {
-  const { plan } = planOf(city(15, 300));
-
-  test("gather over every site, and in a bigger swarm over each new one", () => {
-    const { pockets, overflows } = fireflySites(city(15, 300));
-    expect(plan.fireflies.length).toBe(pockets.length * 5 + overflows.length * 6);
-  });
-
-  test("are the same on every call, so a reload keeps each one where the clock puts it", () => {
-    expect(planOf(city(15, 300)).plan.fireflies).toEqual(plan.fireflies);
-    expect(fireflyAt(plan.fireflies[0]!, 812.3)).toEqual(fireflyAt(plan.fireflies[0]!, 812.3));
-  });
-
-  test("drift around their home without leaving it, and float above the grass", () => {
-    for (const f of plan.fireflies) {
-      for (let t = 0; t < 120; t += 0.25) {
-        const at = fireflyAt(f, t);
-        expect(Math.abs(at.x - f.hx)).toBeLessThanOrEqual(0.8 + 1e-9);
-        expect(Math.abs(at.y - f.hy)).toBeLessThanOrEqual(0.8 + 1e-9);
-        expect(at.z).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  test("blink: each one goes dark for part of every cycle and glows for the rest", () => {
-    for (const f of plan.fireflies.slice(0, 8)) {
-      let dark = 0;
-      let bright = 0;
-      for (let t = 0; t < 2.75; t += 0.01) {
-        const { k } = fireflyAt(f, t);
-        if (k < 0.25) dark++;
-        if (k > 0.75) bright++;
-      }
-      expect(dark).toBeGreaterThan(0);
-      expect(bright).toBeGreaterThan(0);
     }
   });
 });
