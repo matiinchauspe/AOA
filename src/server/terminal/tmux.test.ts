@@ -553,6 +553,131 @@ describe("a terminal and its window", () => {
   });
 });
 
+describe("a program's own tmux commands, while its terminal is open", () => {
+  const SHELL = "bash --norc --noprofile";
+  const inAldea = () => tmux("list-windows", "-t", "=aldea", "-F", "#{window_name}").split("\n");
+  const alive = (name: string) => {
+    const pid = tmux("list-panes", "-s", "-t", "=aldea", "-f", `#{==:#{window_name},${name}}`, "-F", "#{pane_pid}");
+    return pid !== "" && Bun.spawnSync(["kill", "-0", pid]).exitCode === 0;
+  };
+
+  /** A shell in a window aldea is not showing, as an agent's is while the human looks at another. */
+  async function shell(name: string) {
+    const window = await host.open({ name, cwd: "/tmp", command: SHELL });
+    const other = await host.open({ name: `${name}-other`, cwd: "/tmp", command: ECHO_BYTES });
+    let output = "";
+    let exited = false;
+    const viewer = await host.attach(window.id, {
+      onData: (bytes) => (output += new TextDecoder().decode(bytes)),
+      onExit: () => (exited = true),
+    });
+    closers.push(viewer.close);
+    const screen = () => tmux("capture-pane", "-p", "-J", "-t", window.id);
+    await until(() => output.length > 0 && screen().includes("$"), "the shell to start");
+    return { window, other, viewer, screen, exited: () => exited };
+  }
+
+  const clientOf = (windowId: string) =>
+    tmux("list-clients", "-f", `#{&&:#{!=:#{client_control_mode},1},#{==:#{window_id},${windowId}}}`, "-F", "#{client_pid}");
+
+  const ways = {
+    "new-window -d": (name: string) => `tmux new-window -d -n ${name} 'sleep 299'`,
+    "break-pane -d": (name: string) => `tmux break-pane -d -n ${name} -s $(tmux split-window -d -P -F '#{pane_id}' -t $TMUX_PANE 'sleep 299')`,
+  };
+  for (const [way, line] of Object.entries(ways)) {
+    for (const ending of ["closed", "killed"]) {
+      test(`a window made with ${way} is aldea's at once and outlives a ${ending} terminal`, async () => {
+        const name = `${way.slice(0, 3)}-${ending}`;
+        const { window, viewer, exited } = await shell(`${name}-agent`);
+        const before = viewerSessions();
+        viewer.write(`${line(name)}\r`);
+        await until(() => inAldea().includes(name), "the window to be aldea's");
+        expect(exited()).toBe(false);
+        if (ending === "closed") viewer.close();
+        else process.kill(Number(clientOf(window.id)), "SIGKILL");
+        await until(() => exited() && viewerSessions() < before, "the terminal to end");
+        await Bun.sleep(200);
+        expect(inAldea().filter((n) => n === name)).toEqual([name]);
+        expect(alive(name)).toBe(true);
+      });
+    }
+  }
+
+  test("a window made with new-window leaves the human's terminal typing in its own", async () => {
+    const { window, viewer, screen, exited } = await shell("foreground");
+    viewer.write(`tmux new-window -n made cat\r`);
+    await until(() => inAldea().includes("made"), "the window to be aldea's");
+    viewer.write("echo still-$((40+2))\r");
+    await until(() => screen().includes("still-42"), "the shell to answer");
+    expect(exited()).toBe(false);
+    expect(clientOf(window.id)).not.toBe("");
+    expect(tmux("capture-pane", "-p", "-t", "=aldea:made")).toBe("");
+  });
+
+  test("windows listed from inside the terminal are aldea's", async () => {
+    const { window, other, viewer, screen } = await shell("lists");
+    viewer.write("clear; tmux list-windows -F '<#{window_id}>'; echo end-$((40+2))\r");
+    await until(() => screen().includes("end-42"), "the list");
+    expect(screen()).toContain(`<${window.id}>`);
+    expect(screen()).toContain(`<${other.id}>`);
+  });
+
+  test("a command that names no window acts on the program's own", async () => {
+    const { window, viewer, screen } = await shell("untargeted");
+    viewer.write("tmux rename-window renamed; echo end-$((40+2))\r");
+    await until(() => screen().includes("end-42"), "the command");
+    expect(tmux("display-message", "-p", "-t", window.id, "#{window_name}")).toBe("renamed");
+  });
+
+  test("windows listed after the terminal loses focus are still aldea's", async () => {
+    tmux("set-option", "-s", "focus-events", "on");
+    try {
+      const { other, viewer, screen } = await shell("unfocused");
+      viewer.write("clear; sleep 1; tmux list-windows -F '<#{window_id}>'; echo end-$((40+2))\r");
+      await Bun.sleep(300);
+      viewer.write("\x1b[O");
+      await until(() => screen().includes("end-42"), "the list");
+      expect(screen()).toContain(`<${other.id}>`);
+    } finally {
+      tmux("set-option", "-su", "focus-events");
+    }
+  });
+
+  test("a window the human makes with the prefix key stays in aldea, once", async () => {
+    const { viewer, exited } = await shell("prefix");
+    const before = tmux("list-windows", "-t", "=aldea", "-F", "#{window_id}").split("\n");
+    viewer.write("\x02c");
+    await until(exited, "the terminal to end");
+    await Bun.sleep(200);
+    const after = tmux("list-windows", "-t", "=aldea", "-F", "#{window_id}").split("\n");
+    expect(after.length).toBe(before.length + 1);
+  });
+
+  test("a program that swaps its window for another agent's leaves the keys in its own", async () => {
+    const { window, other, viewer, screen } = await shell("swaps");
+    viewer.write(`tmux swap-window -s ${window.id} -t ${other.id}; echo swapped-$((40+2))\r`);
+    await until(() => screen().includes("swapped-42"), "the swap");
+    viewer.write("echo after-$((40+2))\r");
+    await until(() => screen().includes("after-42"), "the shell to answer");
+    expect(tmux("capture-pane", "-p", "-t", other.id).trim()).toBe("ready");
+  });
+
+  test("ten terminals opened and closed leave no session, client or window behind", async () => {
+    const target = createTmuxHost({ session: "ten", socket });
+    const window = await target.open({ name: "ten", cwd: "/tmp", command: "sleep 60" });
+    const clients = () => tmux("list-clients", "-F", "#{client_name}").split("\n").filter(Boolean).length;
+    const sessions = () => tmux("list-sessions", "-F", "#{session_name}").split("\n").filter((n) => n.startsWith("ten"));
+    const before = clients();
+    for (let i = 0; i < 10; i++) {
+      const next = await watch(target, window.id);
+      await until(() => next.seen().length > 0, "the terminal to show");
+      next.viewer.close();
+    }
+    await until(() => sessions().length === 1 && clients() <= before, "every session and client to go");
+    expect(tmux("list-windows", "-t", "=ten", "-F", "#{window_id}")).toBe(window.id);
+  });
+});
+
 describe("control client", () => {
   async function connect() {
     await host.open({ name: "controlled", cwd: "/tmp", command: "sleep 30" });

@@ -173,14 +173,20 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
 
     async attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer> {
       if (!(await windows()).some((w) => w.id === windowId)) throw new Error(`no window ${windowId}`);
-      // The viewer's session holds only this window, so the terminal ends with it; grouped with aldea's,
+      // The terminal's session holds only this window, so the terminal ends with it; grouped with aldea's,
       // tmux would move it to another window and type there.
-      // destroy-unattached reaps the session once the control client and the terminal are gone.
-      const viewer = `${session}-web-${process.pid}-${++viewers}`;
+      const id = `${process.pid}-${++viewers}`;
+      const viewer = `${session}-web-${id}`;
       const target = `=${viewer}:${windowId}`;
+      // tmux runs a program's untargeted command in the session last used among those holding its window. That must
+      // not be the terminal's: the program would see no other window there, and its new ones would die with it. So
+      // the control client keeps one grouped with aldea's, on this window, and uses it again after each key.
+      // When the last window goes, tmux destroys the group and skips the session listed after aldea's, so by name
+      // the terminal's has to come first.
+      const inside = `${session}-work-${id}`;
       let client: string | undefined;
       let moved = false;
-      const control = controlClient([...base, "-C", "new-session", "-s", viewer, "-f", "no-output,ignore-size", "sleep", "60"], env, (line) => {
+      const control = controlClient([...base, "-C", "new-session", "-s", inside, "-t", exact, "-f", "no-output,ignore-size"], env, (line) => {
         const [, name, to] = /^%client-session-changed (.+) \$\d+ (.+)$/.exec(line) ?? [];
         if (to === viewer) client ??= name;
         else if (name !== undefined && name === client) {
@@ -189,21 +195,37 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         }
       });
       const made = await control.started;
-      const own = ["set-option", "-t", viewer];
-      const linked = made.ok
+      const hook = (on: string, name: string, command: string) => ["set-hook", "-t", on, name, command];
+      const named = made.ok
         ? await control.run([
-            ...[...own, "destroy-unattached", "on", ";"],
-            // The human's config may turn this off, and tmux would then move the terminal to another session.
-            ...[...own, "detach-on-destroy", "on", ";"],
-            ...["link-window", "-k", "-s", windowId, "-t", `=${viewer}:^`],
+            // Both sessions end with the control client, even when aldea dies without closing the terminal.
+            ...[...hook(inside, "client-detached[0]", `kill-session -t '=${inside}' ; kill-session -t '=${viewer}'`), ";"],
+            ...["display-message", "-p", "#{client_name}"],
           ])
         : made;
-      // A window opened from inside the terminal joins aldea's, or it would die with the viewer's session.
+      const linked = named.ok
+        ? await control.run([
+            ...["new-session", "-d", "-s", viewer, "sleep", "60", ";"],
+            // The human's config may turn this off, and tmux would then move the terminal to another session.
+            ...["set-option", "-t", viewer, "detach-on-destroy", "on", ";"],
+            ...["link-window", "-k", "-s", windowId, "-t", `=${viewer}:^`],
+          ])
+        : named;
+      const useInside = `select-window -t '=${inside}:${windowId}' ; switch-client -E -c '${named.out}' -t '=${inside}'`;
+      // The human's own `C-b c` still opens its window in the terminal's session.
+      const keep = `if-shell -F '#{==:#{window_linked_sessions},1}' "link-window -d -t '${exact}:'"`;
       // In its own request, or linking the window above would fire these hooks too.
       const ready = linked.ok
         ? await control.run([
-            ...["set-hook", "-t", viewer, "session-window-changed[0]", `link-window -d -s '=${viewer}:' -t '${exact}:'`, ";"],
-            ...["set-hook", "-t", viewer, "session-window-changed[1]", `kill-session -t '=${viewer}'`],
+            ...[...hook(viewer, "window-linked[0]", keep), ";"],
+            ...[...hook(viewer, "session-window-changed[0]", keep), ";"],
+            ...[...hook(viewer, "session-window-changed[1]", `kill-session -t '=${viewer}'`), ";"],
+            ...[...hook(viewer, "client-session-changed[0]", useInside), ";"],
+            ...[...hook(viewer, "client-active[0]", useInside), ";"],
+            // tmux runs this hook before it counts the key as use of the session.
+            ...[...hook(viewer, "client-focus-out[0]", `run-shell -b -d 0.1 -C "${useInside}"`), ";"],
+            ...["select-window", "-t", `=${inside}:${windowId}`, ";"],
+            ...["switch-client", "-E", "-t", `=${inside}`],
           ])
         : linked;
       if (!ready.ok) {
