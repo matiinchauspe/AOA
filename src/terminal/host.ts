@@ -9,6 +9,7 @@ export interface TerminalWindow {
 }
 
 export interface TerminalViewer {
+  /** Reaches only the window the viewer was opened for; dropped once that window is gone. */
   write(input: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
   /**
@@ -21,7 +22,7 @@ export interface TerminalViewer {
 
 export interface ViewerEvents {
   onData(bytes: Uint8Array): void;
-  /** The viewer's terminal ended, whether the program exited or `close` was called. */
+  /** The viewer's terminal ended: its window went, it was moved off that window, or `close` was called. */
   onExit(): void;
 }
 
