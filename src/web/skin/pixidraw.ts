@@ -802,7 +802,6 @@ export class PixiDraw implements Draw2D {
     return { texture: ramp.texture, matrix: place.append(ramp.unit), textureSpace: "global", alpha: this.globalAlpha };
   }
 
-  /** `inner` is a radial one's inner circle, measured against its outer one. */
   private rampOf(kind: Ramp["kind"], stops: StopGradient["stops"], inner: readonly [x: number, y: number, r: number] = [0, 0, 0]): Ramp {
     const [x, y, r] = inner.map((v) => Number(v.toFixed(3))) as [number, number, number];
     const key = `${kind}|${x}|${y}|${r}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
