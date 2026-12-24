@@ -51,8 +51,8 @@ export function clearOf(night: boolean, tint: Color): [number, number, number, n
 export const readsBack = (items: readonly SceneItem[]) => items.some((item) => item.kind === "clouds" && item.bodies.hue !== undefined);
 
 /**
- * Pixi times the collection of its unused textures and buffers on a ticker that asks for a frame at every refresh,
- * even while the map sleeps. Call it before a renderer starts; `keepHouse` then moves that ticker.
+ * Pixi's cleanup ticker asks for a frame at every refresh, even while the map sleeps; this cannot
+ * stop it once a renderer has started it.
  */
 export function restHousekeeping() {
   Ticker.system.autoStart = false;

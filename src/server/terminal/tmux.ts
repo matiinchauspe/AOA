@@ -40,13 +40,11 @@ function resolved(dir: string): string | undefined {
 const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
 
 /**
- * Control mode runs commands from stdin, so a command costs a socket round trip, not a tmux process.
- * tmux replies once per command, and how many run in a line depends on what `if-shell` finds and on
- * where the line fails. So each request ends with a line that prints a marker, and owns every reply before it.
+ * tmux replies once per command it runs, a count the line cannot tell (`if-shell` adds replies, an
+ * error cuts them short), so a marker closes each request.
  */
 export function controlClient(argv: string[], env: Record<string, string | undefined>, onNotice: (line: string) => void = () => {}) {
   const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env });
-  /** Only the reply to the client's own command line has no marker. */
   const pending: { marker?: string; ok: boolean; out: string[]; settle: (result: Result) => void }[] = [];
   let alive = true;
   let requests = 0;
@@ -175,10 +173,9 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
 
     async attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer> {
       if (!(await windows()).some((w) => w.id === windowId)) throw new Error(`no window ${windowId}`);
-      // The viewer's session holds this one window, so tmux ends the terminal with it. In a session grouped
-      // with aldea's, tmux would move the terminal to another window and type there. A control client makes
-      // the session and stays attached beside the terminal, so a key's copy-mode check spawns no process.
-      // destroy-unattached reaps the session once both are gone.
+      // The viewer's session holds only this window, so the terminal ends with it; grouped with aldea's,
+      // tmux would move it to another window and type there.
+      // destroy-unattached reaps the session once the control client and the terminal are gone.
       const viewer = `${session}-web-${process.pid}-${++viewers}`;
       const target = `=${viewer}:${windowId}`;
       let client: string | undefined;
@@ -202,7 +199,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           ])
         : made;
       // A window opened from inside the terminal joins aldea's, or it would die with the viewer's session.
-      // Set in its own request: linking the window above changes the session's window too.
+      // In its own request, or linking the window above would fire these hooks too.
       const ready = linked.ok
         ? await control.run([
             ...["set-hook", "-t", viewer, "session-window-changed[0]", `link-window -d -s '=${viewer}:' -t '${exact}:'`, ";"],
@@ -219,13 +216,12 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       });
       let closing = false;
       void proc.exited.then(() => {
-        // While closing, the control client still has to take the pane out of copy-mode.
+        // close() may have its copy-mode exit in flight on the control client; a kill here would lose it.
         if (!closing) control.kill();
         events.onExit();
       });
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
-      // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. Copy-mode is
-      // pane-wide, so another client may have left the pane in it.
+      // Copy-mode is pane-wide, so another client may have left the pane in it.
       // In copy-mode tmux reads keys as its own commands, so input leaves it first.
       const leave = (pane: string) => ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", `send-keys -X -t ${pane} cancel`];
       // Writes and scrolls share one queue so a key never overtakes the scroll before it. Merging into the
@@ -254,6 +250,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           });
         },
         resize: (cols, rows) => proc.terminal?.resize(cols, rows),
+        // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection.
         scroll(lines) {
           const whole = Math.trunc(lines);
           if (whole === 0) return;

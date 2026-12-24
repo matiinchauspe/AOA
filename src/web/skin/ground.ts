@@ -23,11 +23,7 @@ export function groundFrame(bounds: Rect): GroundFrame {
 
 type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
 
-/**
- * Holds a baked ground in a single canvas. Allocating a new multi-megapixel canvas per layout
- * change exhausted GPU memory in the prototype and lost the main context, so this one is created
- * once, never resized, and repainted in place.
- */
+/** One canvas, repainted in place: a new one per layout change exhausted GPU memory and lost the main context. */
 export class GroundBake<S extends Surface = HTMLCanvasElement> {
   private surface: S | undefined;
   private key: string | undefined;
@@ -67,10 +63,7 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
   }
 }
 
-/**
- * The ground with its trees and without, a canvas each. `later` runs the one the map is not showing, so that changing
- * between them when the map is already short of time repaints nothing.
- */
+/** Paints the other ground ahead: a quality step swaps them just when the map has no time to repaint one. */
 export class Grounds<S extends Surface = HTMLCanvasElement> {
   private readonly bare: GroundBake<S>;
   private readonly wooded: GroundBake<S>;

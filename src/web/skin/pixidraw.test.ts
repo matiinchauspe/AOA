@@ -48,7 +48,7 @@ interface Baked {
 }
 
 function withGradients(run: (baked: readonly Baked[]) => void) {
-  // Pixi bakes a gradient on a canvas, which Bun lacks; one that notes its stops is enough to build it.
+  // Pixi bakes a gradient on a canvas, which Bun lacks.
   const adapter = DOMAdapter.get();
   const baked: Baked[] = [];
   const createCanvas = (width = 1, height = 1) => {
@@ -551,7 +551,6 @@ describe("PixiDraw", () => {
       });
     });
 
-    /** Where across its baked colours each corner of an item is painted, once Pixi has built it and set its sampler. */
     const sampledAt = (item: Container) => {
       const gpu = new GpuGraphicsContext();
       buildContextBatches((item.children[0] as Graphics).context, gpu);

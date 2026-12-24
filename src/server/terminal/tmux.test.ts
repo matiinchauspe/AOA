@@ -132,7 +132,7 @@ describe("tmux adapter", () => {
     tmux("select-window", "-t", `aldea:${other.id}`);
     const real = Bun.spawn;
     const spawn = spyOn(Bun, "spawn").mockImplementation(((...args: Parameters<typeof real>) => {
-      // The window is still listed when attach looks for it, and dies before the viewer's session exists.
+      // `-C` is the spawn that creates the viewer's session, after attach has found the window listed.
       if ((args[0] as unknown as string[]).includes("-C")) tmux("kill-window", "-t", gone.id);
       return real(...args);
     }) as typeof real);
@@ -260,7 +260,6 @@ describe("tmux adapter", () => {
     const window = await c.open({ name: "under-c", cwd: "/tmp", command: "sleep 30" });
     expect(window.id).toMatch(/^@\d+$/);
     expect(window.name).toBe("under-c");
-    // The pane's shell reads as its command until it becomes the program.
     await until(() => tmux("display-message", "-p", "-t", window.id, "#{pane_current_command}") === "sleep", "the program to start");
     expect((await c.windows()).find((w) => w.id === window.id)).toEqual(expect.objectContaining({ name: "under-c", command: "sleep" }));
   });
@@ -358,7 +357,6 @@ describe("tmux adapter", () => {
     expect(inMode()).toBe("0");
   });
 
-  /** Ends the terminal from tmux's side, as a detach or a crash would, with its pane in its history. */
   async function endAlone(name: string, onExit: (viewer: TerminalViewer) => void) {
     const window = await host.open({ name, cwd: "/tmp", command: "sleep 30" });
     const clients = () => tmux("list-clients", "-f", `#{==:#{window_id},${window.id}}`, "-F", "#{client_name} #{client_control_mode}").split("\n").filter(Boolean);
@@ -450,7 +448,7 @@ describe("tmux adapter", () => {
 });
 
 describe("a terminal and its window", () => {
-  /** A window that shows every byte it is sent, and the one tmux would move a viewer of it to. */
+  /** `other` is made aldea's current window: the one tmux would move the viewer's terminal to. */
   async function open(name: string) {
     const other = await host.open({ name: `${name}-other`, cwd: "/tmp", command: ECHO_BYTES });
     const window = await host.open({ name, cwd: "/tmp", command: ECHO_BYTES });

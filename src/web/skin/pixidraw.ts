@@ -39,11 +39,10 @@ interface Piece {
   frame: number;
 }
 
-/** A gradient's colours, baked. Where each item puts them travels in its `matrix`, so items that move share one. */
+/** Holds no placement: that travels in each item's `matrix`, so items that move share one. */
 interface Ramp {
   kind: "linear" | "radial";
   texture: Texture;
-  /** From the texture's pixels to a gradient of length, or outer radius, 1. */
   unit: Matrix;
   frame: number;
 }
@@ -980,10 +979,10 @@ function build(nodes: readonly Node[], into: Container, batched: boolean) {
       into.addChild(g);
     } else if (node.k === "h") {
       const mask = new Graphics();
+      // Not general even-odd: callers pass the outer shape first, the rest inside it. Pixi's cut() needs the fill made first.
       const filled = node.evenodd ? 1 : node.mask.length;
       for (const pts of node.mask.slice(0, filled)) mask.poly(pts, true);
       mask.fill(0xffffff);
-      // Every even-odd clip here is one shape with others inside it. Pixi cuts from the last fill, so they follow it.
       const holes = node.mask.slice(filled);
       for (const pts of holes) mask.poly(pts, true);
       if (holes.length) mask.cut();
