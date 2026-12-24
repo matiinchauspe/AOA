@@ -941,16 +941,28 @@ function pose(root: Container, { x, y, angle }: Turn = UPRIGHT) {
   root.rotation = angle;
 }
 
+/**
+ * Pixi repeats any texture it fills with, unless a `FillGradient` brought it. One handed a baked texture bakes none.
+ * The style is copied because Pixi writes into one that brings a gradient, and ours is compared next frame.
+ */
+function inkOf<S extends Style>(style: S) {
+  if (!style.texture) return style;
+  const fill = new FillGradient({ textureSpace: style.textureSpace });
+  fill.texture = style.texture;
+  fill.transform = style.matrix;
+  return { ...style, fill };
+}
+
 function trace(cmds: readonly Cmd[], g: GraphicsContext) {
   for (const cmd of cmds) {
     if (cmd.k === "fill") {
       for (const pts of cmd.polys) g.poly(pts, true);
-      g.fill(cmd.style);
+      g.fill(inkOf(cmd.style));
     } else if (cmd.k === "rect") {
-      g.rect(...cmd.rect).fill(cmd.style);
+      g.rect(...cmd.rect).fill(inkOf(cmd.style));
     } else {
       cmd.polys.forEach((pts, i) => g.poly(pts, cmd.closed[i]));
-      g.stroke({ ...cmd.line, miterLimit: 10 });
+      g.stroke({ ...inkOf(cmd.line), miterLimit: 10 });
     }
   }
 }
