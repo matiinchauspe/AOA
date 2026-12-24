@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Container, DOMAdapter, Graphics, type Matrix, Sprite, Texture } from "pixi.js";
+import { buildContextBatches, Container, DOMAdapter, GpuGraphicsContext, Graphics, type Matrix, Sprite, Texture } from "pixi.js";
 import type { Workshop } from "../../model/village";
 import { drawBuilding, type BuildingLook } from "./buildings";
 import { drawPlaque } from "./forge";
@@ -549,6 +549,80 @@ describe("PixiDraw", () => {
           expect(v).toBeCloseTo(want[1]);
         }
       });
+    });
+
+    /** Where across its baked colours each corner of an item is painted, once Pixi has built it and set its sampler. */
+    const sampledAt = (item: Container) => {
+      const gpu = new GpuGraphicsContext();
+      buildContextBatches((item.children[0] as Graphics).context, gpu);
+      const { addressModeU, addressModeV } = gpu.batches[0]!.texture.source.style;
+      const wrapped = (v: number, mode?: string) => (mode === "clamp-to-edge" ? Math.min(1, Math.max(0, v)) : v - Math.floor(v));
+      const { vertices, uvs } = gpu.geometryData;
+      return Array.from({ length: vertices.length / 2 }, (_, i) => ({
+        x: vertices[i * 2]!,
+        y: vertices[i * 2 + 1]!,
+        u: wrapped(uvs[i * 2]!, addressModeU),
+        v: wrapped(uvs[i * 2 + 1]!, addressModeV),
+      }));
+    };
+    const expectHeld = (item: Container, start: number, end: number) => {
+      const corners = sampledAt(item);
+      expect(corners.some(({ x }) => x < start) && corners.some(({ x }) => x > end)).toBe(true);
+      for (const { x, u } of corners) expect(u).toBeCloseTo(x < start ? 0 : 1);
+    };
+    const acrossX = (c: PixiDraw, color = "#fff") => {
+      const g = c.createLinearGradient(0, 0, 8, 0);
+      g.addColorStop(0, color);
+      g.addColorStop(1, "#000");
+      return g;
+    };
+    const wide = (color?: string) => (c: PixiDraw) => {
+      c.fillStyle = acrossX(c, color);
+      c.fillRect(-4, 0, 16, 8);
+    };
+
+    test("a linear one holds its first and last colours past its ends", () => {
+      withGradients(() => expectHeld(frame(new PixiDraw(), WORLD, wide()).items[0]!, 0, 8));
+    });
+
+    test("a stroke holds them too", () => {
+      withGradients(() => {
+        const { items } = frame(new PixiDraw(), WORLD, (c) => {
+          c.strokeStyle = acrossX(c);
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(-4, 3);
+          c.lineTo(12, 3);
+          c.stroke();
+        });
+        expectHeld(items[0]!, 0, 8);
+      });
+    });
+
+    test("a radial one holds its last colour past its rim, on every side", () => {
+      withGradients(() => {
+        const { items } = frame(new PixiDraw(), WORLD, (c) => {
+          const g = c.createRadialGradient(0, 0, 0, 0, 0, 8);
+          g.addColorStop(0, "#fff");
+          g.addColorStop(1, "#000");
+          c.fillStyle = g;
+          c.fillRect(-12, -12, 24, 24);
+        });
+        for (const { x, y, u, v } of sampledAt(items[0]!)) expect([u, v]).toEqual([x < 0 ? 0 : 1, y < 0 ? 0 : 1]);
+      });
+    });
+
+    test("a texture set aside and used again still holds its ends", () => {
+      const ctx = new PixiDraw();
+      const sources = new Set<Texture["source"]>();
+      withGradients(() => {
+        for (let i = 0; i < RAMP_LIMIT * 3; i++) {
+          const { items } = frame(ctx, WORLD, wide(`#${i.toString(16).padStart(6, "0")}`));
+          expectHeld(items[0]!, 0, 8);
+          sources.add(fillsOf(items)[0]!.texture.source);
+        }
+      });
+      expect(sources.size).toBeLessThan(RAMP_LIMIT * 3);
     });
 
     test("ever new colours reuse the textures no item needs, and destroy none Pixi may still hold", () => {
