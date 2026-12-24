@@ -8,7 +8,7 @@ type Ctx = Draw2D;
 /** Like colors.ts's `shade`, but the result is hex again, so `solid` and `drum` can shade it further. */
 export const shade = (color: string, by: number): string => `#${parseHex(color).map((c) => Math.max(0, Math.min(255, Math.round(c * by))).toString(16).padStart(2, "0")).join("")}`;
 
-// Light falls from the left: `a` runs from 0 (right flank) to π (left).
+// Light falls from the left.
 const lightAt = (a: number) => 0.9 - Math.cos(a) * 0.17 + Math.sin(a) * 0.04;
 
 interface Drum {
@@ -295,7 +295,7 @@ export function marketStall(ctx: Ctx, x: number, y: number, w: number, d: number
   smallLantern(ctx, hx, hy);
 }
 
-// Paints no light: the caller adds the glow at the same point.
+// Paints no light: `squareGlows` and `campLights` place the glow at the same point.
 export function smallLantern(ctx: Ctx, x: number, y: number) {
   ctx.fillStyle = "#2a2523";
   ctx.fillRect(x - 0.5, y - 8, 1, 4);

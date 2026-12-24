@@ -8,7 +8,7 @@ const SLAB_TONES = ["#b9b09d", "#a79f8e", "#c7bfac", "#b3a68e", "#9d978a"];
 const KERB_TONES = ["#c9c1ae", "#bab19e", "#d3ccba"];
 const COLUMNS = 6;
 const SLAB = { deep: 0.21, joint: 0.014 };
-/** [rows, columns], roughly largest first: the pick leans towards the start. */
+/** Roughly largest first: the pick leans towards the start. */
 const SIZES = [[2, 3], [3, 2], [2, 2], [1, 3], [2, 2], [1, 2], [2, 1], [1, 1]] as const;
 
 /** Slabs of several sizes share one grid, so few courses run right across. */
@@ -39,7 +39,6 @@ function slabs(plan: Plan, stones: Stones): void {
 
 const SILL = 0.24;
 
-/** A border course where the avenue runs off the island. */
 function sill(plan: Plan, stones: Stones): void {
   for (const flip of [false, true]) {
     for (let s = flip ? 0.03 : SILL + 0.03, k = flip ? 50 : 0; s < 1; k++) {

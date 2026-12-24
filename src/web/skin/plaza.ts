@@ -39,7 +39,7 @@ const POLES: readonly TilePt[] = [{ x: 3.2, y: -3.4 }, { x: 4.12, y: -1.3 }, { x
 const POLE_H = 62;
 export const BOARD_AT = { x: -2.65, y: 2.95 };
 
-// World-pixel boxes of the fire's arch and the board: no rope or lantern may hang across them.
+// No rope or lantern may hang across these.
 export const KEPT_IN_SIGHT = (() => {
   const [x, y] = iso(OVEN_AT.x, OVEN_AT.y);
   const [left, top] = iso(BOARD_AT.x, BOARD_AT.y + 0.05, 39);

@@ -263,7 +263,7 @@ export const trophy: Item = (ctx, x, y) => {
   for (const s of [-1, 1]) ellipse(ctx, px + s * 1.7, py + 0.6, 0.9, 1.1, "#3a2618");
 };
 
-/** Small enough to show below the roof's front edge; `x, y` is its far-left corner. */
+/** Small enough to show below the roof's front edge. */
 export function store(ctx: Ctx, kind: CampKind, x: number, y: number) {
   if (kind === "lumber") {
     for (const [dx, z] of [[0.08, 4.4], [0.3, 4.4], [0.52, 4.4], [0.74, 4.4], [0.19, 11.6], [0.41, 11.6]] as const) log(ctx, x + dx, y, z, "y", 0.34, 4.3, 0.94 + dx * 0.2);

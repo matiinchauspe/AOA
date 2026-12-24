@@ -257,7 +257,6 @@ export function hareRig(foot: Pt, heading: Heading, pose: Pose): HareRig {
   return { f, pose, h };
 }
 
-/** lag is in seconds, reach in tiles. */
 export interface Beast {
   sp: Species;
   hx: number;

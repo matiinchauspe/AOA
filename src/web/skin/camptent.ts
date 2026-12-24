@@ -13,7 +13,6 @@ interface TilePt {
 const run = (n: number, f: (t: number) => Pt): Pt[] => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 const DARK = "#2a1a13";
 
-/** Tiles from the camp's middle; `h` is px. */
 export const RIDGE = { x0: -3.6, x1: -1.45, y0: 0.2, y1: 2.05, h: 66 };
 
 export function ridgeTent(ctx: Ctx, o: TilePt) {
@@ -22,7 +21,7 @@ export function ridgeTent(ctx: Ctx, o: TilePt) {
   const ym = (y0 + y1) / 2;
   const cloth = "#ead9b4";
   const rust = "#b9603c";
-  /** The pegs, at every third of `u`, hold the hem out and down; between them it draws in and lifts. */
+  /** Zero slack at the pegs, every third of `u`; between them the hem draws in and lifts. */
   const slope = (u: number, v: number): Pt => {
     const slack = (1 - Math.cos(u * Math.PI * 6)) / 2;
     return iso(lerp(x0, x1, u), lerp(ym, y1 + 0.13 - 0.1 * slack, v), Math.max(0, (h - 7 * Math.sin(Math.PI * u)) * (1 - v) - 5 * Math.sin(Math.PI * v) + 3 * slack * v ** 3));

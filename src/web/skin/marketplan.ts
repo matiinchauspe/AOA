@@ -20,7 +20,6 @@ export function piece(foot: Foot, draw: (ctx: Ctx) => void, reach = 0.4, half = 
 const SMALL = 0.88;
 
 export interface CampPlan {
-  /** The shelter's far-left corner, in tiles. */
   shelter: { x: number; y: number };
   slots: { x: number; y: number }[];
 }

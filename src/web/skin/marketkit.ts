@@ -70,7 +70,7 @@ export function outline(ctx: Ctx, x: number, y: number, z: number, w: number, d:
   lines(ctx, [[iso(x, y + d, z + h), iso(x + w, y + d, z + h)], [iso(x + w, y + d, z + h), iso(x + w, y, z + h)], [iso(x + w, y + d, z), iso(x + w, y + d, z + h)]], OUTLINE, 0.9);
 }
 
-/** `x, y, z` is the middle of the far end (tiles, px); a radius of 40 px is a tile. */
+/** A radius of 40 px spans a tile. */
 export function roll(ctx: Ctx, x: number, y: number, z: number, along: "x" | "y", len: number, r: number, color: string, end: string, rings: "wood" | "cloth" | "none" = "wood") {
   const a = iso(x, y, z);
   const b = along === "x" ? iso(x + len, y, z) : iso(x, y + len, z);

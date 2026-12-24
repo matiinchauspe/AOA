@@ -17,7 +17,7 @@ export interface Ground {
 
 const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 
-/** Seven waves, so the edge reads neither as an oval nor as a cut shape. */
+/** Many waves, so the edge reads neither as an oval nor as a cut shape. */
 function edge(g: Ground, k: number, rough: number): TilePt[] {
   const n = 180;
   const wave = (a: number, f: number) => Math.sin(a * f + noise(g.seed * 1.3 + f) * 6.28);

@@ -13,7 +13,6 @@ import { reliefOps, trace, type SurfaceOp } from "./surface";
 
 export interface WornPath {
   kind: "lane" | "footpath" | "stones" | "decks";
-  /** The way's centre line in iso pixels; a lane's stops at the paving. */
   pts: Pt[];
   /** 0..1, how bare the earth is. */
   wear: number;

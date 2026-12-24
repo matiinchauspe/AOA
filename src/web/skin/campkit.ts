@@ -43,7 +43,6 @@ const onDisc = (axis: Axis, c: Pt, r: number, t: number): Pt => [c[0] + (axis ==
 const discPts = (axis: Axis, c: Pt, r: number, n = 18) => Array.from({ length: n }, (_, i) => onDisc(axis, c, r, (i / n) * Math.PI * 2));
 
 export interface Roll {
-  /** Tiles: x, y (the middle), long. Pixels: z (the centre line's height), r. */
   x: number;
   y: number;
   z: number;

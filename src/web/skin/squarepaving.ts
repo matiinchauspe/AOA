@@ -10,7 +10,6 @@ const px = (pts: readonly TilePt[]): Pt[] => pts.map((p) => iso(p.x, p.y));
 const polyOp = (polys: readonly (readonly Pt[])[], fill: string): SurfaceOp => ({ op: "poly", polys, fill });
 const polar = (a: number, r: number): TilePt => ({ x: Math.cos(a) * r, y: Math.sin(a) * r });
 
-// Chamfers every corner so a flag reads as hand-cut.
 function soften(pts: readonly Pt[], cut: number): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i < pts.length; i++) {
@@ -49,7 +48,7 @@ class Floor {
   }
 }
 
-// `joint` is half the gap: each of two neighbouring stones pulls back by it.
+// `joint` is half the gap: the neighbour pulls back by it too.
 function clipNearer(poly: TilePt[], at: TilePt, other: TilePt, joint: number): TilePt[] {
   const [nx, ny] = [other.x - at.x, other.y - at.y];
   const len = Math.hypot(nx, ny);
@@ -100,7 +99,7 @@ function tuft(at: TilePt, seed: number, size = 1): Pt[][] {
   });
 }
 
-// The two angles are where roads enter the Square.
+// The avenue's mouth and the east lane's; the lanes near -75° get none.
 function mouth(a: number, spare = 0): boolean {
   const off = (to: number) => Math.abs(Math.atan2(Math.sin(a - to), Math.cos(a - to)));
   return off(Math.PI / 4) < 0.13 + spare || off(-Math.PI / 4) < 0.2 + spare;
