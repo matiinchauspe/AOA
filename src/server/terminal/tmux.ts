@@ -39,12 +39,31 @@ function resolved(dir: string): string | undefined {
 /** A bare ";" stays unquoted: tmux reads it as the command separator. */
 const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
 
-/** Control mode runs commands from stdin, so a command costs a socket round trip, not a tmux process. */
-function controlClient(argv: string[], env: Record<string, string | undefined>) {
+/**
+ * Control mode runs commands from stdin, so a command costs a socket round trip, not a tmux process.
+ * tmux replies once per command, and how many run in a line depends on what `if-shell` finds and on
+ * where the line fails. So each request ends with a line that prints a marker, and owns every reply before it.
+ */
+export function controlClient(argv: string[], env: Record<string, string | undefined>) {
   const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env });
-  const pending: ((result: Result) => void)[] = [];
+  /** Only the reply to the client's own command line has no marker. */
+  const pending: { marker?: string; ok: boolean; out: string[]; settle: (result: Result) => void }[] = [];
   let alive = true;
-  const started = new Promise<Result>((resolve) => pending.push(resolve));
+  let requests = 0;
+  const started = new Promise<Result>((settle) => pending.push({ ok: true, out: [], settle }));
+
+  function reply(ok: boolean, lines: string[]) {
+    const request = pending[0];
+    if (!request) return;
+    const marked = request.marker !== undefined && lines.join("\n") === request.marker;
+    if (!marked) {
+      request.ok &&= ok;
+      request.out.push(...lines);
+      if (request.marker !== undefined) return;
+    }
+    pending.shift();
+    request.settle({ ok: request.ok, out: request.out.join("\n") });
+  }
 
   void (async () => {
     const decoder = new TextDecoder();
@@ -57,7 +76,7 @@ function controlClient(argv: string[], env: Record<string, string | undefined>) 
         if (block === undefined) {
           if (line.startsWith("%begin ")) block = [];
         } else if (line.startsWith("%end ") || line.startsWith("%error ")) {
-          pending.shift()?.({ ok: line.startsWith("%end "), out: block.join("\n") });
+          reply(line.startsWith("%end "), block);
           block = undefined;
         } else block.push(line);
       }
@@ -66,7 +85,7 @@ function controlClient(argv: string[], env: Record<string, string | undefined>) 
     .catch(() => {})
     .finally(() => {
       alive = false;
-      for (const settle of pending.splice(0)) settle({ ok: false, out: "" });
+      for (const { settle } of pending.splice(0)) settle({ ok: false, out: "" });
     });
 
   return {
@@ -76,14 +95,15 @@ function controlClient(argv: string[], env: Record<string, string | undefined>) 
     },
     run(args: string[]): Promise<Result> {
       if (!alive) return Promise.resolve({ ok: false, out: "" });
+      const marker = `aldea-reply-${++requests}`;
       try {
-        proc.stdin.write(`${args.map(quote).join(" ")}\n`);
+        proc.stdin.write(`${args.map(quote).join(" ")}\ndisplay-message -p ${marker}\n`);
         proc.stdin.flush();
       } catch {
         // The client can die between the check above and the write; its pipe then throws.
         return Promise.resolve({ ok: false, out: "" });
       }
-      return new Promise<Result>((resolve) => pending.push(resolve));
+      return new Promise<Result>((settle) => pending.push({ marker, ok: true, out: [], settle }));
     },
     kill: () => proc.kill(),
   };

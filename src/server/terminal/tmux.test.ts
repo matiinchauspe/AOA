@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:
 import { realpathSync, rmSync } from "node:fs";
 import { KEYS } from "../../terminal/keys";
 import type { TerminalHost, TerminalViewer, TerminalWindow } from "../../terminal/host";
-import { createTmuxHost } from "./tmux";
+import { controlClient, createTmuxHost } from "./tmux";
 
 // Its own tmux server: the human's default server and sessions are never touched.
 const socket = `aldea-test-${process.pid}`;
@@ -120,6 +120,30 @@ describe("tmux adapter", () => {
 
   test("an unknown window is refused", async () => {
     await expect(host.attach("@9999", { onData: () => {}, onExit: () => {} })).rejects.toThrow("no window");
+  });
+
+  test("attaching fails when the window goes before it is selected, and no byte reaches another window", async () => {
+    const other = await host.open({ name: "bystander", cwd: "/tmp", command: ECHO_BYTES });
+    const gone = await host.open({ name: "gone", cwd: "/tmp", command: "sleep 30" });
+    const shows = () => tmux("capture-pane", "-p", "-t", other.id);
+    await until(() => shows().includes("ready"), "the other program to start");
+    tmux("select-window", "-t", `aldea:${other.id}`);
+    const real = Bun.spawn;
+    const spawn = spyOn(Bun, "spawn").mockImplementation(((...args: Parameters<typeof real>) => {
+      // The window is still listed when attach looks for it, and dies before the viewer's session exists.
+      if ((args[0] as unknown as string[]).includes("-C")) tmux("kill-window", "-t", gone.id);
+      return real(...args);
+    }) as typeof real);
+    const attached = await watch(host, gone.id)
+      .catch((error: Error) => error)
+      .finally(() => spawn.mockRestore());
+    if (!(attached instanceof Error)) {
+      attached.viewer.write("stray");
+      await Bun.sleep(500);
+    }
+    expect(shows()).not.toContain("stray");
+    expect(attached).toBeInstanceOf(Error);
+    expect((attached as Error).message).toBe(`no window ${gone.id}`);
   });
 
   test("every key button reaches the program as the bytes a terminal sends", async () => {
@@ -356,5 +380,39 @@ describe("tmux adapter", () => {
     viewer.close();
     await until(() => viewerSessions() === before, "the viewer's session to go");
     expect(shown()).toBe(first.id);
+  });
+});
+
+describe("control client", () => {
+  async function connect() {
+    await host.open({ name: "controlled", cwd: "/tmp", command: "sleep 30" });
+    const env = { ...process.env, TERM: "xterm-256color", TMUX: undefined };
+    const client = controlClient(["tmux", "-L", socket, "-C", "attach-session", "-t", "=aldea", "-f", "no-output,ignore-size"], env);
+    closers.push(client.kill);
+    expect((await client.started).ok).toBe(true);
+    return client;
+  }
+  const print = (text: string) => ["display-message", "-p", text];
+
+  test("a request sent after a line of several commands gets its own answer", async () => {
+    const client = await connect();
+    const several = client.run([...print("one"), ";", ...print("two")]);
+    const nested = client.run(["if-shell", "-F", "1", "display-message -p three"]);
+    const after = client.run(print("mine"));
+    expect(await after).toEqual({ ok: true, out: "mine" });
+    expect(await several).toEqual({ ok: true, out: "one\ntwo" });
+    expect(await nested).toEqual({ ok: true, out: "three" });
+  });
+
+  test("a request fails when any of its commands fails, and the next one does not", async () => {
+    const client = await connect();
+    const last = client.run([...print("one"), ";", "select-window", "-t", "@9999"]);
+    const first = client.run(["select-window", "-t", "@9999", ";", ...print("never")]);
+    const nested = client.run(["if-shell", "-F", "1", "select-window -t @9999"]);
+    const after = client.run(print("mine"));
+    expect((await last).ok).toBe(false);
+    expect((await first).ok).toBe(false);
+    expect((await nested).ok).toBe(false);
+    expect(await after).toEqual({ ok: true, out: "mine" });
   });
 });
