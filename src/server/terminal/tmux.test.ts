@@ -52,6 +52,8 @@ async function watch(target: TerminalHost, windowId: string) {
   return { viewer, seen: () => output };
 }
 
+const viewerSessions = () => tmux("list-sessions", "-F", "#{session_name}").split("\n").filter((n) => n.startsWith("aldea-web-")).length;
+
 /** Raw mode and no echo: the program shows exactly the bytes that reached it, control bytes as ^X. */
 const ECHO_BYTES = `sh -c 'stty raw -echo; echo ready; cat -vt'`;
 
@@ -309,6 +311,7 @@ describe("tmux adapter", () => {
   test("closing a viewer scrolled up leaves the pane live for the next one", async () => {
     const window = await host.open({ name: "closed-up", cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
     const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}");
+    const before = viewerSessions();
     const first = await watch(host, window.id);
     await until(() => first.seen().includes("ready"), "the program to start");
     first.viewer.scroll(-20);
@@ -321,6 +324,7 @@ describe("tmux adapter", () => {
     second.viewer.close();
     await Bun.sleep(500);
     expect(inMode()).toBe("0");
+    expect(viewerSessions()).toBe(before);
   });
 
   test("closing leaves copy-mode even when the terminal exits before that step reaches tmux", async () => {
@@ -352,16 +356,36 @@ describe("tmux adapter", () => {
     expect(inMode()).toBe("0");
   });
 
-  test("a terminal that ends by itself takes its control client with it", async () => {
-    const window = await host.open({ name: "ends-alone", cwd: "/tmp", command: "sleep 30" });
+  /** Ends the terminal from tmux's side, as a detach or a crash would, with its pane in its history. */
+  async function endAlone(name: string, onExit: (viewer: TerminalViewer) => void) {
+    const window = await host.open({ name, cwd: "/tmp", command: "sleep 30" });
     const clients = () => tmux("list-clients", "-f", `#{==:#{window_id},${window.id}}`, "-F", "#{client_name} #{client_control_mode}").split("\n").filter(Boolean);
+    const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}");
     let exited = false;
-    const viewer = await host.attach(window.id, { onData: () => {}, onExit: () => (exited = true) });
+    const viewer = await host.attach(window.id, {
+      onData: () => {},
+      onExit: () => {
+        exited = true;
+        onExit(viewer);
+      },
+    });
     closers.push(viewer.close);
     await until(() => clients().length === 2, "the terminal and its control client");
-    const terminal = clients().find((line) => line.endsWith(" 0"))!;
-    tmux("detach-client", "-t", terminal.split(" ")[0]!);
-    await until(() => exited && clients().length === 0, "both clients to go");
+    viewer.scroll(-1);
+    await until(() => inMode() === "1", "the pane to enter its history");
+    tmux("detach-client", "-t", clients().find((line) => line.endsWith(" 0"))!.split(" ")[0]!);
+    await until(() => exited, "the terminal to exit");
+    return { clients, inMode };
+  }
+
+  test("a terminal that ends by itself takes its control client with it", async () => {
+    const { clients } = await endAlone("ends-alone", () => {});
+    await until(() => clients().length === 0, "both clients to go");
+  });
+
+  test("closing a terminal that has just ended by itself still leaves copy-mode", async () => {
+    const { inMode } = await endAlone("ends-then-closes", (viewer) => viewer.close());
+    await until(() => inMode() === "0", "the pane to leave its history");
   });
 
   test("scrolling down on a live pane does not enter history", async () => {
@@ -412,7 +436,6 @@ describe("tmux adapter", () => {
     await until(() => tmux("list-clients", "-t", "=aldea").length > 0, "the human's client");
     expect(shown()).toBe(first.id);
 
-    const viewerSessions = () => tmux("list-sessions", "-F", "#{session_name}").split("\n").filter((n) => n.startsWith("aldea-web-")).length;
     const before = viewerSessions();
     const { viewer } = await watch(host, second.id);
     await until(() => viewerSessions() === before + 1, "the viewer's session");
