@@ -345,7 +345,8 @@ export function beastAt(b: Beast, t: number): Seen {
   if (tr.still < 1.1) return at({ kind: "stand", step: 0 });
   if (tr.left < 1.8 && roll < 0.45) return at({ kind: "alert", step: 0 });
   if (b.sp === "hare" && roll > 0.7) return at({ kind: "stand", step: 0 });
-  return at({ kind: "graze", step: Math.floor(tr.still * 1.3 + b.seed) % 4 });
+  const beat = Math.floor(tr.still * 1.3 + b.seed) % GRAZE_BOB.length;
+  return at({ kind: "graze", step: beat < 0 ? beat + GRAZE_BOB.length : beat });
 }
 
 /** Reduced motion: the same place, never mid-stride. */
