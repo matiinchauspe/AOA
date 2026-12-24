@@ -2,7 +2,7 @@ import { drawBuilding } from "./buildings";
 import type { Camera, Size } from "./camera";
 import { drawFarFigure, drawFigure } from "./figure";
 import { drawForge, drawLeanTo, drawPlaque } from "./forge";
-import type { GroundBake } from "./ground";
+import type { Grounds } from "./ground";
 import { iso } from "./iso";
 import { drawLampPost } from "./lamppost";
 import { drawScaffold, drawLevelUpLabel } from "./levelup";
@@ -30,7 +30,7 @@ export interface Painter {
   size: Size;
   dpr: number;
   camera: Camera;
-  bake: GroundBake;
+  grounds: Grounds;
   /** Absent until Pixi has started. */
   engine?: WorldEngine;
 }
@@ -100,7 +100,7 @@ export function partsOf(item: Extract<WorldItem, { kind: "wind" }>): Part[] {
   return [{ ...parts.shade, late }, { ...parts.body, late, turn: { x, y, angle: lean } }];
 }
 
-export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake, engine }: Painter) {
+export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, grounds, engine }: Painter) {
   if (!engine) return;
   const zoom = camera.zoom;
   const world = { scale: dpr * zoom, e: dpr * (size.width / 2 - camera.x * zoom), f: dpr * (size.height / 2 - camera.y * zoom) };
@@ -108,7 +108,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
   const glows = list.items.some((item) => item.kind === "lamps") ? lamps : undefined;
   const { items } = list;
   const ground = items.find((item): item is GroundItem => item.kind === "ground");
-  const surface = ground && bake.ensure(ground.key, (g) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields, ground.texture, ground.trees));
+  const terrain = ground && grounds.ensure(ground.key, ground.trees, (g, trees) => paintGround(g, ground.frame, ground.radius, ground.village, ground.fields, ground.texture, trees));
   const painted = engine.paintFrame({
     items,
     lamps,
@@ -117,7 +117,7 @@ export function paintScene(ctx: Ctx, list: SceneList, { size, dpr, camera, bake,
     size,
     width: ctx.canvas.width,
     height: ctx.canvas.height,
-    terrain: surface ? { canvas: surface, version: bake.version } : undefined,
+    terrain,
     clouds: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr],
     draw: (c, item) => ("slot" in item ? drawSkyItem(c, item, size) : paintItem(c, item, glows)),
     keyOf: (item) => ("slot" in item ? undefined : stillKeyOf(item)),

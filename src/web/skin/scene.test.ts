@@ -10,7 +10,7 @@ import * as wildpaint from "./wildpaint";
 import { skyAt } from "./daylight";
 import type { Draw2D } from "./draw2d";
 import { baseOf, isNative, type WorldEngine } from "./engine";
-import { GroundBake } from "./ground";
+import { Grounds } from "./ground";
 import { BADGE_AT } from "./clusters";
 import { arrange, overlap, RANK, type Box } from "./declutter";
 import { drawVillage } from "./scene";
@@ -197,12 +197,14 @@ describe("ambient life allocates nothing per frame", () => {
       made++;
       return { width: 0, height: 0, getContext: () => recorder().ctx, addEventListener() {} } as unknown as HTMLCanvasElement;
     };
-    const bake = new GroundBake(canvas);
+    const waiting: (() => void)[] = [];
+    const grounds = new Grounds(canvas, (run) => waiting.push(run));
     const engine = stubEngine();
     for (const now of [0, 4000, 9000, 70000]) {
-      drawVillage(recorder().ctx, village, { open: new Map(), now }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, engine, labels });
+      drawVillage(recorder().ctx, village, { open: new Map(), now }, { size: SIZE, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), grounds, engine, labels });
+      for (const run of waiting.splice(0)) run();
     }
-    expect(made).toBeLessThanOrEqual(1);
+    expect(made).toBe(2);
   });
 });
 
@@ -608,10 +610,19 @@ describe("wind, dust and flags are decoration that moves", () => {
     }
   });
 
-  test("while the trees sway the ground is baked without them, and from step 1 it carries them again", () => {
-    const keyOf = (items: SceneItem[]) => (ground(items) as { key: string }).key;
-    expect(keyOf(at(0))).toEndWith("|bare");
-    for (const step of [1, 3, 5]) expect(keyOf(at(step))).not.toEndWith("|bare");
+  test("no quality step changes the ground's key", () => {
+    for (const zoom of [0.25, 0.45, 1.6]) {
+      for (const state of [{}, { still: true }]) {
+        const key = (step: number) => (ground(at(step, state, zoom)) as { key: string }).key;
+        for (const step of [1, 2, 3, 4, 5]) expect(key(step)).toBe(key(0));
+      }
+    }
+  });
+
+  test("while the trees sway the ground is the one without them, and from step 1 the one that carries them", () => {
+    const carries = (step: number) => (ground(at(step)) as { trees: boolean }).trees;
+    expect(carries(0)).toBe(false);
+    for (const step of [1, 3, 5]) expect(carries(step)).toBe(true);
   });
 
   test("a tree leans in the wind, and not at all when the camera is far", () => {

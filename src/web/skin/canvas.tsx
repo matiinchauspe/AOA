@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, 
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { weatherAt, type Weather } from "./weather";
 import { layerOf, type WorldEngine } from "./engine";
-import { GroundBake } from "./ground";
+import { Grounds } from "./ground";
 import { apprenticeSpots, footprintOf, FORGE_BODY, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
 import { TRIBELESS } from "./colors";
@@ -58,6 +58,8 @@ const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".
 
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
+/** Clear of the hitch the layout change itself makes, and before a map that just loaded can take its first quality step. */
+const SPARE_GROUND_MS = 1_000;
 /** A timer fired exactly one pace after a frame lands just past its vsync and waits a whole extra frame for the next. */
 const EARLY_MS = 4;
 /** Enough to average the clock's jitter out, and too few to see the map stop. */
@@ -221,7 +223,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     hurried: true,
     learning: false,
   });
-  const bake = useRef<GroundBake>(undefined);
+  const grounds = useRef<Grounds>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
   callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
@@ -292,7 +294,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     const canvas = ref.current;
     if (!canvas) return;
     const state = live.current;
-    bake.current ??= new GroundBake(() => document.createElement("canvas"));
+    grounds.current ??= new Grounds(() => document.createElement("canvas"), (run) => setTimeout(run, SPARE_GROUND_MS));
     const layer = layerOf(location.search);
     let engine: WorldEngine | undefined;
     let unmounted = false;
@@ -390,7 +392,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
           camera,
           light,
           weather: spell,
-          bake: bake.current!,
+          grounds: grounds.current!,
           engine,
           layer,
           shown,

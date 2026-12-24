@@ -24,7 +24,7 @@ export function groundFrame(bounds: Rect): GroundFrame {
 type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
 
 /**
- * Holds the baked ground in a single canvas. Allocating a new multi-megapixel canvas per layout
+ * Holds a baked ground in a single canvas. Allocating a new multi-megapixel canvas per layout
  * change exhausted GPU memory in the prototype and lost the main context, so this one is created
  * once, never resized, and repainted in place.
  */
@@ -64,5 +64,33 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
       this.stale = true;
     });
     return surface;
+  }
+}
+
+/**
+ * The ground with its trees and without, a canvas each. `later` runs the one the map is not showing, so that changing
+ * between them when the map is already short of time repaints nothing.
+ */
+export class Grounds<S extends Surface = HTMLCanvasElement> {
+  private readonly bare: GroundBake<S>;
+  private readonly wooded: GroundBake<S>;
+  private key: string | undefined;
+
+  constructor(create: () => S, private readonly later: (run: () => void) => void) {
+    this.bare = new GroundBake(create);
+    this.wooded = new GroundBake(create);
+  }
+
+  ensure(key: string, trees: boolean, paint: (ctx: CanvasRenderingContext2D, trees: boolean) => void): { canvas: S; version: number } | undefined {
+    const bake = trees ? this.wooded : this.bare;
+    const canvas = bake.ensure(key, (ctx) => paint(ctx, trees));
+    if (this.key !== key) {
+      this.key = key;
+      const other = trees ? this.bare : this.wooded;
+      this.later(() => {
+        if (this.key === key) other.ensure(key, (ctx) => paint(ctx, !trees));
+      });
+    }
+    return canvas && { canvas, version: bake.version };
   }
 }

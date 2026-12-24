@@ -1,5 +1,5 @@
 import type { WorldEngine } from "./engine";
-import type { GroundBake } from "./ground";
+import type { Grounds } from "./ground";
 import { onLayer, type Layer } from "./layers";
 import { sceneList, type Frame, type Picks, type SceneState } from "./scenelist";
 import { paintScene } from "./scenepaint";
@@ -9,7 +9,7 @@ export { SIGN_INK } from "./welcomeboard";
 
 export interface View extends Frame {
   dpr: number;
-  bake: GroundBake;
+  grounds: Grounds;
   engine?: WorldEngine;
   layer?: Layer;
 }

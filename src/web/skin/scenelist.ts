@@ -646,7 +646,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   }
 
   const items: SceneItem[] = sky.filter((item) => item.slot === "sky");
-  items.push(world({ kind: "ground", space: "world", key: swaying ? `${key}|bare` : key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod, trees: !swaying }));
+  items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod, trees: !swaying }));
   const worn = wornPaths(village);
   if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
