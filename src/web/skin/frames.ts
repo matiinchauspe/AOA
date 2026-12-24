@@ -72,9 +72,8 @@ export interface Meter {
   level: number;
   /** Frames still to ignore: the page is still loading. */
   warm: number;
-  /** The screen's own gap between frames, as far as it is known. */
   refresh: number;
-  /** Every frame of the last window missed, so the screen may be slower than believed. */
+  /** Nearly every frame of the last window missed, so the screen may be slower than believed. */
   doubt: boolean;
   doubted: number;
   frames: number;
@@ -82,27 +81,22 @@ export interface Meter {
   /** Slow frames whose own script fit in a refresh: the GPU held them. */
   drawn: number;
   total: number;
-  /** Frames in a row that the pace's timer asked for, not a gesture or a walk. */
   paced: number;
-  /** When the last slow window ended, or the last step came back. */
   since: number;
   patience: number;
-  /** When the camera last moved, until that gesture counts as over. */
   gesture: number | undefined;
-  /** The last change gave a step back, too lately to know that it fits. */
   restored: boolean;
 }
 
 /**
  * `at` is the vsync the frame was drawn at, `ms` runs from there to the next one, and `busy` to the end of its script.
- * `due` is how long the pace leaves before the next frame drawn, 0 when that is the very next vsync.
+ * `due` is the wait the frame is judged against; 0 holds it to the very next vsync.
  */
 export interface Measured {
   at: number;
   ms: number;
   busy: number;
   due: number;
-  /** The camera moved since the frame before. */
   moved: boolean;
 }
 
@@ -116,9 +110,8 @@ const PATIENCE_MS = 2_000;
 const MAX_PATIENCE_MS = 16_000;
 /** Between paced frames there is time to spare, so trying a step again costs nobody a frame. */
 const MAX_PACED_PATIENCE_MS = 4_000;
-/** A step that has stayed back this long fits, and clears what earlier failures cost. */
 const PROVEN_MS = 8_000;
-/** After this many paced frames the gesture is over, and the slow frames it left must not take a step at rest. */
+/** Slow frames a gesture left in the window must not take a step once the map is at rest. */
 const SETTLED_FRAMES = 6;
 /** Longer than the pause between two notches of a slow wheel. */
 const GESTURE_OVER_MS = 300;

@@ -131,11 +131,9 @@ interface Live {
   asleep: number | undefined;
   meter: Meter;
   follow: number;
-  /** The camera of the last frame drawn. */
   drawnAt: Camera | undefined;
-  /** Something other than the pace's timer wants the next frame, so it is due at the very next vsync. */
+  /** The next frame was not asked for by the pace's timer, so it is judged against a single refresh. */
   hurried: boolean;
-  /** Frames pass undrawn while the screen's own refresh is learnt. */
   learning: boolean;
 }
 

@@ -109,7 +109,6 @@ const JS_SLOW = { ms: REFRESH * 2, busy: REFRESH * 1.8 };
 
 const READY: Meter = { ...FULL, warm: 0, refresh: REFRESH };
 
-/** Draws one frame after another, each starting where the wait for the next one was due. */
 class Run {
   at = 0;
   constructor(
@@ -120,7 +119,6 @@ class Run {
     this.meter = metered(this.meter, { at: this.at, due, moved, ...took }, this.dpr);
     this.at += Math.max(took.ms, due);
   }
-  /** Runs for `ms`, every frame on time but for the share `missed` picks out; returns the ms it took to reach `level`. */
   until(level: number, within: number, { due = 0, took = (_: number): { ms: number; busy: number } => ON_TIME } = {}): number {
     const from = this.at;
     for (let i = 0; this.at - from < within; i++) {
@@ -338,7 +336,6 @@ describe("every step taken comes back once the map runs smoothly", () => {
     expect(run.meter.level).toBe(0);
   });
 
-  /** Runs `ms` of frames the map cannot draw in time; returns how often it stopped to learn the refresh. */
   const stops = (run: Run, ms: number, took: { ms: number; busy: number }, refresh: number) => {
     let count = 0;
     for (const end = run.at + ms; run.at < end; ) {
