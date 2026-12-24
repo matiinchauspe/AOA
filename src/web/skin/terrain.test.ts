@@ -6,7 +6,7 @@ import { islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { groundFeatures } from "./roads";
 import type { Draw2D } from "./draw2d";
-import { forestPlan, tree } from "./terrain";
+import { forestPlan, treeBody, treeShade } from "./terrain";
 
 const village = (n: number): Village =>
   buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
@@ -63,7 +63,9 @@ describe("a tree's form", () => {
         return true;
       },
     });
-    tree(ctx as unknown as Draw2D, x, y, 1, kind);
+    const tree = { x, y, size: 1, kind };
+    treeShade(ctx as unknown as Draw2D, tree);
+    treeBody(ctx as unknown as Draw2D, tree);
     return log;
   };
   const filled = (log: { op: string }[], op: string) => log.filter((c) => c.op === op).length;

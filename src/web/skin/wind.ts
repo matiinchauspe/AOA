@@ -3,7 +3,7 @@ const STEP = 1 / 320;
 
 export const GUST_MEAN = 0.65;
 
-/** Shared by trees, reeds, smoke, dust and flags. `along` is a tile's x + y, so a gust crosses the map as a front. */
+/** `along` is a tile's x + y, so a gust crosses the map as a front. */
 export function gustAt(seconds: number, along: number): number {
   const g = GUST_MEAN + 0.35 * Math.sin(seconds * 0.37 - along * 0.05) + 0.2 * Math.sin(seconds * 1.1 + 2 - along * 0.12);
   return Math.min(1.2, Math.max(0.1, g));

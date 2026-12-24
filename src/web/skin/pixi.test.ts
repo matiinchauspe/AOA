@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Color } from "pixi.js";
-import { clearOf, readsBack } from "./pixi";
+import { Color, SchedulerSystem } from "pixi.js";
+import { clearOf, keepHouse, readsBack, restHousekeeping } from "./pixi";
 import type { SceneItem } from "./scenelist";
 
 describe("clearOf", () => {
@@ -30,5 +30,33 @@ describe("readsBack", () => {
   test("clouds without a hue, or no clouds, keep the frame one pass", () => {
     expect(readsBack([tint, clouds()])).toBe(false);
     expect(readsBack([tint])).toBe(false);
+  });
+});
+
+describe("Pixi's housekeeping", () => {
+  test("asks the browser for no frame of its own, whenever a renderer starts, and runs when it is told to", async () => {
+    const asked = new Map<number, unknown>();
+    const page = globalThis as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
+    const before = { raf: page.requestAnimationFrame, cancel: page.cancelAnimationFrame };
+    page.requestAnimationFrame = (cb: unknown) => (asked.set(asked.size + 1, cb), asked.size);
+    page.cancelAnimationFrame = (id: number) => asked.delete(id);
+    const renderers = [new SchedulerSystem(), new SchedulerSystem()];
+    try {
+      const cleaned = [0, 0];
+      for (const [i, scheduler] of renderers.entries()) {
+        restHousekeeping();
+        scheduler.init();
+        scheduler.repeat(() => cleaned[i]!++, 0, false);
+      }
+      await Bun.sleep(2);
+      expect(cleaned).toEqual([0, 0]);
+      keepHouse();
+      expect(cleaned).toEqual([1, 1]);
+      expect(asked.size).toBe(0);
+    } finally {
+      for (const scheduler of renderers) scheduler.destroy();
+      page.requestAnimationFrame = before.raf;
+      page.cancelAnimationFrame = before.cancel;
+    }
   });
 });

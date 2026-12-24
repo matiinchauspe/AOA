@@ -12,7 +12,7 @@ export interface Liveliness {
   sinceAlert: number | undefined;
   /** Since the pointer last moved over the map, the human gave any input, or an agent walked or changed state. */
   sinceStir: number;
-  /** Lanterns lit: the far view's clouds, fountain and campfire move all night, where by day they freeze. */
+  /** Lanterns lit. Their glow holds still: this is here so the far view's clouds, fountain and campfire keep moving after dark. */
   lit: boolean;
   weathered: boolean;
   /** The owner line's dashes march. */
