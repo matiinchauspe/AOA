@@ -67,7 +67,7 @@ const toHex = (rgb: Rgb) => "#" + rgb.map((v) => Math.round(v).toString(16).padS
 export function shade(color: string, factor: number): string {
   const [r, g, b] = parseHex(color);
   const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * factor)));
-  return `rgb(${c(r)},${c(g)},${c(b)})`;
+  return toHex([c(r), c(g), c(b)]);
 }
 
 export function rgba(color: string, alpha: number): string {

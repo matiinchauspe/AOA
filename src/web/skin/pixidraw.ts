@@ -18,7 +18,9 @@ interface Sub {
   closed: boolean;
 }
 
-type Style = { color: number; alpha: number; fill?: undefined } | { fill: FillGradient; alpha: number; color?: undefined };
+type Style =
+  | { color: number; alpha: number; texture?: undefined; matrix?: undefined }
+  | { texture: Texture; matrix: Matrix; textureSpace: "global"; alpha: number; color?: undefined };
 type Line = Style & { width: number; cap: CanvasLineCap; join: CanvasLineJoin };
 
 type Cmd =
@@ -37,6 +39,15 @@ interface Piece {
   frame: number;
 }
 
+/** A gradient's colours, baked. Where each item puts them travels in its `matrix`, so items that move share one. */
+interface Ramp {
+  kind: "linear" | "radial";
+  texture: Texture;
+  /** From the texture's pixels to a gradient of length, or outer radius, 1. */
+  unit: Matrix;
+  frame: number;
+}
+
 interface Held {
   nodes: Node[];
   root: Container;
@@ -46,7 +57,7 @@ interface Held {
 interface Memo {
   held: Held;
   flat: number;
-  gradients: string[];
+  ramps: Ramp[];
   pieces: Piece[];
 }
 
@@ -60,8 +71,10 @@ interface Keep {
 
 export const LATE_REDRAWS = 24;
 
-/** Several times what a busy scene paints in one frame, so a steady scene never empties the cache every frame. */
+/** Several times a busy frame's distinct colours, so a steady scene does not empty the cache every frame. */
 export const COLOR_LIMIT = 8192;
+
+export const RAMP_LIMIT = 96;
 
 interface Run {
   group: Container;
@@ -167,12 +180,13 @@ export class PixiDraw implements Draw2D {
   private readonly held = new Map<number, Held[]>();
   private kept: Container[] = [];
   private readonly runs = new Map<Container, Run>();
-  private readonly gradients = new Map<string, { gradient: FillGradient; frame: number }>();
+  private readonly ramps = new Map<string, Ramp>();
+  private readonly spare = { linear: [] as Texture[], radial: [] as Texture[] };
   private readonly words = new Map<string, { texture: Texture; frame: number }>();
   private readonly images = new Map<HTMLCanvasElement, Texture>();
   private readonly memos = new Map<string, Memo>();
   private readonly pieces = new Map<string, Piece>();
-  private recording: { gradients: string[]; pieces: Piece[]; volatile: boolean } | undefined;
+  private recording: { ramps: Ramp[]; pieces: Piece[]; volatile: boolean } | undefined;
   private measurer: CanvasRenderingContext2D | undefined;
 
   begin() {
@@ -201,8 +215,9 @@ export class PixiDraw implements Draw2D {
     if (this.words.size > 400) {
       for (const [key, word] of this.words) if (word.frame !== this.frame) word.texture.destroy(true), this.words.delete(key);
     }
-    if (this.gradients.size > 96) {
-      for (const [key, held] of this.gradients) if (held.frame !== this.frame) held.gradient.destroy(), this.gradients.delete(key);
+    // Set aside, never destroyed: Pixi binds a large `Graphics`'s textures in groups it caches for good.
+    if (this.ramps.size > RAMP_LIMIT) {
+      for (const [key, ramp] of this.ramps) if (ramp.frame !== this.frame) this.spare[ramp.kind].push(ramp.texture), this.ramps.delete(key);
     }
   }
 
@@ -244,10 +259,7 @@ export class PixiDraw implements Draw2D {
     if (memo && (memo.flat === this.flat || (stepOff && ++this.redrawn > LATE_REDRAWS))) {
       memo.held.frame = this.frame;
       pose(memo.held.root, turn);
-      for (const name of memo.gradients) {
-        const gradient = this.gradients.get(name);
-        if (gradient) gradient.frame = this.frame;
-      }
+      for (const ramp of memo.ramps) ramp.frame = this.frame;
       for (const piece of memo.pieces) piece.frame = this.frame;
       this.kept.push(memo.held.root);
       return;
@@ -255,7 +267,7 @@ export class PixiDraw implements Draw2D {
     const nodes: Node[] = [];
     this.item = this.target = nodes;
     this.g = undefined;
-    const recording = key === undefined ? undefined : { gradients: [], pieces: [], volatile: false };
+    const recording = key === undefined ? undefined : { ramps: [], pieces: [], volatile: false };
     this.recording = recording;
     try {
       draw(this);
@@ -281,7 +293,7 @@ export class PixiDraw implements Draw2D {
       segment.addChild(root);
     }
     pose(held.root, turn);
-    if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, gradients: recording.gradients, pieces: recording.pieces });
+    if (key !== undefined && recording && !recording.volatile) this.memos.set(key, { held, flat: this.flat, ramps: recording.ramps, pieces: recording.pieces });
   }
 
   /**
@@ -318,12 +330,13 @@ export class PixiDraw implements Draw2D {
     for (const { texture } of this.words.values()) texture.destroy(true);
     for (const texture of this.images.values()) texture.destroy(true);
     this.images.clear();
-    for (const { gradient } of this.gradients.values()) gradient.destroy();
+    for (const { texture } of this.ramps.values()) texture.destroy(true);
+    for (const texture of [...this.spare.linear.splice(0), ...this.spare.radial.splice(0)]) texture.destroy(true);
     for (const { context } of this.pieces.values()) context.destroy();
     this.pieces.clear();
     this.held.clear();
     this.words.clear();
-    this.gradients.clear();
+    this.ramps.clear();
   }
 
   save() {
@@ -769,40 +782,54 @@ export class PixiDraw implements Draw2D {
       const { color, alpha } = colorOf(paint);
       return { color, alpha: alpha * this.globalAlpha };
     }
-    return { fill: this.gradientOf(paint as StopGradient), alpha: this.globalAlpha };
+    return this.gradientOf(paint as StopGradient);
   }
 
-  private gradientOf({ kind, args, stops }: StopGradient): FillGradient {
-    const m = this.m;
-    const key = `${kind}|${args.join(",")}|${m.map((v) => v.toFixed(3)).join(",")}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
-    this.recording?.gradients.push(key);
-    const known = this.gradients.get(key);
-    if (known) {
-      known.frame = this.frame;
-      return known.gradient;
+  private gradientOf({ kind, args, stops }: StopGradient): Style {
+    const at = (i: number) => apply(this.m, args[i]!, args[i + 1]!);
+    let ramp: Ramp;
+    let place: Matrix;
+    if (kind === "linear") {
+      const [[x0, y0], [x1, y1]] = [at(0), at(2)];
+      ramp = this.rampOf(kind, stops);
+      place = new Matrix(x1 - x0, y1 - y0, y0 - y1, x1 - x0, x0, y0);
+    } else {
+      const [[ix, iy], [x, y]] = [at(0), at(3)];
+      const r = args[5]! * scaleOf(this.m);
+      ramp = this.rampOf(kind, stops, [(ix - x) / r, (iy - y) / r, args[2]! / args[5]!]);
+      place = new Matrix(r, 0, 0, r, x, y);
     }
-    let held: FillGradient;
-    {
+    return { texture: ramp.texture, matrix: place.append(ramp.unit), textureSpace: "global", alpha: this.globalAlpha };
+  }
+
+  /** `inner` is a radial one's inner circle, measured against its outer one. */
+  private rampOf(kind: Ramp["kind"], stops: StopGradient["stops"], inner: readonly [x: number, y: number, r: number] = [0, 0, 0]): Ramp {
+    const [x, y, r] = inner.map((v) => Number(v.toFixed(3))) as [number, number, number];
+    const key = `${kind}|${x}|${y}|${r}|${stops.map((s) => `${s.offset}${s.color}`).join(";")}`;
+    let ramp = this.ramps.get(key);
+    if (!ramp) {
       const colorStops = stops.map(({ offset, color }) => ({ offset, color }));
-      if (kind === "linear") {
-        const [start, end] = [apply(m, args[0]!, args[1]!), apply(m, args[2]!, args[3]!)];
-        held = new FillGradient({ type: "linear", start: { x: start[0], y: start[1] }, end: { x: end[0], y: end[1] }, colorStops, textureSpace: "global" });
-      } else {
-        const [center, outer] = [apply(m, args[0]!, args[1]!), apply(m, args[3]!, args[4]!)];
-        const s = scaleOf(m);
-        held = new FillGradient({
-          type: "radial",
-          center: { x: center[0], y: center[1] },
-          innerRadius: args[2]! * s,
-          outerCenter: { x: outer[0], y: outer[1] },
-          outerRadius: args[5]! * s,
-          colorStops,
-          textureSpace: "global",
-        });
+      const baked = new FillGradient(
+        kind === "linear"
+          ? { type: kind, start: { x: 0, y: 0 }, end: { x: 1, y: 0 }, colorStops, textureSpace: "global" }
+          : { type: kind, center: { x, y }, innerRadius: r, outerCenter: { x: 0, y: 0 }, outerRadius: 1, colorStops, textureSpace: "global" },
+      );
+      baked.buildGradient();
+      const unit = baked.transform;
+      let { texture } = baked;
+      const spare = this.spare[kind].pop();
+      if (spare) {
+        spare.source.resource = texture.source.resource;
+        spare.source.update();
+        texture.destroy(true);
+        texture = spare;
       }
+      ramp = { kind, texture, unit, frame: this.frame };
+      this.ramps.set(key, ramp);
     }
-    this.gradients.set(key, { gradient: held, frame: this.frame });
-    return held;
+    ramp.frame = this.frame;
+    this.recording?.ramps.push(ramp);
+    return ramp;
   }
 }
 
@@ -878,7 +905,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length 
 
 const samePolys = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]) => a.length === b.length && a.every((pts, i) => sameNumbers(pts, b[i]!));
 
-const sameStyle = (a: Style, b: Style) => a.color === b.color && a.alpha === b.alpha && a.fill === b.fill;
+const sameStyle = (a: Style, b: Style) => a.color === b.color && a.alpha === b.alpha && a.texture === b.texture && (a.matrix === b.matrix || (!!a.matrix && !!b.matrix && a.matrix.equals(b.matrix)));
 
 function sameCmd(a: Cmd, b: Cmd): boolean {
   if (a.k === "fill") return b.k === "fill" && sameStyle(a.style, b.style) && samePolys(a.polys, b.polys);
@@ -919,10 +946,9 @@ function trace(cmds: readonly Cmd[], g: GraphicsContext) {
   for (const cmd of cmds) {
     if (cmd.k === "fill") {
       for (const pts of cmd.polys) g.poly(pts, true);
-      // Copied: Pixi writes a gradient's colour back into the style, and `same` would then never match.
-      g.fill({ ...cmd.style });
+      g.fill(cmd.style);
     } else if (cmd.k === "rect") {
-      g.rect(...cmd.rect).fill({ ...cmd.style });
+      g.rect(...cmd.rect).fill(cmd.style);
     } else {
       cmd.polys.forEach((pts, i) => g.poly(pts, cmd.closed[i]));
       g.stroke({ ...cmd.line, miterLimit: 10 });
