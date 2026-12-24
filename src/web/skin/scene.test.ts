@@ -598,34 +598,20 @@ describe("wind, dust and flags are decoration that moves", () => {
   const trees = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "wind" ? [item] : []));
   const ground = (items: SceneItem[]) => items.find((item) => item.kind === "ground");
 
-  test("the dust a walker raises is decoration, dropped from step 1", () => {
-    const dust = (step: number) => at(step, { walks }).filter((item) => item.kind === "dust");
-    expect(dust(0).length).toBeGreaterThan(0);
-    for (const item of dust(0)) expect(item.role === "decoration" && item.step).toBe(1);
-    for (const step of [1, 2, 3, 4, 5]) expect(dust(step)).toHaveLength(0);
-  });
-
-  test("no quality step changes the ground's key, so none repaints it", () => {
-    for (const zoom of [0.25, 0.45, 1.6]) {
-      for (const state of [{}, { still: true }]) {
-        const key = (step: number) => (ground(at(step, state, zoom)) as { key: string }).key;
-        for (const step of [1, 2, 3, 4, 5]) expect(key(step)).toBe(key(0));
-      }
+  test("the trees that sway and the dust a walker raises are decoration, dropped from step 1", () => {
+    const full = at(0, { walks });
+    for (const kind of ["wind", "dust"] as const) {
+      const found = full.filter((item) => item.kind === kind);
+      expect(found.length).toBeGreaterThan(0);
+      for (const item of found) expect(item.role === "decoration" && item.step).toBe(1);
+      for (const step of [1, 2, 3, 4, 5]) expect(at(step, { walks }).some((item) => item.kind === kind)).toBe(false);
     }
   });
 
-  test("the same trees and reeds are drawn at every step, and from step 1 they hold still whatever the hour", () => {
-    const standing = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "wind" || item.kind === "reeds" ? [item.kind === "wind" ? item.tree : item.reeds] : []));
-    const full = standing(at(0));
-    expect(full.length).toBeGreaterThan(0);
-    for (const step of [1, 2, 3, 4, 5]) {
-      for (const ms of [0, 1300, 5100]) {
-        const items = at(step, { now: NOON + ms });
-        expect(standing(items)).toEqual(full);
-        expect(trees(items).every((item) => item.lean === 0)).toBe(true);
-        expect(items.every((item) => item.kind !== "reeds" || item.seconds === undefined)).toBe(true);
-      }
-    }
+  test("while the trees sway the ground is baked without them, and from step 1 it carries them again", () => {
+    const keyOf = (items: SceneItem[]) => (ground(items) as { key: string }).key;
+    expect(keyOf(at(0))).toEndWith("|bare");
+    for (const step of [1, 3, 5]) expect(keyOf(at(step))).not.toEndWith("|bare");
   });
 
   test("a tree leans in the wind, and not at all when the camera is far", () => {
@@ -677,10 +663,13 @@ describe("wind, dust and flags are decoration that moves", () => {
     expect(at(0).flatMap((item) => (item.kind === "marks" ? item.marks : [])).some((mark) => mark.wave)).toBe(true);
   });
 
-  test("the reeds sway close up", () => {
-    const reeds = at(0).flatMap((item) => (item.kind === "reeds" ? [item] : []));
-    expect(reeds.length).toBeGreaterThan(0);
-    expect(reeds.every((item) => item.seconds !== undefined)).toBe(true);
+  test("a lake's reeds are drawn live as decoration of step 1, and baked into the ground from there on", () => {
+    const reeds = (items: SceneItem[]) => items.flatMap((item) => (item.kind === "reeds" ? [item] : []));
+    const full = reeds(at(0));
+    expect(full.length).toBeGreaterThan(0);
+    for (const item of full) expect(item.role === "decoration" && item.step).toBe(1);
+    for (const step of [1, 2, 3, 4, 5]) expect(reeds(at(step))).toHaveLength(0);
+    expect(full.every((item) => item.seconds !== undefined)).toBe(true);
   });
 
   test("the reeds stand straight when the camera is far or motion is reduced", () => {

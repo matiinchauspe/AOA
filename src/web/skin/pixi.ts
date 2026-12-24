@@ -104,16 +104,13 @@ class PixiEngine implements WorldEngine {
     this.frame.addChild(this.tinted);
     let into = this.tinted;
     let segment: Space | undefined;
-    let wood = false;
     let night = false;
     let tint = new Color(0xffffff);
     for (const item of frame.items) {
       if (!isNative(item)) {
         const space = spaceOf(item);
-        const woods = item.kind === "wind" || item.kind === "reeds";
-        if (space !== segment || woods !== wood) into.addChild(this.draw.open(baseOf(space, world, dpr)));
+        if (space !== segment) into.addChild(this.draw.open(baseOf(space, world, dpr)));
         segment = space;
-        wood = woods;
         night ||= item.kind === "night";
         const parts = frame.partsOf?.(item);
         if (parts) for (const { draw, key, turn, late } of parts) this.draw.paint(draw, key, { turn, late, batched: true });

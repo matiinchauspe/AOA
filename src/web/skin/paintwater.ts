@@ -212,12 +212,13 @@ export function drawReeds(ctx: Draw2D, reeds: readonly Reed[], seconds?: number)
   }
 }
 
-/** Baked into the ground without its reeds, which are drawn live. */
-export function paintLake(ctx: Draw2D, lake: Lake) {
+/** Baked into the ground; the wind item draws the reeds live, so it passes `reeds` false. */
+export function paintLake(ctx: Draw2D, lake: Lake, reeds = true) {
   const seed = Math.round(lake.at.x * 31 + lake.at.y * 17);
   const n = lake.big ? 96 : 72;
   const [cx, cy] = at(lake.at);
   ctx.save();
+  // Reeds stand taller than the ellipse, so they are drawn after the clip.
   ctx.beginPath();
   ctx.ellipse(cx, cy, lake.reach * 32 * Math.SQRT2, lake.reach * 16 * Math.SQRT2, 0, 0, Math.PI * 2);
   ctx.clip();
@@ -227,4 +228,5 @@ export function paintLake(ctx: Draw2D, lake: Lake) {
   for (const land of lake.land) paintLand(ctx, lake, land, seed);
   paintPads(ctx, lake, seed);
   ctx.restore();
+  if (reeds) drawReeds(ctx, reedsOf(lake));
 }

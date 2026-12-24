@@ -94,7 +94,7 @@ function paintFalls(ctx: Draw2D, river: River, R: number) {
   }
 }
 
-export function paintRiver(ctx: Draw2D, village: Village) {
+export function paintRiver(ctx: Draw2D, village: Village, reeds: boolean) {
   const river = riverOf(village);
   const R = islandRadius(village);
   const line = onTop(river.line, R);
@@ -134,6 +134,7 @@ export function paintRiver(ctx: Draw2D, village: Village) {
   });
   ctx.restore();
   paintFalls(ctx, river, R);
+  if (reeds) for (const stretch of riverReedsOf(village)) drawReeds(ctx, stretch.reeds);
 }
 
 export interface ReedStretch {
