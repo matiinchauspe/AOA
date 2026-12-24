@@ -105,7 +105,11 @@ export function controlClient(argv: string[], env: Record<string, string | undef
       }
       return new Promise<Result>((settle) => pending.push({ marker, ok: true, out: [], settle }));
     },
-    kill: () => proc.kill(),
+    kill() {
+      // A dying client still accepts a line on its stdin and loses it.
+      alive = false;
+      proc.kill();
+    },
   };
 }
 
@@ -188,8 +192,10 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         env,
         terminal: { cols: 120, rows: 30, data: (_terminal, bytes) => events.onData(bytes) },
       });
+      let closing = false;
       void proc.exited.then(() => {
-        control.kill();
+        // While closing, the control client still has to take the pane out of copy-mode.
+        if (!closing) control.kill();
         events.onExit();
       });
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
@@ -235,6 +241,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           });
         },
         close() {
+          closing = true;
           proc.kill();
           // The viewer session may already be gone, so the window id names the pane; queued so a pending
           // scroll cannot re-enter copy-mode after.

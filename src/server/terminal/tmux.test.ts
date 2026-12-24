@@ -323,6 +323,47 @@ describe("tmux adapter", () => {
     expect(inMode()).toBe("0");
   });
 
+  test("closing leaves copy-mode even when the terminal exits before that step reaches tmux", async () => {
+    const window = await host.open({ name: "exit-first", cwd: "/tmp", command: `sh -c 'seq 1 500; echo ready; sleep 60'` });
+    const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}");
+    let output = "";
+    let exited = false;
+    const viewer = await host.attach(window.id, {
+      onData: (bytes) => (output += new TextDecoder().decode(bytes)),
+      onExit: () => (exited = true),
+    });
+    closers.push(viewer.close);
+    await until(() => output.includes("ready"), "the program to start");
+    const [terminal, session] = tmux("list-clients", "-f", `#{&&:#{!=:#{client_control_mode},1},#{==:#{window_id},${window.id}}}`, "-F", "#{client_pid} #{client_session}").split(" ");
+    const server = Number(tmux("display-message", "-p", "#{pid}"));
+    // A stopped server leaves the scroll unanswered, which holds the queue until the terminal's exit is over.
+    process.kill(server, "SIGSTOP");
+    try {
+      viewer.scroll(-20);
+      await Bun.sleep(100);
+      viewer.close();
+      process.kill(Number(terminal), "SIGKILL");
+      await until(() => exited, "the terminal to exit");
+      await Bun.sleep(100);
+    } finally {
+      process.kill(server, "SIGCONT");
+    }
+    await until(() => !tmux("list-sessions", "-F", "#{session_name}").split("\n").includes(session!), "the viewer's session to go");
+    expect(inMode()).toBe("0");
+  });
+
+  test("a terminal that ends by itself takes its control client with it", async () => {
+    const window = await host.open({ name: "ends-alone", cwd: "/tmp", command: "sleep 30" });
+    const clients = () => tmux("list-clients", "-f", `#{==:#{window_id},${window.id}}`, "-F", "#{client_name} #{client_control_mode}").split("\n").filter(Boolean);
+    let exited = false;
+    const viewer = await host.attach(window.id, { onData: () => {}, onExit: () => (exited = true) });
+    closers.push(viewer.close);
+    await until(() => clients().length === 2, "the terminal and its control client");
+    const terminal = clients().find((line) => line.endsWith(" 0"))!;
+    tmux("detach-client", "-t", terminal.split(" ")[0]!);
+    await until(() => exited && clients().length === 0, "both clients to go");
+  });
+
   test("scrolling down on a live pane does not enter history", async () => {
     const window = await host.open({ name: "live", cwd: "/tmp", command: "sleep 60" });
     const { viewer } = await watch(host, window.id);
