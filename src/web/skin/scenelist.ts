@@ -142,7 +142,7 @@ export type PlateItem =
   | Screen<{ kind: "cluster"; label: string; colors: string[]; at: Pt }>;
 
 type Paint =
-  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean; trees: boolean }>
+  | World<{ kind: "ground"; key: string; frame: GroundFrame; radius: number; drawn: number; village: Village; fields: Scenery[]; texture: GroundTexture; lod: boolean }>
   | World<{ kind: "path-wear"; paths: WornPath[]; lod: boolean }>
   | World<{ kind: "wind"; tree: Tree; lean: number }>
   | World<{ kind: "reeds"; reeds: readonly Reed[]; seconds?: number }>
@@ -646,7 +646,7 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
   }
 
   const items: SceneItem[] = sky.filter((item) => item.slot === "sky");
-  items.push(world({ kind: "ground", space: "world", key: swaying ? `${key}|bare` : key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod, trees: !swaying }));
+  items.push(world({ kind: "ground", space: "world", key, frame, radius, drawn, village, fields: scenery.plan.filter((s) => s.kind === "field"), texture: groundTexture(radius), lod }));
   const worn = wornPaths(village);
   if (worn.length > 0) items.push(world({ kind: "path-wear", space: "world", paths: worn, lod }));
   items.push(...sky.filter((item) => item.slot === "ground"));
@@ -656,15 +656,14 @@ export function sceneList(village: Village, state: SceneState, view: Frame, meas
       if (flow.reach.some(visible)) items.push(world({ kind: "current", space: "world", flow, seconds: at, night: light.night }, { role: "decoration", step: 2 }));
     }
   }
-  if (swaying) {
-    const sway = !still && zoom >= WIND_ZOOM;
-    for (const tree of treesOf(village)) {
-      if (visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }, { role: "decoration", step: 1 }));
-    }
-    const beds = [...worked.values()].flatMap((site) => (site.kind === "lake" && !site.channel ? [{ reach: [iso(site.at.x, site.at.y)], reeds: reedsOf(site) }] : []));
-    for (const { reach, reeds } of [...beds, ...riverReedsOf(village)]) {
-      if (reach.some(visible)) items.push(world({ kind: "reeds", space: "world", reeds, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }, { role: "decoration", step: 1 }));
-    }
+  // Drawn live even where they hold still: baked into the ground, a quality step would repaint all of it.
+  const sway = blowing && zoom >= WIND_ZOOM;
+  for (const tree of treesOf(village)) {
+    if (!swaying || visible(iso(tree.x, tree.y))) items.push(world({ kind: "wind", space: "world", tree, lean: sway ? leanAt(tree.x, tree.y, seconds, tree.kind % 2 === 0 ? SWAY.pine : SWAY.oak) : 0 }));
+  }
+  const beds = [...worked.values()].flatMap((site) => (site.kind === "lake" && !site.channel ? [{ reach: [iso(site.at.x, site.at.y)], reeds: reedsOf(site) }] : []));
+  for (const { reach, reeds } of [...beds, ...riverReedsOf(village)]) {
+    if (!swaying || reach.some(visible)) items.push(world({ kind: "reeds", space: "world", reeds, seconds: sway ? Math.round(seconds / REED_STEP) * REED_STEP : undefined }));
   }
   if (!lod) items.push(world({ kind: "lake-life", space: "world", sites: [...worked.values()], seconds, night: light.night, visible }, { role: "decoration", step: 2 }));
   if (light.sun.strength > 0) items.push(world({ kind: "shadows", space: "world", sun: light.sun, casters }, { role: "decoration", step: 5 }));

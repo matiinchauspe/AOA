@@ -114,11 +114,6 @@ export function treeBody(ctx: Draw2D, tree: Tree) {
   else pine(ctx, px, py, size);
 }
 
-export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number) {
-  treeShade(ctx, { x, y, size, kind });
-  treeBody(ctx, { x, y, size, kind });
-}
-
 export function soilOf(R: number): { faces: { pts: Pt[]; fill: string }[]; strata: Pt[][] } {
   const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
   const strata: Pt[][] = [];
@@ -268,7 +263,7 @@ function pebble(ctx: Ctx, { at: [x, y], r, tone }: Pebble) {
 /**
   * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
   */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture, trees = true): void {
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture): void {
   const R = radius;
   ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
   const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
@@ -373,7 +368,7 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 
   paintGrounding(ctx, village, frame.scale);
-  paintForest(ctx, village, trees);
+  paintForest(ctx, village);
 }
 
 const plot = (f: Pick<Footprint, "x" | "y" | "w" | "d">, pad: number): Pt[] => [
@@ -517,13 +512,11 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
 }
 
-/** The trees and the lakes' reeds are left out of the bake while the wind items draw them live. */
-function paintForest(ctx: Ctx, village: Village, trees: boolean) {
-  paintRiver(ctx, village, trees);
-  if (trees) for (const tr of treesOf(village)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
+function paintForest(ctx: Ctx, village: Village) {
+  paintRiver(ctx, village);
   for (const site of sitesOf(village).values()) {
     if (site.kind === "lake") {
-      if (!site.channel) paintLake(ctx, site, trees);
+      if (!site.channel) paintLake(ctx, site);
     } else if (site.kind === "hunting") paintMeadow(ctx, site);
     else paintQuarry(ctx, site);
   }
@@ -560,7 +553,6 @@ export function sceneryOf(village: Village): Scenery[] {
   return sceneryPlan(islandRadius(village), [...keepClear(village), ...water], ground.roads, sites, village.workshops.length);
 }
 
-/** In paint order, so a tree drawn live lands where the baked one did. */
 export const treesOf = byLayout((village): Tree[] => {
   const fields = sceneryOf(village).filter((s) => s.kind === "field");
   const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");

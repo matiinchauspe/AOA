@@ -96,13 +96,12 @@ describe("the lakes' reeds", () => {
   };
 
   for (const form of ["pond", "lagoon"] as const) {
-    test(`a ${form} bakes its dense reeds, or leaves them to the live item, and the live ones are the same reeds`, () => {
+    test(`a ${form} leaves its dense reeds out of the ground, to the live item`, () => {
       const lake = lakeOf(form, false);
       const baked = calls((ctx) => paintLake(ctx, lake));
-      const without = calls((ctx) => paintLake(ctx, lake, false));
       const live = calls((ctx) => drawReeds(ctx, reedsOf(lake)));
-      expect(without.length).toBeLessThan(baked.length);
-      expect(baked.slice(baked.length - live.length)).toEqual(live);
+      expect(live.length).toBeGreaterThan(0);
+      expect(baked.slice(baked.length - live.length)).not.toEqual(live);
     });
 
     test(`a ${form}'s reeds sway with the gust`, () => {
