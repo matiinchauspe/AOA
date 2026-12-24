@@ -1,9 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Container, DOMAdapter, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, DOMAdapter, Graphics, type Matrix, Sprite, Texture } from "pixi.js";
 import type { Workshop } from "../../model/village";
 import { drawBuilding, type BuildingLook } from "./buildings";
+import { drawPlaque } from "./forge";
 import { footprintOf, STYLES } from "./layout";
-import { COLOR_LIMIT, heldColors, LATE_REDRAWS, PixiDraw } from "./pixidraw";
+import { COLOR_LIMIT, heldColors, LATE_REDRAWS, PixiDraw, RAMP_LIMIT } from "./pixidraw";
+import { drawWorkshopPlate } from "./plates";
 import { stillKeyOf } from "./scenepaint";
 import { drawWeeds, patchesOf } from "./weeds";
 
@@ -39,13 +41,26 @@ function frame(ctx: PixiDraw, world: typeof WORLD, ...painters: ((ctx: PixiDraw)
   return { segment, items };
 }
 
-function withGradients(run: () => void) {
-  // Pixi bakes a gradient on a canvas, which Bun lacks; a blank one is enough to build it.
+interface Baked {
+  width: number;
+  height: number;
+  stops: string[];
+}
+
+function withGradients(run: (baked: readonly Baked[]) => void) {
+  // Pixi bakes a gradient on a canvas, which Bun lacks; one that notes its stops is enough to build it.
   const adapter = DOMAdapter.get();
-  const blank = { createLinearGradient: () => ({ addColorStop() {} }), fillRect() {} };
-  DOMAdapter.set({ ...adapter, createCanvas: (width = 1, height = 1) => ({ width, height, getContext: () => blank }) as never });
+  const baked: Baked[] = [];
+  const createCanvas = (width = 1, height = 1) => {
+    const stops: string[] = [];
+    const gradient = () => ({ addColorStop: (_: number, color: string) => void stops.push(color) });
+    const canvas = { width, height, stops, getContext: () => ({ createLinearGradient: gradient, createRadialGradient: gradient, fillRect() {}, translate() {}, rotate() {}, scale() {} }) };
+    baked.push(canvas);
+    return canvas as never;
+  };
+  DOMAdapter.set({ ...adapter, createCanvas });
   try {
-    run();
+    run(baked);
   } finally {
     DOMAdapter.set(adapter);
   }
@@ -454,6 +469,104 @@ describe("PixiDraw", () => {
     });
   });
 
+  describe("a gradient", () => {
+    const sized = (ctx: PixiDraw) =>
+      Object.assign(ctx, { measureText: (text: string) => ({ width: text.length * 6 }), fillText() {} });
+    const fillsOf = (items: Container[]) =>
+      items.flatMap((item) => item.children.flatMap((g) => (g as Graphics).context.instructions.map(({ data }) => (data as { style: { texture: Texture; matrix: Matrix } }).style)));
+    const washed = (from: string, x = 0) => (c: PixiDraw) => {
+      const g = c.createLinearGradient(x, 0, x, 8);
+      g.addColorStop(0, from);
+      g.addColorStop(1, "#000");
+      c.fillStyle = g;
+      c.fillRect(x, 0, 8, 8);
+    };
+
+    test("panning past plaques builds no more gradients than standing still", () => {
+      const over = (step: number) => {
+        const ctx = sized(new PixiDraw());
+        let built = 0;
+        withGradients((baked) => {
+          for (let i = 0; i < 60; i++) {
+            const at: [number, number] = [200 + i * step, 100 - i * step];
+            frame(
+              ctx,
+              WORLD,
+              (c) => drawWorkshopPlate(c, { name: "aldea", color: "#2e86de", badges: [] }, at[0], at[1]),
+              (c) => drawPlaque(c, [], "The Forge", at),
+            );
+          }
+          built = baked.length;
+        });
+        return built;
+      };
+      const still = over(0);
+      expect(still).toBeGreaterThan(0);
+      expect(over(1.37)).toBe(still);
+    });
+
+    test("runs from its start to its end wherever the transform puts it, whichever way it points", () => {
+      withGradients(() => {
+        for (const [from, to] of [[[0, 0], [0, 8]], [[0, 8], [0, 0]], [[6, 8], [0, 0]], [[6, 0], [0, 8]]] as const) {
+          const { items } = frame(new PixiDraw(), WORLD, (c) => {
+            c.translate(30, 40);
+            c.scale(2, 2);
+            const g = c.createLinearGradient(from[0], from[1], to[0], to[1]);
+            g.addColorStop(0, "#fff");
+            g.addColorStop(1, "#000");
+            c.fillStyle = g;
+            c.fillRect(0, 0, 8, 8);
+          });
+          const [style] = fillsOf(items);
+          const along = ([x, y]: readonly [number, number]) => style!.matrix.applyInverse({ x: 30 + x * 2, y: 40 + y * 2 }).x / style!.texture.source.width;
+          expect(along(from)).toBeCloseTo(0);
+          expect(along([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2])).toBeCloseTo(0.5);
+          expect(along(to)).toBeCloseTo(1);
+        }
+      });
+    });
+
+    test("a radial one is centred on its outer circle and reaches its rim", () => {
+      withGradients(() => {
+        const { items } = frame(new PixiDraw(), WORLD, (c) => {
+          c.translate(30, 40);
+          const g = c.createRadialGradient(5, 5, 2, 5, 5, 20);
+          g.addColorStop(0, "#fff");
+          g.addColorStop(1, "#000");
+          c.fillStyle = g;
+          c.fillRect(0, 0, 8, 8);
+        });
+        const [{ matrix, texture }] = fillsOf(items) as [{ matrix: Matrix; texture: Texture }];
+        const across = (x: number, y: number) => {
+          const p = matrix.applyInverse({ x, y });
+          return [p.x / texture.source.width, p.y / texture.source.height];
+        };
+        for (const [at, want] of [[[35, 45], [0.5, 0.5]], [[55, 45], [1, 0.5]], [[35, 25], [0.5, 0]]] as const) {
+          const [u, v] = across(at[0], at[1]);
+          expect(u).toBeCloseTo(want[0]);
+          expect(v).toBeCloseTo(want[1]);
+        }
+      });
+    });
+
+    test("ever new colours reuse the textures no item needs, and destroy none Pixi may still hold", () => {
+      const ctx = new PixiDraw();
+      const seen = new Set<Texture["source"]>();
+      withGradients(() => {
+        for (let i = 0; i < RAMP_LIMIT * 4; i++) {
+          const color = `#${i.toString(16).padStart(6, "0")}`;
+          const { items } = frame(ctx, WORLD, washed("#fff"), washed(color, 10));
+          const [kept, fresh] = fillsOf(items);
+          for (const { texture } of [kept!, fresh!]) seen.add(texture.source);
+          expect((kept!.texture.source.resource as Baked).stops).toEqual(["#ffffffff", "#000000ff"]);
+          expect((fresh!.texture.source.resource as Baked).stops).toEqual([`${color}ff`, "#000000ff"]);
+        }
+      });
+      expect([...seen].filter((source) => source.destroyed)).toEqual([]);
+      expect(seen.size).toBeLessThanOrEqual(RAMP_LIMIT + 2);
+    });
+  });
+
   describe("an image", () => {
     const image = { width: 8, height: 8 } as HTMLCanvasElement;
     const stamped = (x: number, alpha = 0.5) => (c: PixiDraw) => {
@@ -583,7 +696,7 @@ describe("PixiDraw", () => {
           square("rgba(51,102,153,.25)")(c);
           square("not a colour")(c);
         });
-        // The repeated warning is the proof that the cache emptied in between.
+        // A second warning proves the cache emptied in between.
         expect(warn).toHaveBeenCalledTimes(2);
         const styles = root.children.flatMap((g) => (g as Graphics).context.instructions.map(({ data }) => (data as { style: { color: number; alpha: number } }).style));
         expect(styles[1]).toMatchObject({ color: 0x336699, alpha: 0.25 });
