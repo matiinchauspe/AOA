@@ -1,4 +1,4 @@
-import { CanvasSource, Color, Container, getTestContext, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
+import { CanvasSource, Color, Container, getTestContext, Graphics, Sprite, Texture, Ticker, WebGLRenderer } from "pixi.js";
 import { baseOf, isNative, type GroundItem, type PaintFrame, type WorldEngine, type WorldTransform } from "./engine";
 import { iso, type Pt } from "./iso";
 import { floorOps } from "./floors";
@@ -49,6 +49,17 @@ export function clearOf(night: boolean, tint: Color): [number, number, number, n
  * offscreen and presents it in one more full-screen pass.
  */
 export const readsBack = (items: readonly SceneItem[]) => items.some((item) => item.kind === "clouds" && item.bodies.hue !== undefined);
+
+/**
+ * Pixi times the collection of its unused textures and buffers on a ticker that asks for a frame at every refresh,
+ * even while the map sleeps. Call it before a renderer starts; `keepHouse` then moves that ticker.
+ */
+export function restHousekeeping() {
+  Ticker.system.autoStart = false;
+}
+
+/** Before a render: Pixi collects at the end of it. */
+export const keepHouse = () => Ticker.system.update();
 
 /**
  * Pixi composites the whole frame and the 2D canvas only copies it. The night tint is the tint of
@@ -151,6 +162,7 @@ class PixiEngine implements WorldEngine {
     }
     this.draw.end();
     renderer.backBuffer.useBackBuffer = readsBack(frame.items);
+    keepHouse();
     renderer.render({ container: this.frame, clearColor: clearOf(night, tint) });
     return renderer.canvas;
   }
@@ -219,6 +231,7 @@ class PixiEngine implements WorldEngine {
 
 /** `onRestored` asks for a frame: nothing else repaints a still village once Pixi has its context back. */
 export async function createEngine(onRestored: () => void): Promise<WorldEngine> {
+  restHousekeeping();
   const renderer = new WebGLRenderer();
   await renderer.init({ width: 1, height: 1, resolution: 1, autoDensity: false, antialias: true, backgroundAlpha: 0 });
   // Pixi keeps the context it probed shader precision with alive for good; the answer is cached, so
