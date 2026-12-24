@@ -44,7 +44,7 @@ const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\
  * tmux replies once per command, and how many run in a line depends on what `if-shell` finds and on
  * where the line fails. So each request ends with a line that prints a marker, and owns every reply before it.
  */
-export function controlClient(argv: string[], env: Record<string, string | undefined>) {
+export function controlClient(argv: string[], env: Record<string, string | undefined>, onNotice: (line: string) => void = () => {}) {
   const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env });
   /** Only the reply to the client's own command line has no marker. */
   const pending: { marker?: string; ok: boolean; out: string[]; settle: (result: Result) => void }[] = [];
@@ -75,6 +75,7 @@ export function controlClient(argv: string[], env: Record<string, string | undef
       for (const line of lines) {
         if (block === undefined) {
           if (line.startsWith("%begin ")) block = [];
+          else onNotice(line);
         } else if (line.startsWith("%end ") || line.startsWith("%error ")) {
           reply(line.startsWith("%end "), block);
           block = undefined;
@@ -174,16 +175,40 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
 
     async attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer> {
       if (!(await windows()).some((w) => w.id === windowId)) throw new Error(`no window ${windowId}`);
-      // A grouped session shares the windows of `aldea` but keeps its own current window, so selecting
-      // here never moves the window another terminal is showing. A control client makes the session and
-      // stays attached beside the terminal, so a key's copy-mode check spawns no process.
+      // The viewer's session holds this one window, so tmux ends the terminal with it. In a session grouped
+      // with aldea's, tmux would move the terminal to another window and type there. A control client makes
+      // the session and stays attached beside the terminal, so a key's copy-mode check spawns no process.
       // destroy-unattached reaps the session once both are gone.
       const viewer = `${session}-web-${process.pid}-${++viewers}`;
-      const control = controlClient([...base, "-C", "new-session", "-t", exact, "-s", viewer, "-f", "no-output,ignore-size"], env);
+      const target = `=${viewer}:${windowId}`;
+      let client: string | undefined;
+      let moved = false;
+      const control = controlClient([...base, "-C", "new-session", "-s", viewer, "-f", "no-output,ignore-size", "sleep", "60"], env, (line) => {
+        const [, name, to] = /^%client-session-changed (.+) \$\d+ (.+)$/.exec(line) ?? [];
+        if (to === viewer) client ??= name;
+        else if (name !== undefined && name === client) {
+          moved = true;
+          proc.kill();
+        }
+      });
       const made = await control.started;
-      const ready = made.ok
-        ? await control.run(["set-option", "-t", viewer, "destroy-unattached", "on", ";", "select-window", "-t", `=${viewer}:${windowId}`])
+      const own = ["set-option", "-t", viewer];
+      const linked = made.ok
+        ? await control.run([
+            ...[...own, "destroy-unattached", "on", ";"],
+            // The human's config may turn this off, and tmux would then move the terminal to another session.
+            ...[...own, "detach-on-destroy", "on", ";"],
+            ...["link-window", "-k", "-s", windowId, "-t", `=${viewer}:^`],
+          ])
         : made;
+      // A window opened from inside the terminal joins aldea's, or it would die with the viewer's session.
+      // Set in its own request: linking the window above changes the session's window too.
+      const ready = linked.ok
+        ? await control.run([
+            ...["set-hook", "-t", viewer, "session-window-changed[0]", `link-window -d -s '=${viewer}:' -t '${exact}:'`, ";"],
+            ...["set-hook", "-t", viewer, "session-window-changed[1]", `kill-session -t '=${viewer}'`],
+          ])
+        : linked;
       if (!ready.ok) {
         control.kill();
         throw new Error(`no window ${windowId}`);
@@ -201,7 +226,6 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
       // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. Copy-mode is
       // pane-wide, so another client may have left the pane in it.
-      const target = `=${viewer}:${windowId}`;
       // In copy-mode tmux reads keys as its own commands, so input leaves it first.
       const leave = (pane: string) => ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", `send-keys -X -t ${pane} cancel`];
       // Writes and scrolls share one queue so a key never overtakes the scroll before it. Merging into the
@@ -224,6 +248,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           enqueue({ bytes: [input] }, async ({ bytes }) => {
             // A failed check still sends the bytes: keys lost in silence are worse than keys copy-mode reads.
             await command(leave(target)).catch(() => {});
+            // tmux tells of a move before it answers the check, so a move made before the check is known here.
+            if (moved) return;
             for (const chunk of bytes) proc.terminal?.write(chunk);
           });
         },

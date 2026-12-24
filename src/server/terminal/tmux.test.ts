@@ -260,6 +260,8 @@ describe("tmux adapter", () => {
     const window = await c.open({ name: "under-c", cwd: "/tmp", command: "sleep 30" });
     expect(window.id).toMatch(/^@\d+$/);
     expect(window.name).toBe("under-c");
+    // The pane's shell reads as its command until it becomes the program.
+    await until(() => tmux("display-message", "-p", "-t", window.id, "#{pane_current_command}") === "sleep", "the program to start");
     expect((await c.windows()).find((w) => w.id === window.id)).toEqual(expect.objectContaining({ name: "under-c", command: "sleep" }));
   });
 
@@ -444,6 +446,112 @@ describe("tmux adapter", () => {
     viewer.close();
     await until(() => viewerSessions() === before, "the viewer's session to go");
     expect(shown()).toBe(first.id);
+  });
+});
+
+describe("a terminal and its window", () => {
+  /** A window that shows every byte it is sent, and the one tmux would move a viewer of it to. */
+  async function open(name: string) {
+    const other = await host.open({ name: `${name}-other`, cwd: "/tmp", command: ECHO_BYTES });
+    const window = await host.open({ name, cwd: "/tmp", command: ECHO_BYTES });
+    const shows = () => tmux("capture-pane", "-p", "-t", other.id).trim();
+    await until(() => shows() === "ready", "the other program to start");
+    tmux("select-window", "-t", `aldea:${other.id}`);
+    return { other, window, shows };
+  }
+
+  async function show(windowId: string, target = host) {
+    let output = "";
+    let exited = false;
+    const viewer = await target.attach(windowId, {
+      onData: (bytes) => (output += new TextDecoder().decode(bytes)),
+      onExit: () => (exited = true),
+    });
+    closers.push(viewer.close);
+    await until(() => output.includes("ready"), "the program to start");
+    const [client, name] = tmux("list-clients", "-f", `#{&&:#{!=:#{client_control_mode},1},#{==:#{window_id},${windowId}}}`, "-F", "#{client_name} #{client_session}").split(" ");
+    return { viewer, exited: () => exited, client: client!, session: name! };
+  }
+
+  test("the terminal ends with its window, and what is typed next reaches no other", async () => {
+    const { window, shows } = await open("ends");
+    const { viewer, exited } = await show(window.id);
+    tmux("kill-window", "-t", window.id);
+    viewer.write("stray");
+    await until(exited, "the terminal to end");
+    viewer.write("later");
+    await Bun.sleep(300);
+    expect(shows()).toBe("ready");
+  });
+
+  test("keys sent while the window goes reach no other window", async () => {
+    for (let round = 0; round < 8; round++) {
+      const { window, shows } = await open(`gap-${round}`);
+      const { viewer, exited } = await show(window.id);
+      const kill = Bun.spawn(["tmux", "-L", socket, "kill-window", "-t", window.id]);
+      for (let i = 0; i < 1000 && !exited(); i++) {
+        viewer.write("x");
+        await Bun.sleep(0);
+      }
+      await kill.exited;
+      await until(exited, "the terminal to end");
+      await Bun.sleep(100);
+      expect(shows()).toBe("ready");
+    }
+  });
+
+  test("the terminal ends with the last window too, and leaves no session", async () => {
+    const lone = createTmuxHost({ session: "lone", socket });
+    const window = await lone.open({ name: "only", cwd: "/tmp", command: ECHO_BYTES });
+    const { viewer, exited } = await show(window.id, lone);
+    tmux("kill-window", "-t", window.id);
+    viewer.write("stray");
+    await until(exited, "the terminal to end");
+    await until(() => !tmux("list-sessions", "-F", "#{session_name}").includes("lone"), "every session to go");
+  });
+
+  test("the terminal ends with its window under a config that moves clients to another session", async () => {
+    tmux("set-option", "-g", "detach-on-destroy", "off");
+    try {
+      const { window, shows } = await open("moves-clients");
+      const { viewer, exited } = await show(window.id);
+      tmux("kill-window", "-t", window.id);
+      viewer.write("stray");
+      await until(exited, "the terminal to end");
+      expect(shows()).toBe("ready");
+    } finally {
+      tmux("set-option", "-gu", "detach-on-destroy");
+    }
+  });
+
+  test("a window opened from inside the terminal joins aldea's, and the terminal ends rather than type in it", async () => {
+    const { window } = await open("inside");
+    const { viewer, exited, session } = await show(window.id);
+    const added = tmux("new-window", "-t", `=${session}:`, "-P", "-F", "#{window_id}", ECHO_BYTES);
+    viewer.write("stray");
+    await until(exited, "the terminal to end");
+    await Bun.sleep(300);
+    expect((await host.windows()).map((w) => w.id)).toEqual(expect.arrayContaining([window.id, added]));
+    expect(tmux("capture-pane", "-p", "-t", added)).not.toContain("stray");
+  });
+
+  test("a terminal switched to another session ends, and types nothing there", async () => {
+    const { window, shows } = await open("switched");
+    const { viewer, exited, client, session } = await show(window.id);
+    const pid = Number(tmux("display-message", "-p", "-c", client, "#{client_pid}"));
+    // A stopped client cannot die yet, and tmux still reads what is typed in its terminal.
+    process.kill(pid, "SIGSTOP");
+    try {
+      tmux("switch-client", "-c", client, "-t", "=aldea");
+      viewer.write("stray");
+      await Bun.sleep(300);
+      expect(shows()).toBe("ready");
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
+    await until(exited, "the terminal to end");
+    await until(() => !tmux("list-sessions", "-F", "#{session_name}").split("\n").includes(session), "the viewer's session to go");
+    expect(shows()).toBe("ready");
   });
 });
 
