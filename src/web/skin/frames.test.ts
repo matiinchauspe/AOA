@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { buildVillage } from "../../model/village";
+import { lanternsLit, skyAt } from "./daylight";
 import { ALERT_MS, AMBIENT_FPS, FULL, gapOf, levelsOf, metered, paceOf, qualityOf, refreshOf, relearned, TYPING_FPS, UNATTENDED_MS, WARM_UP_FRAMES, WINDOW_FRAMES, type Liveliness, type Meter } from "./frames";
+import type { Measure } from "./plates";
+import { sceneList, type Labels } from "./scenelist";
 
 const idleDay: Liveliness = {
   reduced: false,
@@ -20,15 +24,35 @@ const smallMotion: Partial<Liveliness>[] = [{ restless: () => true }, { lit: tru
 const realEvents: Partial<Liveliness>[] = [{ walks: 1 }, { beats: 1 }, { moving: true }, { sinceAlert: 0 }];
 
 describe("small, repeating motion draws at the ambient pace", () => {
-  test("a waiting agent bobbing, fireflies, an owner line or clouds and birds alone ask at the ambient pace", () => {
+  test("a waiting agent bobbing, a lit night, an owner line or clouds and birds alone ask at the ambient pace", () => {
     for (const over of smallMotion) expect(paceOf({ ...idleDay, ...over })).toBe("ambient");
   });
 
-  test("a bobbing agent or a lit night asks even from the far view, where clouds and birds are not drawn", () => {
+  test("a bobbing agent, a lit night or weather asks even from the far view", () => {
     for (const over of [{ restless: () => true }, { lit: true }, { weathered: true }]) expect(paceOf({ ...idleDay, ...over, zoom: 0.2 })).toBe("ambient");
   });
 
-  test("zoomed out to the far view with nothing moving, the village rests", () => {
+  test("by night an empty village seen from the far view still has its clouds and fountain moving, so it keeps the ambient pace", () => {
+    const empty = buildVillage({ sessions: [] }, { sheet: new Map(), slots: {}, commits: {}, outside: new Set() });
+    const light = skyAt(0);
+    const zoom = 0.2;
+    const measure = { font: "", measureText: () => ({ width: 6 }) } as unknown as Measure;
+    const movingAt = (now: number) => {
+      const { items } = sceneList(empty, { open: new Map(), now }, { size: { width: 1440, height: 900 }, camera: { x: 0, y: 0, zoom }, light, labels: {} as Labels }, measure);
+      return {
+        clouds: items.find((item) => item.kind === "clouds"),
+        fountain: items.flatMap((item) => (item.kind === "prop" && item.prop.still?.startsWith("square|water") ? [item.prop.still] : [])),
+      };
+    };
+    const [before, after] = [movingAt(1_000_000), movingAt(1_001_000)];
+    expect(before.clouds).toBeDefined();
+    expect(after.clouds).not.toEqual(before.clouds);
+    expect(before.fountain.length).toBeGreaterThan(0);
+    expect(after.fountain).not.toEqual(before.fountain);
+    expect(paceOf({ ...idleDay, lit: lanternsLit(light), zoom })).toBe("ambient");
+  });
+
+  test("zoomed out to the far view by day, with no agent moving, the village rests", () => {
     expect(paceOf({ ...idleDay, zoom: 0.2 })).toBe("rest");
   });
 
