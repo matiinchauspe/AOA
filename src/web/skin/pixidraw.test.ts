@@ -179,19 +179,21 @@ describe("PixiDraw", () => {
     expect(root.children[0]!.children.length).toBe(2);
   });
 
-  test("an even-odd clip cuts the inner shape out of the mask; a plain one does not", () => {
-    const masked = (rule?: CanvasFillRule) => {
+  test("an even-odd clip shows what is outside the inner shapes and hides what is in them; a plain one shows it all", () => {
+    const shown = (rule?: CanvasFillRule) => {
       const { root } = drawn((c) => {
         c.beginPath();
-        c.rect(0, 0, 40, 40);
-        c.rect(10, 10, 20, 20);
+        c.rect(0, 0, 60, 40);
+        c.rect(10, 10, 10, 20);
+        c.rect(40, 10, 10, 20);
         c.clip(rule);
-        c.fillRect(0, 0, 40, 40);
+        c.fillRect(0, 0, 60, 40);
       }, { scale: 1, e: 0, f: 0 });
-      return root.children[0]!.mask as Graphics;
+      const mask = root.children[0]!.mask as Graphics;
+      return [5, 15, 30, 45, 55].map((x) => mask.containsPoint({ x, y: 20 }));
     };
-    expect(masked("evenodd").containsPoint({ x: 20, y: 20 })).toBe(false);
-    expect(masked().containsPoint({ x: 20, y: 20 })).toBe(true);
+    expect(shown("evenodd")).toEqual([true, false, true, false, true]);
+    expect(shown()).toEqual([true, true, true, true, true]);
   });
 
   test("text with nothing to draw, or a gradient for ink, adds no sprite", () => {

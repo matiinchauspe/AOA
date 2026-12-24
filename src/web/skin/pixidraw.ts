@@ -968,12 +968,13 @@ function build(nodes: readonly Node[], into: Container, batched: boolean) {
       into.addChild(g);
     } else if (node.k === "h") {
       const mask = new Graphics();
-      for (const [i, pts] of node.mask.entries()) {
-        mask.poly(pts, true);
-        // A Canvas even-odd clip over a rect with a shape inside it is the rect with that shape cut out.
-        if (node.evenodd && i > 0) mask.cut();
-      }
+      const filled = node.evenodd ? 1 : node.mask.length;
+      for (const pts of node.mask.slice(0, filled)) mask.poly(pts, true);
       mask.fill(0xffffff);
+      // Every even-odd clip here is one shape with others inside it. Pixi cuts from the last fill, so they follow it.
+      const holes = node.mask.slice(filled);
+      for (const pts of holes) mask.poly(pts, true);
+      if (holes.length) mask.cut();
       const holder = new Container();
       holder.addChild(mask);
       holder.mask = mask;
