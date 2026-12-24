@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Color } from "pixi.js";
 import type { Activity } from "../../model/activity";
 import { shade, tribeCloth } from "./colors";
 import { drawFarFigure, drawFigure, type Figure } from "./figure";
@@ -10,6 +11,7 @@ const mul = (p: M, q: M): M => [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * 
 
 function recorder() {
   const fills: string[] = [];
+  const inks = new Set<string>();
   let bad = 0;
   let m: M = [1, 0, 0, 1, 0, 0];
   const stack: M[] = [];
@@ -34,10 +36,11 @@ function recorder() {
     },
     set(target, key, value) {
       target[key as string] = value;
+      if ((key === "fillStyle" || key === "strokeStyle") && typeof value === "string") inks.add(value);
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, fills, bad: () => bad };
+  return { ctx, fills, inks, bad: () => bad };
 }
 
 const WORKSHOP = "#2e86de";
@@ -75,6 +78,26 @@ describe("a working dwarf", () => {
         const far = recorder();
         drawFarFigure(far.ctx, [100, 100], lookOf(id), WORKSHOP, poseOf(mode, 1, 0.5, 0), true);
         expect(far.bad()).toBe(0);
+      }
+    }
+  });
+
+  test("every beard style, facing every way, paints only colours that can be read", () => {
+    const unreadable = (css: string) => {
+      try {
+        new Color(css);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const styles: Look["style"][] = ["bush", "chops", "braid", "twin", "fork", "flow"];
+    for (const style of styles) {
+      for (const cuff of [false, true]) {
+        for (const dir of DIRS) {
+          const r = draw({ look: { ...lookOf("a"), style, cuff }, color: WORKSHOP, dir });
+          expect({ style, cuff, dir, unreadable: [...r.inks].filter(unreadable) }).toEqual({ style, cuff, dir, unreadable: [] });
+        }
       }
     }
   });
