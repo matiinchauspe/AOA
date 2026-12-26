@@ -123,20 +123,21 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   let survivor: ReturnType<typeof Bun.spawn> | undefined;
 
   /**
-   * Outlives aldea and removes the sessions its terminals leave: aldea's end closes the pipe the shell reads.
-   * tmux's own `destroy-unattached` crashes tmux 3.6a, and every agent with it, when it takes the session of a
-   * control client on its way out. Nor does that client leave alone: it waits to write what nobody reads.
+   * Removes the sessions its terminals leave: aldea's end closes the pipe this shell reads. tmux's own
+   * `destroy-unattached` can crash tmux 3.6a, and every agent with it. Clients are found by command line, as a
+   * tmux told to end answers nobody and waits forever on a control client whose reader is gone.
    */
   function outlive() {
     if (survivor) return;
     const tmux = [...base.map(quote), ""].join(" ");
-    const each = (list: string, act: string) =>
-      `${tmux}${list} | while read -r name pid; do case $name in ${quote(session)}-web-${process.pid}-*|${quote(session)}-work-${process.pid}-*) ${act};; esac; done`;
+    const mine = (kind: string) => `${session}-${kind}-${process.pid}-`;
+    const literal = (text: string) => text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
+    const clients = [`-C new-session -s ${mine("work")}`, `attach-session -t =${mine("web")}`];
     const script = [
       "trap '' HUP INT TERM",
       "read -r _",
-      each("list-clients -F '#{client_session} #{client_pid}'", 'kill "$pid"'),
-      each("list-sessions -F '#{session_name}'", `${tmux}kill-session -t "=$name"`),
+      `pkill -f ${quote(`^${literal(base.join(" "))} (${clients.map(literal).join("|")})`)}`,
+      `${tmux}list-sessions -F '#{session_name}' | while read -r name; do case $name in ${quote(mine("web"))}*|${quote(mine("work"))}*) ${tmux}kill-session -t "=$name";; esac; done`,
     ].join("\n");
     survivor = Bun.spawn(["sh", "-c", script], { stdin: "pipe", stdout: "ignore", stderr: "ignore", env });
     survivor.unref();

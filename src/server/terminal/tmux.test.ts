@@ -710,6 +710,31 @@ describe("a program's own tmux commands, while its terminal is open", () => {
     }
   });
 
+  test("aldea and tmux ending at the same moment leave no process behind", async () => {
+    const both = `${socket}-both`;
+    const script = `
+      const { createTmuxHost } = await import(${JSON.stringify(`${import.meta.dir}/tmux.ts`)});
+      const target = createTmuxHost({ socket: "${both}" });
+      for (const name of ["one", "two", "three", "four"]) {
+        const window = await target.open({ name, cwd: "/tmp", command: "sleep 60" });
+        await target.attach(window.id, { onData() {}, onExit() {} });
+      }
+      console.log(Bun.spawnSync(["tmux", "-L", "${both}", "display-message", "-p", "#{socket_path}"]).stdout.toString().trim());
+      Bun.spawnSync(["tmux", "-L", "${both}", "kill-server"]);
+      process.kill(process.pid, "SIGKILL");`;
+    const aldea = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "ignore" });
+    const path = (await new Response(aldea.stdout).text()).trim();
+    expect(path).toEndWith(both);
+    const left = () =>
+      Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString().split("\n").filter((line) => line.includes(`tmux -u -L ${both} `));
+    try {
+      await until(() => left().length === 0, "every tmux process to end");
+    } finally {
+      for (const line of left()) process.kill(Number.parseInt(line, 10), "SIGKILL");
+      rmSync(path, { force: true });
+    }
+  });
+
   for (const signal of ["SIGKILL", "SIGTERM"] as const) {
     test(`aldea dying by ${signal} with a terminal scrolled up takes no window and leaves no session`, async () => {
       const window = await host.open({ name: "crash", cwd: "/tmp", command: "sh -c 'seq 1 500; sleep 60'" });
