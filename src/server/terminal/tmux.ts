@@ -201,7 +201,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const target = `=${viewer}:${windowId}`;
       // tmux runs a program's untargeted command in the session last used among those holding its window. That must
       // not be the terminal's: the program would see no other window there, and its new ones would die with it. So
-      // the control client keeps one grouped with aldea's, on this window, and uses it again after each key.
+      // the control client keeps one grouped with aldea's, on this window, and is made to use it again after each key.
       // When the last window goes, tmux destroys the group and skips the session listed after aldea's, so by name
       // the terminal's has to come first.
       const inside = `${session}-work-${id}`;
@@ -221,9 +221,10 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         ? await control.run([
             // The human's config may turn this on.
             ...["set-option", "-t", inside, "destroy-unattached", "off", ";"],
-            ...["display-message", "-p", "#{client_name}"],
+            ...["display-message", "-p", "#{client_name}\t#{session_id}\t#{escape-time}"],
           ])
         : made;
+      const [controller = "", grouped = "", escapeTime = ""] = named.out.split("\t");
       const linked = named.ok
         ? await control.run([
             ...["new-session", "-d", "-s", viewer, "sleep", "60", ";"],
@@ -234,7 +235,9 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           ])
         : named;
       const hook = (name: string, command: string) => ["set-hook", "-t", viewer, name, command];
-      const useInside = `select-window -t '=${inside}:${windowId}' ; switch-client -E -c '${named.out}' -t '=${inside}'`;
+      // `run-shell` makes the terminal's client run this, so `select-window` leaves it the window's latest client.
+      // Were that to change, tmux would spend longer on its hooks at the next key than on the key.
+      const useInside = `run-shell -b -C "switch-client -E -c '${controller}' -t '${grouped}:' ; select-window -t '${grouped}:${windowId}'"`;
       // The human's own `C-b c` still opens its window in the terminal's session.
       const keep = `if-shell -F '#{==:#{window_linked_sessions},1}' "link-window -d -t '${exact}:'"`;
       // In its own request, or linking the window above would fire these hooks too.
@@ -244,16 +247,14 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
             ...[...hook("session-window-changed[0]", keep), ";"],
             ...[...hook("session-window-changed[1]", `kill-session -t '=${viewer}'`), ";"],
             ...[...hook("client-session-changed[0]", useInside), ";"],
-            ...[...hook("client-active[0]", useInside), ";"],
-            // tmux runs this hook before it counts the key as use of the session.
-            ...[...hook("client-focus-out[0]", `run-shell -b -d 0.1 -C "${useInside}"`), ";"],
-            ...["select-window", "-t", `=${inside}:${windowId}`, ";"],
-            ...["switch-client", "-E", "-t", `=${inside}`],
+            ...["set-hook", "-t", inside, "session-renamed[0]", useInside, ";"],
+            ...["select-window", "-t", `${grouped}:${windowId}`, ";"],
+            ...["switch-client", "-E", "-t", `${grouped}:`],
           ])
         : linked;
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
       const end = async () => {
-        for (const name of [viewer, inside]) await command(["kill-session", "-t", `=${name}`]).catch(() => {});
+        for (const name of [`=${viewer}`, `${grouped}:`]) await command(["kill-session", "-t", name]).catch(() => {});
         control.kill();
       };
       if (!ready.ok) {
@@ -287,6 +288,10 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           })
           .catch(() => {});
       }
+      let renames = 0;
+      // The rename is only there to fire the hook. The wait lets the program's answer to the key go first.
+      const useInsideAfter = (ms: number) =>
+        setTimeout(() => void control.run(["rename-session", "-t", `${grouped}:`, ++renames % 2 ? `${inside}-` : inside]), ms + 2);
       return {
         write(input) {
           if (waiting && "bytes" in waiting) return void waiting.bytes.push(input);
@@ -296,6 +301,10 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
             // tmux tells of a move before it answers the check, so a move made before the check is known here.
             if (moved) return;
             for (const chunk of bytes) proc.terminal?.write(chunk);
+            useInsideAfter(0);
+            // tmux counts a lone Escape only after `escape-time`, or 500 ms while the terminal owes it an answer.
+            const last = bytes.at(-1)?.at(-1);
+            if (last === "\x1b" || last === 0x1b) for (const held of [Number(escapeTime), 500]) useInsideAfter(held);
           });
         },
         resize: (cols, rows) => proc.terminal?.resize(cols, rows),

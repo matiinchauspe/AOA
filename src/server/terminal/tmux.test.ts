@@ -643,6 +643,15 @@ describe("a program's own tmux commands, while its terminal is open", () => {
     }
   });
 
+  test("windows listed after a lone Escape, which tmux counts late, are still aldea's", async () => {
+    const { other, viewer, screen } = await shell("escaped");
+    viewer.write("clear; sleep 2; tmux list-windows -F '<#{window_id}>'; echo end-$((40+2))\r");
+    await Bun.sleep(300);
+    viewer.write("\x1b");
+    await until(() => screen().includes("end-42"), "the list");
+    expect(screen()).toContain(`<${other.id}>`);
+  });
+
   test("a window the human makes with the prefix key stays in aldea, once", async () => {
     const { viewer, exited } = await shell("prefix");
     const before = tmux("list-windows", "-t", "=aldea", "-F", "#{window_id}").split("\n");
