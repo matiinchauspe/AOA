@@ -123,9 +123,9 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   let survivor: ReturnType<typeof Bun.spawn> | undefined;
 
   /**
-   * Removes the sessions its terminals leave: aldea's end closes the pipe this shell reads. tmux's own
-   * `destroy-unattached` can crash tmux 3.6a, and every agent with it. Clients are found by command line, as a
-   * tmux told to end answers nobody and waits forever on a control client whose reader is gone.
+   * Cleans up after aldea ends, which closes the pipe this shell reads. tmux's own `destroy-unattached` can
+   * crash tmux 3.6a, and every agent with it. Clients are found by command line because a tmux that is shutting
+   * down answers no commands, and it waits forever on a control client whose reader is gone.
    */
   function outlive() {
     if (survivor) return;
@@ -200,9 +200,9 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const id = `${process.pid}-${++viewers}`;
       const viewer = `${session}-web-${id}`;
       const target = `=${viewer}:${windowId}`;
-      // tmux runs a program's untargeted command in the session last used among those holding its window: this one,
-      // which has all of aldea's, or the program would see no other and its new ones would die with the terminal.
-      // It sorts after the terminal's, as tmux skips the session next to aldea's when it destroys the group.
+      // tmux runs a program's untargeted command in the last used session holding its window. That has to be this one,
+      // which has all of aldea's: in the terminal's, the program would see no other, and any it made would die with the
+      // terminal. The name must sort after the terminal's, or destroying aldea's group can make tmux skip that session.
       const inside = `${session}-work-${id}`;
       const renamed = `${inside}-`;
       let client: string | undefined;
@@ -235,8 +235,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           ])
         : named;
       const hook = (name: string, command: string) => ["set-hook", "-t", viewer, name, command];
-      // `run-shell` makes the terminal's client run this, so `select-window` leaves it the window's latest client.
-      // Were that to change, tmux would spend longer on its hooks at the next key than on the key.
+      // Through `run-shell`, the terminal's client runs this, so `select-window` keeps it the window's latest client.
+      // If another client became the latest, the next key would fire tmux's hooks, which take longer than the key.
       const useInside = `run-shell -b -C "switch-client -E -c '${controller}' -t '${grouped}:' ; select-window -t '${grouped}:${windowId}'"`;
       // The human's own `C-b c` still opens its window in the terminal's session.
       const keep = `if-shell -F '#{==:#{window_linked_sessions},1}' "link-window -d -t '${exact}:'"`;
@@ -290,7 +290,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
           .catch(() => {});
       }
       let renames = 0;
-      // The rename is only there to fire the hook. The wait lets the program's answer to the key go first.
+      // A key makes the terminal's session the last used. The rename only fires the hook that makes `inside` it again.
+      // The wait lets the program's answer to the key go first.
       const useInsideAfter = (ms: number) =>
         setTimeout(() => void control.run(["rename-session", "-t", `${grouped}:`, ++renames % 2 ? renamed : inside]), ms + 2);
       return {
@@ -303,7 +304,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
             if (moved) return;
             for (const chunk of bytes) proc.terminal?.write(chunk);
             useInsideAfter(0);
-            // tmux counts a lone Escape only after `escape-time`, or 500 ms while the terminal owes it an answer.
+            // tmux holds a lone Escape for `escape-time` before taking it as a key, and for at least 500 ms while the
+            // terminal owes it an answer.
             const last = bytes.at(-1)?.at(-1);
             if (last === "\x1b" || last === 0x1b) for (const held of [Number(escapeTime), 500]) useInsideAfter(held);
           });

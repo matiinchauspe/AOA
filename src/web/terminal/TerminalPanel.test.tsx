@@ -32,7 +32,6 @@ class FakeSocket {
     this.readyState = FakeSocket.OPEN;
     this.onopen?.();
   }
-  /** As in a browser, the close event comes after `close` returns. */
   close() {
     if (this.readyState >= FakeSocket.CLOSING) return;
     this.readyState = FakeSocket.CLOSING;
@@ -78,7 +77,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  // Both read the DOM's globals as they load.
+  // Imported here, not at the top: React DOM and xterm read the browser's globals as they load.
   const { createRoot } = await import("react-dom/client");
   const { TerminalPanel } = await import("./TerminalPanel");
   const { useTerminalPanel } = await import("./useTerminalPanel");
