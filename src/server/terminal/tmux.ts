@@ -199,12 +199,11 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const id = `${process.pid}-${++viewers}`;
       const viewer = `${session}-web-${id}`;
       const target = `=${viewer}:${windowId}`;
-      // tmux runs a program's untargeted command in the session last used among those holding its window. That must
-      // not be the terminal's: the program would see no other window there, and its new ones would die with it. So
-      // the control client keeps one grouped with aldea's, on this window, and is made to use it again after each key.
-      // When the last window goes, tmux destroys the group and skips the session listed after aldea's, so by name
-      // the terminal's has to come first.
+      // tmux runs a program's untargeted command in the session last used among those holding its window: this one,
+      // which has all of aldea's, or the program would see no other and its new ones would die with the terminal.
+      // It sorts after the terminal's, as tmux skips the session next to aldea's when it destroys the group.
       const inside = `${session}-work-${id}`;
+      const renamed = `${inside}-`;
       let client: string | undefined;
       let moved = false;
       const control = controlClient([...base, "-C", "new-session", "-s", inside, "-t", exact, "-f", "no-output,ignore-size"], env, (line) => {
@@ -254,7 +253,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         : linked;
       const command = (args: string[]) => (control.alive ? control.run(args) : run(args));
       const end = async () => {
-        for (const name of [`=${viewer}`, `${grouped}:`]) await command(["kill-session", "-t", name]).catch(() => {});
+        // By name: a tmux started since may have given the id to another session.
+        for (const name of [viewer, inside, renamed]) await command(["kill-session", "-t", `=${name}`]).catch(() => {});
         control.kill();
       };
       if (!ready.ok) {
@@ -291,7 +291,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       let renames = 0;
       // The rename is only there to fire the hook. The wait lets the program's answer to the key go first.
       const useInsideAfter = (ms: number) =>
-        setTimeout(() => void control.run(["rename-session", "-t", `${grouped}:`, ++renames % 2 ? `${inside}-` : inside]), ms + 2);
+        setTimeout(() => void control.run(["rename-session", "-t", `${grouped}:`, ++renames % 2 ? renamed : inside]), ms + 2);
       return {
         write(input) {
           if (waiting && "bytes" in waiting) return void waiting.bytes.push(input);

@@ -686,6 +686,30 @@ describe("a program's own tmux commands, while its terminal is open", () => {
     expect(tmux("list-windows", "-t", "=ten", "-F", "#{window_id}")).toBe(window.id);
   });
 
+  test("a terminal closed after tmux started again takes none of its sessions", async () => {
+    const again = `${socket}-again`;
+    const its = (...args: string[]) => Bun.spawnSync(["tmux", "-L", again, ...args]).stdout.toString().trim();
+    const target = createTmuxHost({ socket: again });
+    const window = await target.open({ name: "first", cwd: "/tmp", command: "sleep 60" });
+    let shown = false;
+    let exited = false;
+    const viewer = await target.attach(window.id, { onData: () => (shown = true), onExit: () => (exited = true) });
+    await until(() => shown, "the terminal to show");
+    const path = its("display-message", "-p", "#{socket_path}");
+    try {
+      its("kill-server");
+      await until(() => exited, "the terminal to end");
+      await Bun.sleep(300);
+      for (const name of ["one", "two", "three", "four"]) its("new-session", "-d", "-s", name, "sleep 60");
+      viewer.close();
+      await Bun.sleep(500);
+      expect(its("list-sessions", "-F", "#{session_name}").split("\n").sort()).toEqual(["four", "one", "three", "two"]);
+    } finally {
+      its("kill-server");
+      rmSync(path, { force: true });
+    }
+  });
+
   for (const signal of ["SIGKILL", "SIGTERM"] as const) {
     test(`aldea dying by ${signal} with a terminal scrolled up takes no window and leaves no session`, async () => {
       const window = await host.open({ name: "crash", cwd: "/tmp", command: "sh -c 'seq 1 500; sleep 60'" });
