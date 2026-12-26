@@ -9,6 +9,7 @@ import { resizeMessage } from "../../terminal/protocol";
 import { wheelScroller } from "./wheel";
 
 interface Props {
+  /** Each click hands a new object, even for the same window: that is how an ended terminal knows to connect again. */
   window: TerminalWindow;
   lang: Lang;
   /** While the rail is dragged the panel holds its size, since each refit resizes the tmux window behind it. */
@@ -20,6 +21,7 @@ export function TerminalPanel({ window: target, lang, resizing }: Props) {
   const socket = useRef<WebSocket | undefined>(undefined);
   const term = useRef<Terminal | undefined>(undefined);
   const [ended, setEnded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const refit = useRef<(() => void) | undefined>(undefined);
   const held = useRef(resizing);
   held.current = resizing;
@@ -66,13 +68,19 @@ export function TerminalPanel({ window: target, lang, resizing }: Props) {
     observer.observe(host);
 
     return () => {
+      // The close event arrives late, when it would mark the next connection as ended.
+      ws.onclose = null;
       refit.current = undefined;
       observer.disconnect();
       wheel.stop();
       ws.close();
       terminal.dispose();
     };
-  }, [target.id]);
+  }, [target.id, attempt]);
+
+  useEffect(() => {
+    if (socket.current && socket.current.readyState >= WebSocket.CLOSING) setAttempt((n) => n + 1);
+  }, [target]);
 
   useEffect(() => {
     if (!resizing) refit.current?.();
