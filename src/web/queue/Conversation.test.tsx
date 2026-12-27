@@ -56,7 +56,7 @@ let talks: Record<string, Thread>;
 let beats: (() => void)[];
 let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
-let answers: { agent: string; text: string }[];
+let answers: object[];
 let orders: object[];
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
@@ -505,7 +505,7 @@ describe("answering", () => {
       await press("Enter", { target: box()! });
       expect(front()).toBe("a");
       expect(box()!.value).toBe("Dale");
-      expect(host.querySelector("[role=status]")!.textContent).toBe(t(lang, "replyGone"));
+      expect(host.querySelector("[role=status]")!.textContent).toBe(`${t(lang, "replyGone")} ${t(lang, "textKept")}`);
     });
 
   test("sends once while the first is on its way, and does not move him from where he went", async () => {
@@ -686,6 +686,88 @@ describe("answering", () => {
       expect(host.textContent).toContain(t("en", notice));
       expect(box()).toBeNull();
       expect(queue.waiting).toBe(cases.length);
+    }
+  });
+});
+
+describe("a permission", () => {
+  const COMMAND = `echo "<b>hola</b>" && ${"touch un-archivo.txt && ".repeat(30)}rm viejo.txt`;
+  const asks = (id: string, more: Partial<SessionItem> = {}): SessionItem =>
+    item(id, {
+      why: "prompt",
+      asks: true,
+      permission: { call: `call-${id}`, tool: "Bash", command: COMMAND, details: [{ name: "run_in_background", text: "true" }], answerable: true },
+      ...more,
+    });
+  const button = (key: Parameters<typeof t>[1], lang: Lang = "en") => [...host.querySelectorAll("button")].find((b) => b.textContent === t(lang, key));
+  const click = (key: Parameters<typeof t>[1]) => act(async () => button(key)!.click());
+  const look = () => act(() => Bun.sleep(750));
+  beforeEach(() => {
+    answer = { items: [asks("a"), asks("b")], waiting: 2 };
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`shows the command whole, as text, with all it carries, and names the rejection in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      expect([...host.querySelectorAll(".request pre")].map((pre) => pre.textContent)).toEqual([COMMAND, "true"]);
+      expect(host.querySelector(".queue-head p")!.textContent).toContain(t(lang, "waitsPermission"));
+      expect(box()!.placeholder).toBe(t(lang, "rejectPlaceholder"));
+      expect(button("rejectSend", lang)).toBeDefined();
+      expect(button("approveOnce", lang)).toBeDefined();
+      expect(button("sendReply", lang)).toBeUndefined();
+      expect(button("quickGoOn", lang)).toBeUndefined();
+      expect(host.querySelector("[role=status]")!.textContent).toBe(t(lang, "permissionHint"));
+    });
+
+  test("each button answers the request on the page, and brings the next item", async () => {
+    await render(<Rail />);
+    await look();
+    await click("approveOnce");
+    expect(front()).toBe("b");
+    await look();
+    await click("reject");
+    expect(answers).toEqual([{ agent: "a", call: "call-a", answer: "approve" }, { agent: "b", call: "call-b", answer: "reject" }]);
+  });
+
+  test("a second click on Approve does not reach the request that takes its place", async () => {
+    await render(<Rail />);
+    await look();
+    await click("approveOnce");
+    expect(front()).toBe("b");
+    expect(button("approveOnce")!.disabled).toBe(true);
+    await click("approveOnce");
+    expect(answers).toHaveLength(1);
+  });
+
+  test("a text rejects, whatever it says", async () => {
+    await render(<Rail />);
+    await type("1");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([{ agent: "a", call: "call-a", answer: "reject", text: "1" }]);
+  });
+
+  for (const [error, said] of [["changed", "replyChanged"], ["untold", "replyUntold"]] as const)
+    test(`an answer refused as ${error} says so, keeps the text and asks for the new state`, async () => {
+      onAnswer = () => Response.json({ error }, { status: 409 });
+      await render(<Rail />);
+      await type("Usá otra cosa");
+      asked = [];
+      await press("Enter", { target: box()! });
+      expect(front()).toBe("a");
+      expect(box()!.value).toBe("Usá otra cosa");
+      expect(host.querySelector("[role=status]")!.textContent).toBe(`${t("en", said)} ${t("en", "textKept")}`);
+      expect(asked.some((url) => url.startsWith("/api/queue"))).toBe(true);
+    });
+
+  test("out of reach, or not told apart on the screen, it is shown without buttons", async () => {
+    const unanswerable = { permission: { ...asks("a").permission!, answerable: false } };
+    answer = { items: [asks("a", { runs: "outside", ...unanswerable }), asks("b", unanswerable)], waiting: 2 };
+    await render(<Rail />);
+    for (const [id, notice] of [["a", "answerOutside"], ["b", "answerInTerminal"]] as const) {
+      await act(async () => queue.go(id));
+      expect(host.querySelector(".request pre")!.textContent).toBe(COMMAND);
+      expect(host.textContent).toContain(t("en", notice));
+      expect([button("approveOnce"), button("reject"), box()]).toEqual([undefined, undefined, null]);
     }
   });
 });

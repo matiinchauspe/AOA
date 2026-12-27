@@ -40,8 +40,9 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 
 const statusOf = (item: QueueItem): Key[] => {
   if (item.kind === "pull") return [CHECKS[item.pull.checks]];
-  const { why, sent } = item;
-  if (why) return sent?.state === "returned" ? [arrivalKey(item, sent), WHY[why]] : [WHY[why]];
+  const { why, sent, permission } = item;
+  const waits = permission ? "waitsPermission" : why && WHY[why];
+  if (waits) return sent?.state === "returned" ? [arrivalKey(item, sent), waits] : [waits];
   if (sent?.state === "sent") return ["alreadyAnswered"];
   return [sent ? arrivalKey(item, sent) : STATE_KEY[item.state]];
 };
@@ -95,7 +96,7 @@ export function Conversation({ ready, queue, forgotten, front, followed, whoOf, 
       {front.kind === "pull" ? (
         <PullTalk key={front.id} pull={front.pull} name={who.name} now={now} lang={lang} />
       ) : (
-        <Talk key={front.id} agent={front.id} name={who.name} question={question} now={now} lang={lang} />
+        <Talk key={front.id} agent={front.id} name={who.name} question={question} permission={session?.permission} now={now} lang={lang} />
       )}
       <ReplyBox item={front} reply={reply} lang={lang} />
       <footer className="queue-foot">

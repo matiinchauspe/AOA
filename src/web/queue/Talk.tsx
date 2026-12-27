@@ -1,8 +1,10 @@
 import { memo, useRef, useState } from "react";
 import { t, type Key, type Lang } from "../../i18n";
+import type { Permission } from "../../model/permission";
 import { STEP_KINDS, type Steps } from "../../model/talk";
 import { AgentText, inline } from "./AgentText";
 import { Paper } from "./Paper";
+import { Request } from "./Request";
 import { openingOf, type Opening } from "./thread";
 import { useTalk } from "./useTalk";
 import { sinceWords } from "./words";
@@ -12,6 +14,7 @@ interface Props {
   name: string;
   /** Lifted out because it often closes a long message. */
   question?: string;
+  permission?: Permission;
   now: number;
   lang: Lang;
 }
@@ -54,7 +57,7 @@ export const Message = memo(function Message({ who, name, when, text }: { who: "
   );
 });
 
-export function Talk({ agent, name, question, now, lang }: Props) {
+export function Talk({ agent, name, question, permission, now, lang }: Props) {
   const { thread, failed, readWhole } = useTalk(agent);
   const [expanded, setExpanded] = useState(false);
   const [reading, setReading] = useState(false);
@@ -86,6 +89,7 @@ export function Talk({ agent, name, question, now, lang }: Props) {
           {t(lang, expanded ? "talkHide" : "talkOlder")}
         </button>
       )}
+      {!expanded && permission && <Request permission={permission} lang={lang} />}
       {leads && <Asked question={question} />}
       {quoted && (
         <blockquote>
@@ -112,6 +116,7 @@ export function Talk({ agent, name, question, now, lang }: Props) {
           <Message who="you" name={t(lang, "you")} when={t(lang, "answerQueued")} text={text} />
         </div>
       ))}
+      {expanded && permission && <Request permission={permission} lang={lang} />}
       {failed && (
         <p className="talk-note" role="status">
           {t(lang, UNSHOWN[failed])}

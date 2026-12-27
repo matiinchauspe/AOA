@@ -6,16 +6,20 @@ import { loadReplies, saveReplies, settled, type Kept } from "./kept";
 
 const SENT_MS = 4_000;
 
-type Failure = "failed" | "gone" | { reason: string };
+const REFUSALS = ["gone", "prompt", "changed", "untold"] as const;
+
+type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string };
 type Sending = "sending" | "sent" | Failure;
 type Outcome = { failure: Failure } | { at?: number };
 
-async function toAgent(agent: string, text: string): Promise<Outcome> {
+export type Decision = "approve" | "reject";
+
+async function toAgent(agent: string, said: { text: string } | { call: string; answer: Decision; text?: string }): Promise<Outcome> {
   try {
-    const response = await fetch("/api/answer", { method: "POST", body: JSON.stringify({ agent, text }) });
+    const response = await fetch("/api/answer", { method: "POST", body: JSON.stringify({ agent, ...said }) });
     const body = (await response.json().catch(() => undefined)) as { error?: unknown; at?: number } | undefined;
     if (response.ok) return { at: body?.at };
-    return { failure: body?.error === "gone" ? "gone" : "failed" };
+    return { failure: REFUSALS.find((refusal) => refusal === body?.error) ?? "failed" };
   } catch {
     return { failure: "failed" };
   }
@@ -26,7 +30,10 @@ async function toPull({ project, pull: { number } }: PullItem, order: { action: 
   return reason === undefined ? {} : { failure: { reason } };
 }
 
-export const takesText = (item: QueueItem) => item.kind === "pull" || (item.runs === "here" && item.why !== "prompt");
+/** The permission he can answer from here: a text to its agent rejects it. */
+export const askedOf = (item: QueueItem) => (item.kind === "session" && item.permission?.answerable ? item.permission : undefined);
+
+export const takesText = (item: QueueItem) => item.kind === "pull" || (item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined));
 
 export type Reply = ReturnType<typeof useReply>;
 
@@ -79,7 +86,12 @@ export function useReply(queue: { items: readonly QueueItem[]; answered(item: Qu
     },
     async send(item: QueueItem, text: string) {
       if (text.trim() === "") return;
-      await deliver(item, () => (item.kind === "pull" ? toPull(item, { action: "comment", text }) : toAgent(item.id, text)), text);
+      const asked = askedOf(item);
+      const said = asked ? { call: asked.call, answer: "reject" as const, text } : { text };
+      await deliver(item, () => (item.kind === "pull" ? toPull(item, { action: "comment", text }) : toAgent(item.id, said)), text);
+    },
+    async decide(item: QueueItem, call: string, answer: Decision) {
+      await deliver(item, () => toAgent(item.id, { call, answer }));
     },
     async act(item: PullItem, action: PullAction) {
       await deliver(item, () => toPull(item, { action }));

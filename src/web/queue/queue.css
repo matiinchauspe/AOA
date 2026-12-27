@@ -41,6 +41,10 @@
 @keyframes queue-in { from { transform: translateX(24px); opacity: 0; } }
 .queue-paper blockquote { margin: 0 0 14px; padding: 0 0 12px; border-bottom: 1px solid #3a2a1b30; color: #5d4830; font-size: 13.5px; overflow-wrap: anywhere; }
 .talk-question { margin: 0 0 16px; font-size: 18px; line-height: 1.4; font-weight: 650; text-wrap: pretty; overflow-wrap: anywhere; }
+.request { margin: 0 0 18px; }
+.request h3 { margin: 0 0 8px; font-size: 16px; }
+.request small { display: block; margin: 9px 0 3px; color: #6b563e; font-size: 12px; }
+.request pre { margin: 0; font: 12.5px/1.5 ui-monospace, monospace; background: #3a2a1b14; padding: 10px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .talk-older { font: 650 12.5px system-ui, sans-serif; color: #7a4a08; background: none; border: 0; padding: 0 0 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .talk-older:disabled { opacity: 0.6; cursor: progress; }
 .talk-steps { margin: 0 0 14px; color: #6b563e; font-size: 12.5px; }

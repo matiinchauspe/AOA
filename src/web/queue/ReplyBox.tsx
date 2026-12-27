@@ -1,11 +1,18 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { PullButtons } from "../pulls/PullButtons";
-import { takesText, type Reply } from "./useReply";
+import { PermissionButtons } from "./PermissionButtons";
+import { askedOf, takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
-const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone" } as const;
+const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone", prompt: "replyPrompt", changed: "replyChanged", untold: "replyUntold" } as const;
 const ELSEWHERE: Record<SessionItem["runs"], Key> = { here: "answerInTerminal", outside: "answerOutside", unknown: "answerUnknown" };
+
+const WORDS = {
+  pull: ["commentPlaceholder", "sendReply", "commentHint"],
+  permission: ["rejectPlaceholder", "rejectSend", "permissionHint"],
+  session: ["replyPlaceholder", "sendReply", "replyHint"],
+} as const;
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
   if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, ELSEWHERE[item.runs])}</p>;
@@ -15,12 +22,16 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const refused = typeof sending === "object" ? sending.reason : undefined;
   const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
   const kept = text.trim() !== "" && t(lang, "textKept");
-  const hint = item.kind === "pull" ? "commentHint" : "replyHint";
+  const asked = askedOf(item);
+  const [placeholder, send, hint] = WORDS[item.kind === "pull" ? "pull" : asked ? "permission" : "session"];
+  const failed = sending !== undefined && sending !== "sending" && sending !== "sent";
   return (
     <div className="reply">
       <div className="reply-quick">
         {item.kind === "pull" ? (
           <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={busy} lang={lang} onAct={(action) => reply.act(item, action)} />
+        ) : asked ? (
+          <PermissionButtons key={asked.call} busy={busy} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
         ) : (
           QUICK.map((key) => (
             <button key={key} className="btn" disabled={busy} onClick={() => void reply.send(item, t(lang, key))}>
@@ -34,8 +45,8 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           ref={reply.box}
           rows={2}
           value={text}
-          placeholder={t(lang, item.kind === "pull" ? "commentPlaceholder" : "replyPlaceholder")}
-          aria-label={t(lang, "yourReply")}
+          placeholder={t(lang, placeholder)}
+          aria-label={t(lang, asked ? placeholder : "yourReply")}
           onChange={(event) => reply.write(item.id, event.target.value)}
           onKeyDown={(event) => {
             // Enter and Escape belong to the keyboard's own menu of accents or characters here.
@@ -47,15 +58,17 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           }}
         />
         <button className="btn btn-gold" disabled={busy || text.trim() === ""} onClick={() => void reply.send(item, text)}>
-          {t(lang, "sendReply")}
+          {t(lang, send)}
         </button>
       </div>
-      <small role="status" data-failed={sending === "failed" || sending === "gone" || refused !== undefined || returned || undefined}>
+      <small role="status" data-failed={failed || returned || undefined}>
         {typeof sending === "object"
           ? [t(lang, "actionFailed"), refused, kept].filter(Boolean).join(" ")
           : returned
             ? [t(lang, "notArrived"), kept].filter(Boolean).join(" ")
-            : t(lang, sending === undefined || sending === "sending" ? hint : SAID[sending])}
+            : sending === undefined || sending === "sending"
+              ? t(lang, hint)
+              : [t(lang, SAID[sending]), failed && kept].filter(Boolean).join(" ")}
       </small>
     </div>
   );
