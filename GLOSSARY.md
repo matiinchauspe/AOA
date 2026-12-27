@@ -75,12 +75,16 @@ _Avoid_: terminal, console
 ## Waiting on you
 
 **Queue**:
-What waits on the human, one item per session and one per pull request: first what asks something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item. A pull request waits once it is not a draft and its checks have finished, until the human acts on it.
+What waits on the human, one item per session and one per pull request: first an answer that did not arrive, then what asks something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item. A pull request waits once it is not a draft and its checks have finished, until the human acts on it.
 _Avoid_: inbox, list, backlog
 
 **Forgotten**:
-What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again. The human's own comment on a pull request does not move it.
+What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again, or until an answer to it does not arrive. The human's own comment on a pull request does not move it.
 _Avoid_: stale, archived, expired
+
+**Arrival**:
+What became of an answer after it was sent. A waiting agent takes it, or it is returned after 15 seconds without a sign. A working agent leaves it queued, in Claude Code's own queue and not in this one, for as long as it needs. aldea never sends it again. The browser tab, not aldea's server, keeps its text until it is taken.
+_Avoid_: delivery, receipt
 
 **Conversation**:
 Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question, the last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
