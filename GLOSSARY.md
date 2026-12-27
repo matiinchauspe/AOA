@@ -7,7 +7,7 @@ The whole map of your agent sessions: one workshop per project, its agents as vi
 _Avoid_: map, world
 
 **Rail**:
-The resizable side column that overlays the village and holds the workshop panel, the Forge panel and the terminal panel.
+The resizable side column that overlays the village and holds the workshop panel, the Forge panel, the conversation and the terminal panel.
 _Avoid_: sidebar, drawer
 
 ## Drawing
@@ -71,6 +71,16 @@ _Avoid_: console, terminal
 **Terminal panel**:
 The village's xterm panel, which shows one agent window or one shell at a time.
 _Avoid_: terminal, console
+
+## Waiting on you
+
+**Queue**:
+The agents waiting on the human, one item per session: first those that ask something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item.
+_Avoid_: inbox, list, backlog
+
+**Conversation**:
+What the human and an agent said to each other, shown in the rail in place of its terminal: the question, the last request and the agent's closing message.
+_Avoid_: chat, transcript, thread
 
 ## Alerts
 
