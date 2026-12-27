@@ -17,7 +17,6 @@ interface Said {
   ok: true;
   says: readonly Say[];
   doing?: Steps;
-  /** What he wrote while the agent worked and it has not taken yet. */
   queued?: readonly string[];
 }
 
