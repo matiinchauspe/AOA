@@ -250,6 +250,14 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       }
     },
 
+    press: (windowId, pane, key) => toAgent(windowId, pane, (at) => [["send-keys", "-t", at, key]]),
+
+    async screen(windowId, pane) {
+      const { ok, out } = await run(["capture-pane", "-p", "-t", `${exact}:${windowId}.${pane}`]);
+      if (!ok) throw new Error(`no pane ${pane} in ${windowId}`);
+      return out;
+    },
+
     async attach(windowId: string, events: ViewerEvents, asked?: string): Promise<TerminalViewer> {
       // The server's version, not the installed one: after an upgrade the old server runs until its last session ends.
       const [listed, prepared] = await Promise.all([windows(), run(["display-message", "-p", "#{version}", ";", ...outlivesClients])]);

@@ -31,6 +31,7 @@ describe("shows", () => {
     ["read", call("Read", { file_path: "/etc/hosts" })],
   ])("the prompt of %s is recognised as the call that opened it", (name, asked) => {
     expect(shows(screen(name), asked)).toBe(true);
+    expect(shows(screen(name).trim(), asked)).toBe(true);
   });
 
   test.each([

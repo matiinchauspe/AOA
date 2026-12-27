@@ -2,7 +2,7 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
 
-const ARRIVAL = { sent: "answerSent", queued: "answerQueued", returned: "answerReturned" } as const;
+const ARRIVAL = { sent: "answerSent", queued: "answerQueued", returned: "answerReturned", stopped: "answerStopped" } as const;
 
 export function arrivalKey({ state }: SessionItem, sent: NonNullable<SessionItem["sent"]>): Key {
   if (sent.state !== "taken") return ARRIVAL[sent.state];

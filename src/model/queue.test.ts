@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "./board";
 import type { OpenPull } from "./pulls";
-import { buildQueue, FORGOTTEN_MS, questionIn, type PullSource, type Sent, type SessionItem } from "./queue";
-import type { Say, Talk } from "./talk";
+import { buildQueue, FORGOTTEN_MS, questionIn, type PermissionAnswer, type PullSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
+import type { Call, Say, Talk } from "./talk";
 
 const NOW = Date.parse("2026-12-27T12:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -215,6 +215,70 @@ describe("what he answered", () => {
       expect(states(after(2_000, stopped, messaged, talk([[50, "you"]])))).toEqual({ a: undefined });
       expect(states(after(2_000, stopped, messaged, talk([[50, "you"]], ["x"])))).toEqual({ a: "queued" });
     });
+  });
+});
+
+describe("a permission", () => {
+  const call: Call = { id: "t1", tool: "Bash", input: { command: "bun run build" } };
+  const next: Call = { ...call, id: "t2" };
+  const talk: Talk = { ok: true, says: [], pending: [call] };
+  const look = (b: Board, { screen, did, ms = 0, talks = talk }: { screen?: ScreenRead; did?: PermissionAnswer["did"]; ms?: number; talks?: Talk } = {}) => {
+    const { items, waiting } = buildQueue({
+      board: b,
+      talks: new Map([["a", talks]]),
+      pulls: [],
+      windows: [],
+      later: [],
+      sent: new Map(did && [["a", { at: NOW, wait: ago(5), permission: { call: "t1", did } }]]),
+      screens: new Map(screen && [["a", screen]]),
+      now: NOW + ms,
+    });
+    return { waiting, item: items[0] as SessionItem, state: (items[0] as SessionItem).sent?.state };
+  };
+  const asking = board(prompted("a", 5));
+
+  test("is answerable only when its call is on the agent's screen", () => {
+    expect(look(asking, { screen: { call } }).item).toMatchObject({ why: "prompt", permission: { call: "t1", command: "bun run build", answerable: true } });
+    expect(look(asking).item).toMatchObject({ why: "prompt", permission: { call: "t1", answerable: false } });
+    expect(look(asking, { screen: {} }).item).toMatchObject({ why: "prompt", permission: { answerable: false } });
+  });
+
+  test("is not read into a question with options, nor into a helper's prompt", () => {
+    const question: Talk = { ok: true, says: [], pending: [{ id: "q", tool: "AskUserQuestion", input: {} }, call] };
+    expect(look(asking, { talks: question }).item).not.toHaveProperty("permission");
+    expect(look(board(session("a"), prompted("child", 5, { parentId: "a" }))).item).not.toHaveProperty("permission");
+  });
+
+  test("leaves the queue when he answered it in the terminal, though the board still shows it", () => {
+    expect(look(asking, { screen: { clear: true } })).toMatchObject({ waiting: 0, item: { state: "working" } });
+  });
+
+  test("approved, is taken once its prompt left the screen, however long its command runs", () => {
+    expect(look(asking, { did: "approved", screen: { call } })).toMatchObject({ waiting: 0, state: "sent" });
+    expect(look(asking, { did: "approved", screen: { clear: true } })).toMatchObject({ waiting: 0, state: "taken" });
+    expect(look(asking, { did: "approved", screen: { clear: true }, ms: 20 * 60_000 })).toMatchObject({ waiting: 0, state: "taken", item: { state: "working" } });
+  });
+
+  test("approved, comes back when its prompt is still there after 15 seconds", () => {
+    expect(look(asking, { did: "approved", screen: { call }, ms: 15_000 })).toMatchObject({ waiting: 1, state: "returned", item: { permission: { answerable: true } } });
+  });
+
+  test("approved, gives way to the next prompt, though the board still shows the first", () => {
+    expect(look(asking, { did: "approved", screen: { call: next } })).toMatchObject({ waiting: 1, state: "taken", item: { permission: { call: "t2", answerable: true } } });
+  });
+
+  test("rejected, leaves the agent stopped, and not at work", () => {
+    expect(look(asking, { did: "rejected", screen: { call } })).toMatchObject({ waiting: 0, state: "sent" });
+    expect(look(asking, { did: "rejected", screen: { clear: true }, ms: 60_000 })).toMatchObject({ waiting: 0, state: "stopped" });
+    expect(look(board(session("a")), { did: "rejected" }).state).toBeUndefined();
+  });
+
+  test("rejected with a text the agent did not take, comes back as an agent he can write to", () => {
+    expect(look(asking, { did: "told", screen: { clear: true } })).toMatchObject({ waiting: 0, state: "sent" });
+    const { item, state } = look(asking, { did: "told", screen: { clear: true }, ms: 15_000 });
+    expect(state).toBe("returned");
+    expect(item).toMatchObject({ state: "waiting", why: "done" });
+    expect(look(board(session("a")), { did: "told" }).state).toBe("taken");
   });
 });
 

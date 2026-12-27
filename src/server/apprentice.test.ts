@@ -10,7 +10,7 @@ setDefaultTimeout(20_000);
 
 const at = (project: string) => ({ project, folder: project });
 
-const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")), send: async () => {} };
+const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")), send: async () => {}, press: async () => {}, screen: async () => "" };
 
 // Its own tmux server and a stub in place of claude: no real session starts and the human's tmux is untouched.
 const socket = `aldea-apprentice-${process.pid}`;

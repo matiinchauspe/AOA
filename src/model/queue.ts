@@ -1,7 +1,8 @@
 import type { Board, BoardSession } from "./board";
 import { lastMoves, type OpenPull } from "./pulls";
 import { sessionState, type SessionState } from "./sessionstate";
-import type { Say, Talk } from "./talk";
+import { permissionOf, type Permission } from "./permission";
+import type { Call, Say, Talk } from "./talk";
 import type { TerminalWindow } from "../terminal/host";
 import { whereabouts, type Whereabouts } from "./whereabouts";
 
@@ -20,6 +21,8 @@ export interface SessionItem extends Waiter {
   kind: "session";
   /** `prompt` is a permission or a question with options on the agent's screen. */
   why?: "prompt" | "question" | "done";
+  /** `answerable` once the server saw this same call on the agent's screen. */
+  permission?: Permission & { answerable: boolean };
   sent?: { at: number; state: Arrival };
   runs: Whereabouts["runs"];
   helpers: string[];
@@ -27,11 +30,24 @@ export interface SessionItem extends Waiter {
   talk?: ItemTalk;
 }
 
-/** `queued` is Claude Code's own queue, where a message to a working agent waits for it. */
-export type Arrival = "sent" | "taken" | "returned" | "queued";
+/**
+ * `queued` is Claude Code's own queue, where a message to a working agent waits for it. `stopped` is an agent whose
+ * request he rejected: it does nothing until he writes to it.
+ */
+export type Arrival = "sent" | "taken" | "returned" | "queued" | "stopped";
 
-/** `wait` is when the wait he answered began; `place`, where the talk of a working agent ended when he wrote. */
-export type Sent = { at: number } & ({ wait: string } | { place: number; taken?: true });
+export interface PermissionAnswer {
+  call: Call["id"];
+  did: "approved" | "rejected" | "told";
+}
+
+export type Sent = { at: number } & ({ wait: string; permission?: PermissionAnswer } | { place: number; taken?: true });
+
+/** An agent's screen: the call its prompt asks for, or `clear` when it shows no prompt. Neither is a screen aldea cannot read. */
+export interface ScreenRead {
+  call?: Call;
+  clear?: boolean;
+}
 
 export interface PullItem extends Waiter {
   kind: "pull";
@@ -62,6 +78,8 @@ export interface QueueSources {
   windows: readonly TerminalWindow[];
   later: readonly string[];
   sent: ReadonlyMap<SessionItem["id"], Sent>;
+  /** Only the sessions whose screen was read. */
+  screens?: ReadonlyMap<SessionItem["id"], ScreenRead>;
   now: number;
 }
 
@@ -113,9 +131,16 @@ interface Wait {
   prompt: boolean;
 }
 
-function arrivalOf(sent: Sent, waits: readonly Wait[], talk: Talk | undefined, now: number): Arrival | undefined {
+/** Tenaza drops a prompt only at the agent's next event, which a long command puts off until it ends. */
+const promptLeft = ({ call }: PermissionAnswer, screen: ScreenRead | undefined) =>
+  screen?.clear === true || (screen?.call !== undefined && screen.call.id !== call);
+
+function arrivalOf(sent: Sent, waits: readonly Wait[], talk: Talk | undefined, screen: ScreenRead | undefined, now: number): Arrival | undefined {
   if ("wait" in sent) {
-    if (!waits.some(({ since }) => since === sent.wait)) return "taken";
+    const { permission } = sent;
+    const stands = waits.some(({ since }) => since === sent.wait);
+    if (permission?.did === "rejected" && (!stands || promptLeft(permission, screen))) return stands ? "stopped" : undefined;
+    if (!stands || (permission?.did === "approved" && promptLeft(permission, screen))) return "taken";
     return now - sent.at < ARRIVAL_MS ? "sent" : "returned";
   }
   if (sent.taken) return "taken";
@@ -126,17 +151,24 @@ function arrivalOf(sent: Sent, waits: readonly Wait[], talk: Talk | undefined, n
   return waits.some(({ since }) => Date.parse(since) > sent.at) ? undefined : "queued";
 }
 
-function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, now }: QueueSources): SessionItem {
+function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, screens, now }: QueueSources): SessionItem {
   const known = talks.get(session.id);
   const record = sent.get(session.id);
+  const screen = screens?.get(session.id);
   const all = [session, ...helpers].flatMap(({ id, turnWait, nativeWait }): Wait[] => [
     ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
     ...(turnWait ? [{ id, since: turnWait.since, prompt: false }] : []),
   ]);
-  const arrival = record && arrivalOf(record, all, known, now);
+  const arrival = record && arrivalOf(record, all, known, screen, now);
+  const answered = record && "wait" in record ? record : undefined;
   // Tenaza keeps showing the wait for a while after he answers it.
+  const isOver = ({ since }: Wait) => since === answered?.wait && arrival !== "returned" && (screen?.call === undefined || screen.call.id === answered.permission?.call);
   const waits = all
-    .filter(({ since }) => !(arrival === "sent" && "wait" in record! && since === record.wait))
+    .filter((wait) => !isOver(wait))
+    .flatMap((wait) => {
+      if (!wait.prompt || wait.id !== session.id || !screen?.clear) return [wait];
+      return arrival === "returned" && wait.since === answered?.wait ? [{ ...wait, prompt: false }] : [];
+    })
     .sort((a, b) => Number(b.prompt) - Number(a.prompt) || startOf(a.since) - startOf(b.since));
   const wait = waits[0];
   const stallMs = board.policy === undefined ? Number.POSITIVE_INFINITY : board.policy.stallMinutes * 60_000;
@@ -145,7 +177,10 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   const since = wait?.since ?? session.lastEventTs ?? session.startedAt;
   const waiting = wait !== undefined;
   const why = waiting ? (wait.prompt ? "prompt" : asked ? "question" : "done") : undefined;
-  const lastEventTs = arrival === "sent" ? new Date(record!.at).toISOString() : session.lastEventTs;
+  const pending = screen?.call ?? (known?.ok ? known.pending?.[0] : undefined);
+  const permission = wait?.prompt && wait.id === session.id && pending ? permissionOf(pending) : undefined;
+  const hidden = answered !== undefined && all.some(isOver);
+  const lastEventTs = hidden && !(Date.parse(session.lastEventTs ?? "") > record!.at) ? new Date(record!.at).toISOString() : session.lastEventTs;
   const moved = waits.map((w) => Date.parse(w.since)).filter((at) => !Number.isNaN(at));
   return {
     kind: "session",
@@ -155,6 +190,7 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
     state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as SessionItem["state"],
     ...(waiting && moved.length > 0 && arrival !== "returned" && forgottenAt(Math.max(...moved), now)),
     ...(why && { why }),
+    ...(permission && { permission: { ...permission, answerable: screen?.call !== undefined } }),
     asks: why === "prompt" || why === "question",
     ...(since !== undefined && { since }),
     ...(record && arrival && { sent: { at: record.at, state: arrival } }),

@@ -31,7 +31,8 @@ function promptOn(screen: string): Prompt | undefined {
   return { body: lines.slice(top + 1, bottom), question: lines.slice(bottom + 1, yes).join(""), cut };
 }
 
-const ungutter = (line: string) => line.replace(/^ │/, "");
+/** The first line can come without its leading space, since a host may trim the screen. */
+const ungutter = (line: string) => line.replace(/^ ?│/, "");
 
 function sameText({ body, cut }: Prompt, text: string): boolean {
   const shown = squash(body.join(""));

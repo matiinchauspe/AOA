@@ -299,6 +299,8 @@ function fakeTerminals() {
       return viewer;
     },
     send: async () => {},
+    press: async () => {},
+    screen: async () => "",
   };
   return { host, received, resizes, scrolls, chosen, attached: () => events !== undefined, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
