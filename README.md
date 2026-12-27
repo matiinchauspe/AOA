@@ -1,6 +1,10 @@
-<img src="src/web/logo.svg" alt="Age of Agents logo" width="72" height="72">
+<div align="center">
+
+<img src="src/web/logo.svg" alt="Age of Agents logo" width="96" height="96">
 
 # Age of Agents
+
+</div>
 
 Age of Agents draws your live coding-agent sessions as a village: each project is a workshop, and
 each agent is a villager working at it, waiting on you, or stalled. It is a local web app for
@@ -9,11 +13,17 @@ one person running many agents at once, and it reads its sessions from the Tenaz
 The repo is the whole app: a Bun server and a React page whose village is drawn with PixiJS.
 Its internal name is still `aldea`.
 
+<div align="center">
+
+<img src="docs/images/village.jpg" alt="The whole village by day: workshops with their flags and agents around the Town Square, The Forge, and a river crossing the island" width="900">
+
+</div>
+
 ## Stack
 
 - [Bun](https://bun.sh) serves the page, bundles it, and runs the tests.
-- React 19 for the panels; the village itself is drawn with [PixiJS](https://pixijs.com) v8 on WebGL.
-- xterm.js for the in-page terminal, attached to tmux windows. It needs tmux 3.7 or later: an older one can crash, with every agent in it, while a terminal is open.
+- React 19 for the panels; the village itself is drawn with [PixiJS](https://pixijs.com) v8 on WebGL, so the browser needs it: without WebGL the village stays empty.
+- xterm.js for the in-page terminal, attached to tmux windows.
 - The `gh` CLI for commit counts, issues and pull requests.
 
 ## Run it locally
@@ -27,11 +37,15 @@ Its internal name is still `aldea`.
 2. Start the Tenaza daemon. Age of Agents reads it at `TENAZA_URL`, default
    `http://127.0.0.1:4747`. Without it the page says Tenaza is not running.
 
-3. Set `ALDEA_WORKSPACE` to your Yunque workspace root. Most workshops need nothing else; the
+3. Have tmux 3.7 or later, for the in-page terminal. An older one can crash, with every agent in
+   it, while a terminal is open, so the page refuses to open one there. After upgrading, let the
+   agents finish and start tmux again: the running server's version is the one that counts.
+
+4. Set `ALDEA_WORKSPACE` to your Yunque workspace root. Most workshops need nothing else; the
    exceptions go in `talleres.toml`, as [Configuring the village](#configuring-the-village)
    says. Left unset, the app prints one line at startup naming what that disables.
 
-4. Start the app:
+5. Start the app:
 
    ```sh
    bun run dev
@@ -44,7 +58,7 @@ Its internal name is still `aldea`.
 | Variable | Default | What it sets |
 | -------- | ------- | ------------ |
 | `ALDEA_PORT` | `4790` | The port the app serves on. |
-| `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` and the remembered plots live. |
+| `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` lives, with what the village remembers: each workshop's plot (`plots.json`), and path use and last activity (`memory.json`). |
 | `TENAZA_URL` | `http://127.0.0.1:4747` | The Tenaza daemon to read sessions from. |
 | `ALDEA_WORKSPACE` | unset | The Yunque workspace root. Without it the workshop panel has no batons or artifact tickets, Delegate and Resume are unavailable, and a workshop's repo is found only through `path` or an agent running inside it. |
 | `LINEAR_API_KEY` | unset | Your Linear API key, for workshops whose tickets are `linear:<team>`. |
@@ -126,7 +140,8 @@ only need GitHub.
 - Each control's tooltip names its shortcut, and `?` lists them all. On the first visit a hint line shows for a few seconds and fades.
 - Activity lines fade in at the bottom left and leave; 📜 opens the full history.
 - Workshops grow from cabin to house to hall with their repo's commit count, whether the repo is declared or deduced. Counts are read again every fifteen minutes, or at once when a workshop's repo changes.
-- A day and night cycle follows the local hour.
+- The village shows how a project is doing without text: a chimney smokes more when several agents work inside, at night only workshops with an agent have lit windows, paths wear where agents walk most, and a workshop idle for two weeks starts to grow weeds.
+- A day and night cycle follows the local hour, and now and then it rains or turns foggy.
 - English and Spanish.
 
 ## Development
