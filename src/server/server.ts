@@ -1,5 +1,5 @@
-import { parseResize, parseScroll } from "../terminal/protocol";
-import type { TerminalHost, TerminalViewer } from "../terminal/host";
+import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
+import { HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
 import { watchBoard } from "./tenaza";
@@ -30,6 +30,7 @@ export interface ServerOptions {
 
 interface TerminalSocket {
   windowId: string;
+  pane?: string;
   /** A promise so keystrokes that arrive while tmux is still attaching queue in order instead of being dropped. */
   viewer?: Promise<TerminalViewer>;
   output?: BatchedOutput;
@@ -113,9 +114,11 @@ export function startServer(options: ServerOptions) {
       "/api/terminal": (request) => {
         if (!options.terminals) return new Response("Not found", { status: 404 });
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        const windowId = new URL(request.url).searchParams.get("window");
+        const asked = new URL(request.url).searchParams;
+        const windowId = asked.get("window");
+        const pane = asked.get("pane") ?? undefined;
         if (!windowId) return new Response("Missing window", { status: 400 });
-        if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
+        if (!server.upgrade(request, { data: { windowId, pane } })) return new Response("Expected a websocket", { status: 426 });
       },
       "/api/apprentice": async (request) => {
         if (request.method === "GET") {
@@ -239,17 +242,19 @@ export function startServer(options: ServerOptions) {
             output.stop();
             ws.close();
           },
-        });
+        }, ws.data.pane);
         ws.data.viewer = viewer;
-        viewer.catch(() => ws.close(1011, "no such window"));
+        viewer.catch((error) => (error instanceof HostTooOld ? ws.close(HOST_TOO_OLD) : ws.close(1011, "no such window")));
       },
       message(ws, message) {
         const resize = typeof message === "string" ? parseResize(message) : undefined;
         const scroll = typeof message === "string" ? parseScroll(message) : undefined;
+        const pane = typeof message === "string" ? parsePane(message) : undefined;
         void ws.data.viewer?.then(
           (viewer) => {
             if (resize) viewer.resize(resize.cols, resize.rows);
             else if (scroll !== undefined) viewer.scroll(scroll);
+            else if (pane !== undefined) viewer.choosePane(pane);
             else viewer.write(message);
           },
           () => {},

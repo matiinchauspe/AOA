@@ -8,8 +8,8 @@ import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
-import type { OpenWindow, TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
-import { resizeMessage, scrollMessage } from "../terminal/protocol";
+import { HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
+import { HOST_TOO_OLD, paneMessage, resizeMessage, scrollMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -278,6 +278,7 @@ function fakeTerminals() {
   const received: (string | Uint8Array)[] = [];
   const resizes: [number, number][] = [];
   const scrolls: number[] = [];
+  const chosen: string[] = [];
   let events: ViewerEvents | undefined;
   const host: TerminalHost = {
     windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
@@ -290,12 +291,13 @@ function fakeTerminals() {
         write: (input) => received.push(input),
         resize: (cols, rows) => resizes.push([cols, rows]),
         scroll: (lines) => scrolls.push(lines),
+        choosePane: (pane) => chosen.push(pane),
         close: () => {},
       };
       return viewer;
     },
   };
-  return { host, received, resizes, scrolls, attached: () => events !== undefined, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+  return { host, received, resizes, scrolls, chosen, attached: () => events !== undefined, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
 
 async function until(check: () => boolean) {
@@ -319,7 +321,23 @@ describe("terminal websocket", () => {
     }
   });
 
-  test("carries keystrokes verbatim, output back, and resizes by their own message", async () => {
+  test("opens the terminal on the pane asked for, and tells a tmux too old from a window that is gone", async () => {
+    const asked: unknown[] = [];
+    const server = aldea(fakeTenaza(), undefined, {
+      ...fakeTerminals().host,
+      attach: async (id, _events, pane) => {
+        asked.push([id, pane]);
+        throw id === "@1" ? new HostTooOld("old") : new Error("gone");
+      },
+    });
+    const codeOf = (query: string) =>
+      new Promise((resolve) => (connect(server.port!, query, `http://127.0.0.1:${server.port}`).onclose = ({ code }) => resolve(code)));
+    expect(await codeOf("@1&pane=%253")).toBe(HOST_TOO_OLD);
+    expect(await codeOf("@2")).toBe(1011);
+    expect(asked).toEqual([["@1", "%3"], ["@2", undefined]]);
+  });
+
+  test("carries keystrokes verbatim, output back, and resizes, scrolls and panes by their own messages", async () => {
     const terminals = fakeTerminals();
     const server = aldea(fakeTenaza(), undefined, terminals.host);
     const socket = connect(server.port!, "@1", `http://127.0.0.1:${server.port}`);
@@ -329,12 +347,14 @@ describe("terminal websocket", () => {
 
     socket.send(resizeMessage(90, 20));
     socket.send(scrollMessage(-3));
+    socket.send(paneMessage("%4"));
     socket.send('\x03{"not":"json"}\x1b[A');
     terminals.emit(new Uint8Array([104, 105]));
 
     await until(() => terminals.received.length === 1 && output.length === 1 && terminals.scrolls.length === 1);
     expect(terminals.resizes).toEqual([[90, 20]]);
     expect(terminals.scrolls).toEqual([-3]);
+    expect(terminals.chosen).toEqual(["%4"]);
     expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
     expect(Array.from(output[0]!)).toEqual([104, 105]);
   });
@@ -367,7 +387,7 @@ describe("terminal websocket", () => {
       ...fakeTerminals().host,
       attach: async (_id, e) => {
         events = e;
-        return { write: () => {}, resize: () => {}, scroll: () => {}, close: () => {} };
+        return { write: () => {}, resize: () => {}, scroll: () => {}, choosePane: () => {}, close: () => {} };
       },
     };
     const server = aldea(fakeTenaza(), undefined, host);

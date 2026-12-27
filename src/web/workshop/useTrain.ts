@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Readiness } from "../../server/apprentice";
 import type { TerminalWindow } from "../../terminal/host";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
 
 export interface Training {
   readiness: Readiness | undefined;
@@ -10,7 +11,7 @@ export interface Training {
 }
 
 /** One hook for the header button and the shortcut, so a press of either is the same press. */
-export function useTrain(project: string | undefined, onCreated: (window: TerminalWindow, title: string) => void): Training {
+export function useTrain(project: string | undefined, onCreate: BeginWindow): Training {
   const [readiness, setReadiness] = useState<Readiness | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -29,6 +30,7 @@ export function useTrain(project: string | undefined, onCreated: (window: Termin
     async (target: string) => {
       if (pending.current || readiness?.ready !== true) return;
       pending.current = true;
+      const show = onCreate(target);
       setBusy(true);
       setError(undefined);
       try {
@@ -40,7 +42,7 @@ export function useTrain(project: string | undefined, onCreated: (window: Termin
         const body = (await response.json().catch(() => undefined)) as
           | { window?: TerminalWindow; ticket?: string; error?: string }
           | undefined;
-        if (response.ok && body?.window) onCreated(body.window, body.ticket ?? target);
+        if (response.ok && body?.window) show(body.window, body.ticket ?? target);
         else setError(body?.error ?? String(response.status));
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure));
@@ -49,7 +51,7 @@ export function useTrain(project: string | undefined, onCreated: (window: Termin
         setBusy(false);
       }
     },
-    [readiness, onCreated],
+    [readiness, onCreate],
   );
 
   return { readiness, busy, error, train: (target) => void train(target) };

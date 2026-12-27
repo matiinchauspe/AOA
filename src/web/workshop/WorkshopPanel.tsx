@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
@@ -11,6 +11,7 @@ import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
 import { withKey } from "../chrome/shortcuts";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { agentWords, STATE_KEY } from "../rail/words";
 import { useShell } from "./useShell";
 import type { Training } from "./useTrain";
@@ -29,7 +30,7 @@ interface Props {
   openApprentice?: string;
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
-  onCreated(window: TerminalWindow, title: string): void;
+  onCreate: BeginWindow;
   /** Absent for the Outskirts, which train no one. */
   training?: Training;
   onBack?(): void;
@@ -128,13 +129,13 @@ function Baton({
   effort,
   project,
   lang,
-  onCreated,
+  onCreate,
 }: {
   effort: Effort;
   /** Absent in the Outskirts: a resumed agent is labelled with a project, and those batons have none. */
   project?: string;
   lang: Lang;
-  onCreated(window: TerminalWindow, title: string): void;
+  onCreate: BeginWindow;
 }) {
   const [text, setText] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -147,6 +148,7 @@ function Baton({
       .catch(() => setText(""));
   };
   const resume = async () => {
+    const show = onCreate(project);
     setBusy(true);
     setError(undefined);
     try {
@@ -158,7 +160,7 @@ function Baton({
       const body = (await response.json().catch(() => undefined)) as
         | { window?: TerminalWindow; error?: string }
         | undefined;
-      if (response.ok && body?.window) onCreated(body.window, effort.title);
+      if (response.ok && body?.window) show(body.window, effort.title);
       else setError(body?.error ?? String(response.status));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -288,20 +290,21 @@ function TicketRow({
   project,
   agent,
   lang,
-  onCreated,
+  onCreate,
   onOpen,
 }: {
   ticket: Ticket;
   project: string;
   agent?: { apprentice: Apprentice; state: SessionState };
   lang: Lang;
-  onCreated(window: TerminalWindow, title: string): void;
+  onCreate: BeginWindow;
   onOpen(apprentice: Apprentice): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   const create = async () => {
+    const show = onCreate(project);
     setBusy(true);
     setError(undefined);
     try {
@@ -313,7 +316,7 @@ function TicketRow({
       const body = (await response.json().catch(() => undefined)) as
         | { window?: TerminalWindow; error?: string }
         | undefined;
-      if (response.ok && body?.window) onCreated(body.window, ticket.id);
+      if (response.ok && body?.window) show(body.window, ticket.id);
       else setError(body?.error ?? String(response.status));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -391,9 +394,8 @@ export function RepoLink({ sources, lang }: { sources: WorkshopSources | undefin
   );
 }
 
-function ShellButton({ project, name, lang, onOpened }: { project: string; name: string; lang: Lang; onOpened(window: TerminalWindow, title: string): void }) {
-  const opened = useCallback((window: TerminalWindow) => onOpened(window, t(lang, "shellTitle", { name })), [onOpened, lang, name]);
-  const { dir, busy, error, open } = useShell(project, opened);
+function ShellButton({ project, name, lang, onOpen }: { project: string; name: string; lang: Lang; onOpen: BeginWindow }) {
+  const { dir, busy, error, open } = useShell(project, t(lang, "shellTitle", { name }), onOpen);
   const lost = dir !== undefined && "reason" in dir;
   return (
     <>
@@ -458,7 +460,7 @@ function Panel({
   lang,
   stateOf,
   onSelectApprentice,
-  onCreated,
+  onCreate,
   onChanged,
 }: Omit<Props, "selection" | "title" | "place" | "tier" | "training" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
@@ -471,7 +473,7 @@ function Panel({
             const { newest, older } = foldBatons(efforts);
             if (newest === undefined) return <p className="wp-empty">{t(lang, "noEfforts")}</p>;
             const baton = (effort: Effort) => (
-              <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreated={onCreated} />
+              <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreate={onCreate} />
             );
             return (
               <>
@@ -573,7 +575,7 @@ function Panel({
                   project={payload.project!}
                   agent={apprentice && { apprentice, state: stateOf(apprentice) }}
                   lang={lang}
-                  onCreated={onCreated}
+                  onCreate={onCreate}
                   onOpen={onSelectApprentice}
                 />
               );
@@ -597,7 +599,7 @@ export function WorkshopPanel({
   openApprentice,
   lang,
   onSelectApprentice,
-  onCreated,
+  onCreate,
   training,
   onBack,
   onClose,
@@ -632,7 +634,7 @@ export function WorkshopPanel({
             </button>
           )}
           {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
-          {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpened={onCreated} />}
+          {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpen={onCreate} />}
           <RepoLink sources={state.status === "ready" ? state.payload.sources : undefined} lang={lang} />
           <button className="btn" onClick={refresh}>
             ↻ {t(lang, "refresh")}
@@ -657,7 +659,7 @@ export function WorkshopPanel({
           lang={lang}
           stateOf={stateOf}
           onSelectApprentice={onSelectApprentice}
-          onCreated={onCreated}
+          onCreate={onCreate}
           onChanged={refresh}
         />
       )}

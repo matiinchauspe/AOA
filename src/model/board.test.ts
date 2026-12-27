@@ -7,6 +7,16 @@ describe("parseBoard", () => {
     expect(parseBoard({ sessions: [{ id: "a", project: "/w", tmux }] })?.sessions[0]?.tmux).toEqual(tmux);
   });
 
+  test("a session is outside tmux only when Tenaza knows the terminal it runs in", () => {
+    const outside = (fields: object) => parseBoard({ sessions: [{ id: "a", project: "/w", ...fields }] })?.sessions[0]?.outsideTmux;
+    expect(outside({ terminalReach: "exact", terminalAppLabel: "Orca" })).toBe(true);
+    expect(outside({ terminalReach: "app", terminalAppLabel: "Terminal" })).toBe(true);
+    expect(outside({ terminalReach: "unknown" })).toBeUndefined();
+    expect(outside({})).toBeUndefined();
+    expect(outside({ terminalReach: "app", terminalAppLabel: "tmux" })).toBeUndefined();
+    expect(outside({ terminalReach: "exact", terminalAppLabel: "tmux", tmux: { pane: "%1", socket: "/s" } })).toBeUndefined();
+  });
+
   test("a session outside tmux is kept, with no pane", () => {
     const [session] = parseBoard({ sessions: [{ id: "a", project: "/w" }] })!.sessions;
     expect(session).toMatchObject({ id: "a", project: "/w" });

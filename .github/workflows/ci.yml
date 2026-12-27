@@ -10,8 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The runner image ships no tmux, and tmux.test.ts drives a real one.
-      - run: sudo apt-get update && sudo apt-get install -y tmux
+      # tmux.test.ts drives a real tmux, and aldea refuses one before 3.7, which Ubuntu's package still is.
+      - run: |
+          sudo apt-get update && sudo apt-get install -y build-essential bison pkg-config libevent-dev libncurses-dev
+          curl -fsSLo tmux.tar.gz https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
+          echo "fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9  tmux.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/tmux" && tar -xzf tmux.tar.gz -C "$RUNNER_TEMP/tmux" --strip-components=1 && rm tmux.tar.gz
+          cd "$RUNNER_TEMP/tmux" && ./configure && make -j"$(nproc)" && sudo make install
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3

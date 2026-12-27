@@ -33,6 +33,7 @@ export interface Apprentice {
   /** Where the session runs; `project` may be a workshop's name instead. */
   dir?: string;
   tmux?: TmuxPane;
+  outsideTmux?: boolean;
   role?: string;
   parentId?: string;
   facts: SessionStateFacts;
@@ -281,6 +282,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       role: session.role,
       parentId: session.parentId,
       tmux: session.tmux,
+      outsideTmux: session.outsideTmux,
       facts: {
         ended: session.endedAt !== undefined,
         waitingForHuman: session.turnWait !== undefined || session.nativeWait !== undefined,

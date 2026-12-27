@@ -9,7 +9,10 @@ export interface TerminalWindow {
 }
 
 export interface TerminalViewer {
-  /** Never reaches another window, even once the viewer's own is gone. */
+  /**
+   * What xterm sends, keys and pastes alike. It reaches the terminal's pane whichever is the active one, and makes it
+   * the active one again. Nothing in it is a command to the host: tmux's prefix key goes to the program.
+   */
   write(input: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
   /**
@@ -17,6 +20,11 @@ export interface TerminalViewer {
    * what every client of that window shows; input and `close` return it live.
    */
   scroll(lines: number): void;
+  /**
+   * Makes `pane` the window's active one, for every client that shows it, and the terminal that pane's from then on. It
+   * ends, on the next key, once its pane has left the window.
+   */
+  choosePane(pane: string): void;
   close(): void;
 }
 
@@ -35,6 +43,9 @@ export interface OpenWindow {
   reuse?: boolean;
 }
 
+/** The host's running version can lose every window it holds while a terminal is open. */
+export class HostTooOld extends Error {}
+
 /** tmux is the only adapter in v1; Orca plugs in here later. */
 export interface TerminalHost {
   /** Absent means the host cannot tell, and is taken as there. */
@@ -43,6 +54,9 @@ export interface TerminalHost {
   /** Windows the host runs outside aldea's own session, so a miss can say "not here" rather than "nowhere". */
   elsewhere(): Promise<TerminalWindow[]>;
   open(window: OpenWindow): Promise<TerminalWindow>;
-  /** Rejects when the window is gone. A viewer never changes what another client of the host shows, but for `scroll`. */
-  attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer>;
+  /**
+   * Rejects when the window or the pane is gone, and with `HostTooOld`. `pane`, by default the active one, is made
+   * active for every client that shows the window. A viewer changes nothing else another client shows, but for `scroll`.
+   */
+  attach(windowId: string, events: ViewerEvents, pane?: string): Promise<TerminalViewer>;
 }
