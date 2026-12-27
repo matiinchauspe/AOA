@@ -1,6 +1,8 @@
 import type { Board, BoardSession } from "./board";
 import { sessionState, type SessionState } from "./sessionstate";
 import type { Say, Talk } from "./talk";
+import type { TerminalWindow } from "../terminal/host";
+import { whereabouts, type Whereabouts } from "./whereabouts";
 
 export interface QueueItem {
   id: string;
@@ -12,6 +14,9 @@ export interface QueueItem {
   why?: "prompt" | "question" | "done";
   asks: boolean;
   since?: string;
+  /** In ms. Tenaza keeps showing the wait for a while after he answers it. */
+  sentAt?: number;
+  runs: Whereabouts["runs"];
   helpers: string[];
   waitingHelper?: string;
   talk?: ItemTalk;
@@ -27,7 +32,10 @@ export interface Queue {
 export interface QueueSources {
   board: Board;
   talks: ReadonlyMap<string, Talk>;
+  windows: readonly TerminalWindow[];
   later: readonly string[];
+  /** When he answered each wait, by item key. */
+  sent: ReadonlyMap<string, number>;
   now: number;
 }
 
@@ -66,7 +74,7 @@ function ownerOf(session: BoardSession, live: ReadonlyMap<string, BoardSession>)
   return owner;
 }
 
-function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, now }: QueueSources): QueueItem {
+function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, now }: QueueSources): QueueItem {
   const waits = [session, ...helpers]
     .flatMap(({ id, turnWait, nativeWait }) => [
       ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
@@ -78,18 +86,24 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   const known = talks.get(session.id);
   const talk = known && itemTalk(known);
   const asked = talk?.ok === true && talk.question !== undefined;
-  const why = wait && (wait.prompt ? "prompt" : asked ? "question" : "done");
   const since = wait?.since ?? session.lastEventTs ?? session.startedAt;
+  const key = `${session.id}@${since ?? ""}`;
+  const sentAt = wait && sent.get(key);
+  const waiting = wait !== undefined && sentAt === undefined;
+  const why = waiting ? (wait.prompt ? "prompt" : asked ? "question" : "done") : undefined;
+  const lastEventTs = sentAt === undefined ? session.lastEventTs : new Date(sentAt).toISOString();
   return {
     id: session.id,
-    key: `${session.id}@${since ?? ""}`,
+    key,
     project: session.project,
-    state: sessionState({ ended: false, waitingForHuman: wait !== undefined, lastEventTs: session.lastEventTs }, new Date(now), stallMs) as QueueItem["state"],
+    state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as QueueItem["state"],
     ...(why && { why }),
     asks: why === "prompt" || why === "question",
     ...(since !== undefined && { since }),
+    ...(sentAt !== undefined && { sentAt }),
+    runs: whereabouts(session, windows).runs,
     helpers: helpers.map((h) => h.id),
-    ...(wait && wait.id !== session.id && { waitingHelper: wait.id }),
+    ...(waiting && wait.id !== session.id && { waitingHelper: wait.id }),
     ...(talk && { talk }),
   };
 }

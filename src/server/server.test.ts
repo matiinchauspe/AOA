@@ -942,6 +942,91 @@ describe("the queue", () => {
   });
 });
 
+describe("answering an agent", () => {
+  const since = "2026-12-27T10:00:00.000Z";
+  const socket = "/tmp/tmux-1/aldea";
+  const waiting = { turnWait: { since } };
+  const sessions: Board["sessions"] = [
+    { id: "s-here", project: "yunque", ...waiting, tmux: { pane: "%1", socket } },
+    { id: "s-busy", project: "yunque", tmux: { pane: "%2", socket } },
+    { id: "s-prompt", project: "yunque", nativeWait: { since }, tmux: { pane: "%3", socket } },
+    { id: "s-parent", project: "yunque", tmux: { pane: "%4", socket } },
+    { id: "s-helper", project: "yunque", parentId: "s-parent", nativeWait: { since }, tmux: { pane: "%4", socket } },
+    { id: "s-other-tmux", project: "yunque", ...waiting, tmux: { pane: "%1", socket: "/tmp/tmux-1/default" } },
+    { id: "s-other-pane", project: "yunque", ...waiting, tmux: { pane: "%9", socket } },
+    { id: "s-loose", project: "yunque", ...waiting, ...{ terminalReach: "app", terminalAppLabel: "Terminal" } },
+    { id: "s-lost", project: "/p", ...waiting },
+    { id: "s-ended", project: "yunque", endedAt: since, tmux: { pane: "%1", socket } },
+  ];
+
+  async function start(send?: TerminalHost["send"]) {
+    const sent: unknown[] = [];
+    const running = aldea(fakeTenaza({ sessions }), undefined, {
+      ...fakeTerminals().host,
+      windows: async () => [{ id: "@1", name: "w", command: "claude", path: "/p", tmux: { socket, panes: ["%1", "%2", "%3", "%4"] } }],
+      send: send ?? (async (...args) => void sent.push(args)),
+    });
+    const base = `http://127.0.0.1:${running.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const answer = async (body: unknown, init: RequestInit = {}) => {
+      const response = await fetch(`${base}/api/answer`, { method: "POST", body: JSON.stringify(body), ...init });
+      return { status: response.status, body: await response.json().catch(() => undefined) };
+    };
+    const queue = async () => (await (await fetch(`${base}/api/queue`)).json()) as Queue;
+    return { sent, answer, queue };
+  }
+
+  test("types the text in the pane Tenaza reports for that session, waiting or working", async () => {
+    const { sent, answer } = await start();
+    expect(await answer({ agent: "s-here", text: " Dale,\nseguí \n" })).toEqual({ status: 200, body: { ok: true } });
+    expect((await answer({ agent: "s-busy", text: "Y mirá esto" })).status).toBe(200);
+    expect(sent).toEqual([["@1", "%1", "Dale,\nseguí"], ["@1", "%2", "Y mirá esto"]]);
+  });
+
+  test("an answered item leaves the queue and the number, though Tenaza's board still shows it waiting", async () => {
+    const { answer, queue } = await start();
+    const before = await queue();
+    await answer({ agent: "s-here", text: "Dale" });
+    const after = await queue();
+    expect(before.items.slice(0, before.waiting).map((i) => i.id)).toContain("s-here");
+    expect(after.waiting).toBe(before.waiting - 1);
+    expect(after.items.slice(0, after.waiting).map((i) => i.id)).not.toContain("s-here");
+  });
+
+  test("sends nothing to a session outside aldea's tmux, or whose place is unknown, and says which", async () => {
+    const { sent, answer, queue } = await start();
+    const { items } = await queue();
+    for (const [agent, runs] of [["s-other-tmux", "outside"], ["s-other-pane", "outside"], ["s-loose", "outside"], ["s-lost", "unknown"]]) {
+      expect(await answer({ agent, text: "Dale" })).toEqual({ status: 409, body: { error: runs } });
+      expect(items.find((i) => i.id === agent)).toMatchObject({ state: "waiting", runs });
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("sends no text while a prompt is on the agent's screen, its own or its helper's", async () => {
+    const { sent, answer } = await start();
+    for (const agent of ["s-prompt", "s-parent"]) expect(await answer({ agent, text: "Dale" })).toEqual({ status: 409, body: { error: "prompt" } });
+    expect(sent).toEqual([]);
+  });
+
+  test("an answer that could not be typed says so, and its item stays", async () => {
+    const { answer, queue } = await start(() => Promise.reject(new Error("no pane")));
+    const before = await queue();
+    expect((await answer({ agent: "s-here", text: "Dale" })).status).toBe(502);
+    expect((await queue()).waiting).toBe(before.waiting);
+  });
+
+  test("refuses a foreign origin, another method, a blank text and an agent that is not live", async () => {
+    const { sent, answer } = await start();
+    const good = { agent: "s-here", text: "Dale" };
+    expect((await answer(good, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+    expect((await answer(good, { method: "PUT" })).status).toBe(405);
+    for (const text of [" \n", undefined, 3]) expect((await answer({ agent: "s-here", text })).status).toBe(400);
+    for (const agent of ["s-ended", "nobody", undefined]) expect((await answer({ agent, text: "Dale" })).status).toBe(404);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("an agent's whole talk", () => {
   const board: Board = { sessions: [{ id: "s-busy", project: "yunque" }, { id: "s-no-talk", project: "yunque" }] };
 

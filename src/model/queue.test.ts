@@ -15,7 +15,7 @@ const said = (...says: [Say["who"], string][]): Talk => ({ ok: true, says: says.
 const closing = (text: string) => said(["you", "do it"], ["agent", text]);
 
 function queue(b: Board, talks: Record<string, Talk> = {}, later: string[] = []) {
-  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), later, now: NOW });
+  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), windows: [], later, sent: new Map(), now: NOW });
   return { items, waiting, front: items.slice(0, waiting).map((i) => i.id) };
 }
 
@@ -41,6 +41,23 @@ describe("what enters the queue", () => {
     const { items, waiting } = queue(board(ended("a", 5)), { a: { ok: false, reason: "unreadable" } });
     expect(waiting).toBe(1);
     expect(items[0]).toMatchObject({ state: "waiting", talk: { ok: false, reason: "unreadable" } });
+  });
+});
+
+describe("what he answered", () => {
+  const answered = (b: Board, ...sent: string[]) => buildQueue({ board: b, talks: new Map(), windows: [], later: [], sent: new Map(sent.map((key) => [key, NOW])), now: NOW });
+
+  test("leaves the queue while the board still shows the same wait, and says it was answered", () => {
+    const { items, waiting } = answered(board(ended("a", 5), ended("b", 3)), `a@${ago(5)}`);
+    expect(waiting).toBe(1);
+    expect(items.map((i) => i.id)).toEqual(["b", "a"]);
+    expect(items[1]).toMatchObject({ sentAt: NOW, asks: false });
+    expect(items[1]!.why).toBeUndefined();
+  });
+
+  test("comes back when the agent stops again", () => {
+    expect(answered(board(ended("a", 1)), `a@${ago(5)}`).waiting).toBe(1);
+    expect(answered(board(prompted("a", 1, { turnWait: { since: ago(5) } })), `a@${ago(5)}`).waiting).toBe(1);
   });
 });
 

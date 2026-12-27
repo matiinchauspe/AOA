@@ -1,5 +1,6 @@
 import type { Board } from "../model/board";
-import { buildQueue, type Queue } from "../model/queue";
+import { buildQueue, type Queue, type QueueSources } from "../model/queue";
+import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
@@ -70,12 +71,15 @@ export function startServer(options: ServerOptions) {
   const stop = new AbortController();
   const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
 
+  const sent = new Map<string, number>();
+
   /** A working agent's file changes all the time and can be large, so it is read only when asked for. */
-  function queueOf(board: Board, later: string[], agent: string | null): Queue {
-    const now = Date.now();
-    const { items } = buildQueue({ board, talks: new Map(), later, now });
+  async function queueOf(board: Board, later: string[], agent: string | null): Promise<Queue> {
+    const windows = (await options.terminals?.windows()) ?? [];
+    const sources: QueueSources = { board, talks: new Map(), windows, later, sent, now: Date.now() };
+    const { items } = buildQueue(sources);
     const wanted = items.filter((item) => item.state === "waiting" || (agent !== null && (item.id === agent || item.helpers.includes(agent))));
-    return buildQueue({ board, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])), later, now });
+    return buildQueue({ ...sources, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])) });
   }
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
@@ -105,7 +109,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue" | "/api/talk">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -201,12 +205,12 @@ export function startServer(options: ServerOptions) {
         const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
         return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
       },
-      "/api/queue": (request) => {
+      "/api/queue": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
-        return Response.json(queueOf(snapshot.board, params.getAll("later"), params.get("agent")));
+        return Response.json(await queueOf(snapshot.board, params.getAll("later"), params.get("agent")));
       },
       "/api/talk": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
@@ -218,6 +222,36 @@ export function startServer(options: ServerOptions) {
         const after = params.get("after") ?? undefined;
         if (after !== undefined && !/^\d{1,15}$/.test(after)) return new Response("No such place", { status: 400 });
         return Response.json(talks.thread(agent.id, { whole: params.has("whole"), ...(after !== undefined && { after: Number(after) }) }));
+      },
+      "/api/answer": async (request) => {
+        const terminals = options.terminals;
+        if (!terminals) return new Response("Not found", { status: 404 });
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+        const text = typeof body?.text === "string" ? body.text.trim() : "";
+        if (text === "") return Response.json({ error: "Expected a text" }, { status: 400 });
+        const windows = await terminals.windows();
+        const snapshot = world.snapshot();
+        if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
+        const { items } = buildQueue({ board: snapshot.board, talks: new Map(), windows, later: [], sent, now: Date.now() });
+        const item = items.find(({ id }) => id === body?.agent);
+        const session = snapshot.board.sessions.find(({ id }) => id === item?.id);
+        if (!item || !session) return Response.json({ error: "No such agent" }, { status: 404 });
+        if (item.why === "prompt") return Response.json({ error: "prompt" }, { status: 409 });
+        const place = whereabouts(session, windows);
+        if (place.runs !== "here") return Response.json({ error: place.runs }, { status: 409 });
+        try {
+          await terminals.send(place.window, place.pane, text);
+        } catch (error) {
+          return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+        }
+        if (item.state === "waiting") {
+          const current = new Set(items.map(({ key }) => key));
+          for (const key of sent.keys()) if (!current.has(key)) sent.delete(key);
+          sent.set(item.key, Date.now());
+        }
+        return Response.json({ ok: true });
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

@@ -18,12 +18,12 @@ const item = (id: string, more: Partial<QueueItem> = {}): QueueItem => ({
   why: "done",
   asks: false,
   helpers: [],
+  runs: "here",
   ...more,
 });
 
 const say = (pos: number, who: Say["who"], text: string, steps?: Say["steps"]): Say => ({ pos, who, text, ...(steps && { steps }) });
 
-/** Answers as the server does, so the tests see the page ask for each stretch. */
 function talkAnswer(params: URLSearchParams): Thread {
   const talk = talks[params.get("agent")!] ?? { ok: true, says: [], older: false };
   if (!talk.ok) return talk;
