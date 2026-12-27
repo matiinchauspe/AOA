@@ -184,7 +184,7 @@ describe("the conversation", () => {
 
   test("shows HTML from the agent, its question and his request as text", async () => {
     const html = "<img src=x onerror=alert(1)>";
-    const talk = { ok: true as const, question: `${html}?`, request: { who: "you" as const, text: html }, closing: { who: "agent" as const, text: `- ${html}\n\n**${html}**\n\n${html}?` } };
+    const talk = { ok: true as const, question: `${html}?`, request: { pos: 0, who: "you" as const, text: html }, closing: { pos: 1, who: "agent" as const, text: `- ${html}\n\n**${html}**\n\n${html}?` } };
     answer = { items: [item("a", { why: "question", asks: true, talk })], waiting: 1 };
     await render(<Rail />);
     expect(host.querySelector("img")).toBeNull();

@@ -11,7 +11,7 @@ const ended = (id: string, minutes: number, more: Partial<BoardSession> = {}) =>
 const prompted = (id: string, minutes: number, more: Partial<BoardSession> = {}) => session(id, { nativeWait: { since: ago(minutes) }, ...more });
 const board = (...sessions: BoardSession[]): Board => ({ sessions, policy: { stallMinutes: 30, contextThresholdTokens: 1 } });
 
-const said = (...says: [Say["who"], string][]): Talk => ({ ok: true, says: says.map(([who, text]) => ({ who, text })) });
+const said = (...says: [Say["who"], string][]): Talk => ({ ok: true, says: says.map(([who, text], pos) => ({ pos, who, text })) });
 const closing = (text: string) => said(["you", "do it"], ["agent", text]);
 
 function queue(b: Board, talks: Record<string, Talk> = {}, later: string[] = []) {
@@ -94,14 +94,14 @@ describe("what an item tells", () => {
     expect(item!.talk).toEqual({
       ok: true,
       question: "Shall I merge?",
-      request: { who: "you", text: "ship it" },
-      closing: { who: "agent", text: "All green.\n\nShall I merge?" },
+      request: { pos: 2, who: "you", text: "ship it" },
+      closing: { pos: 3, who: "agent", text: "All green.\n\nShall I merge?" },
     });
   });
 
   test("an agent that has not answered the last request has no closing message", () => {
     const [item] = queue(board(session("a")), { a: said(["agent", "Shall I?"], ["you", "yes"]) }).items;
-    expect(item!.talk).toEqual({ ok: true, request: { who: "you", text: "yes" } });
+    expect(item!.talk).toEqual({ ok: true, request: { pos: 1, who: "you", text: "yes" } });
     expect(item!.asks).toBe(false);
   });
 });

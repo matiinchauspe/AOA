@@ -1,23 +1,37 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Thread } from "../../model/talk";
 import { createTalks, parseTalk } from "./transcript";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 const fixture = (name: string) => parseTalk(readFileSync(join(FIXTURES, `${name}.jsonl`), "utf8"));
 
 describe("parseTalk", () => {
-  test("a plain talk is what the human typed and the last thing the agent said before each reply", () => {
-    expect(fixture("plain")).toEqual({
+  test("a plain talk is everything the human typed and the agent said, and nothing the harness wrote", () => {
+    expect(fixture("plain")).toMatchObject({
       ok: true,
       says: [
         { who: "you", text: "Read the port from the environment", at: "2026-12-27T10:00:00.000Z" },
+        { who: "agent", text: "Looking for where the port is set.", at: "2026-12-27T10:01:00.000Z" },
         { who: "agent", text: "The port now comes from `DEMO_PORT`.", at: "2026-12-27T10:04:00.000Z" },
         { who: "you", text: "Now document it", at: "2026-12-27T10:06:00.000Z" },
         { who: "agent", text: "Documented in the README.", at: "2026-12-27T10:07:00.000Z" },
       ],
     });
+  });
+
+  test("what the agent did between two messages is counted: files once each, failed edits not at all", () => {
+    const talk = fixture("steps");
+    expect(talk.ok && talk.says.map((say) => say.steps)).toEqual([
+      undefined,
+      undefined,
+      { edited: 2, ran: 2, read: 1, searched: 1, delegated: 1, other: 1 },
+      undefined,
+      undefined,
+    ]);
+    expect(talk).toMatchObject({ ok: true, doing: { edited: 1 } });
   });
 
   test("a talk that closes with a question keeps it whole, and a slash command reads as it was typed", () => {
@@ -87,7 +101,7 @@ describe("createTalks", () => {
     talks.read("s1");
     appendFileSync(join(root, "-demo-aldea", "s1.jsonl"), `${JSON.stringify({ type: "user", message: { content: "yes" } })}\n`);
     const talk = talks.read("s1");
-    expect(talk.ok && talk.says.at(-1)).toEqual({ who: "you", text: "yes" });
+    expect(talk.ok && talk.says.at(-1)).toMatchObject({ who: "you", text: "yes" });
   });
 
   test("a long turn is read back as far as the request that opened it", () => {
@@ -95,5 +109,82 @@ describe("createTalks", () => {
     const step = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "x".repeat(900) } }] } });
     appendFileSync(join(root, "-demo-aldea", "s1.jsonl"), `${step}\n`.repeat(60));
     expect(createTalks(root, 4096).read("s1")).toMatchObject({ ok: true, says: [{ who: "you", text: "/deploy the preview" }, { who: "agent" }] });
+  });
+
+  const file = (root: string) => join(root, "-demo-aldea", "s1.jsonl");
+  const line = (type: "user" | "assistant", text: string) => `${JSON.stringify({ type, message: { content: type === "user" ? text : [{ type: "text", text }] } })}\n`;
+  const texts = (thread: Thread) => (thread.ok ? thread.says.map((say) => say.text) : thread.reason);
+  function long() {
+    const root = folder(["s1", "plain"]);
+    for (let i = 1; i <= 40; i++) appendFileSync(file(root), line("user", `request ${i}`) + line("assistant", `${"x".repeat(400)} ${i}`) + line("assistant", `done ${i}`));
+    return root;
+  }
+
+  test("a thread opens on his last request and says that there is more before it", () => {
+    const thread = createTalks(long(), 4096).thread("s1");
+    expect(texts(thread)).toEqual(["request 40", expect.stringContaining("x 40"), "done 40"]);
+    expect(thread).toMatchObject({ ok: true, older: true });
+  });
+
+  test("the whole thread reaches the first message of the session", () => {
+    const thread = createTalks(long(), 4096).thread("s1", { whole: true });
+    expect(texts(thread)).toHaveLength(5 + 120);
+    expect(thread).toMatchObject({ ok: true, older: false });
+    expect(texts(thread)[0]).toBe("Read the port from the environment");
+  });
+
+  test("a place past the end of the file answers nothing, and the next read still works", () => {
+    const talks = createTalks(long(), 4096);
+    expect(texts(talks.thread("s1", { after: 9_999_999 }))).toEqual([]);
+    expect(talks.read("s1")).toMatchObject({ ok: true });
+    expect(texts(talks.thread("s1"))).toHaveLength(3);
+  });
+
+  test("a thread with nothing before his last request says so", () => {
+    expect(createTalks(folder(["s1", "question"])).thread("s1")).toMatchObject({ ok: true, older: false });
+  });
+
+  test("a message keeps its place however far back the talk was read", () => {
+    const root = long();
+    const [near, whole] = [createTalks(root, 4096).thread("s1"), createTalks(root, 4096).thread("s1", { whole: true })];
+    if (!near.ok || !whole.ok) throw new Error("unread");
+    expect(whole.says.slice(-3).map((say) => say.pos)).toEqual(near.says.map((say) => say.pos));
+  });
+
+  test("only what came after a place is answered, and the bytes already read are not read again", () => {
+    const root = long();
+    const talks = createTalks(root, 4096);
+    const opened = talks.thread("s1");
+    const after = opened.ok ? opened.says.at(-1)!.pos : 0;
+    expect(texts(talks.thread("s1", { after }))).toEqual([]);
+    const size = statSync(file(root)).size;
+    writeFileSync(file(root), Buffer.concat([Buffer.alloc(size, "?"), Buffer.from(line("assistant", "one more ñ"))]));
+    expect(texts(talks.thread("s1", { after }))).toEqual(["one more ñ"]);
+  });
+
+  test("a place further back than what was read is still answered in full", () => {
+    const root = long();
+    const whole = createTalks(root).thread("s1", { whole: true });
+    const after = whole.ok ? whole.says[0]!.pos : 0;
+    expect(texts(createTalks(root, 4096).thread("s1", { after }))).toHaveLength(124);
+  });
+
+  test("a message caught half-written shows once it is complete", () => {
+    const root = folder(["s1", "question"]);
+    const talks = createTalks(root);
+    const row = Buffer.from(line("user", "mañana"));
+    const cut = row.indexOf("ñ") + 1;
+    appendFileSync(file(root), row.subarray(0, cut));
+    expect(texts(talks.thread("s1"))).toEqual(["/deploy the preview", expect.any(String)]);
+    appendFileSync(file(root), row.subarray(cut));
+    expect(texts(talks.thread("s1"))).toEqual(["mañana"]);
+  });
+
+  test("a file that got shorter is read anew", () => {
+    const root = long();
+    const talks = createTalks(root);
+    talks.thread("s1");
+    copyFileSync(join(FIXTURES, "question.jsonl"), file(root));
+    expect(texts(talks.thread("s1"))).toEqual(["/deploy the preview", expect.any(String)]);
   });
 });
