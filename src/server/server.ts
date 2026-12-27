@@ -2,7 +2,7 @@ import type { Board } from "../model/board";
 import { buildQueue, type Queue, type QueueSources } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
-import { HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
+import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
 import { createTalks } from "./talks/transcript";
@@ -244,6 +244,7 @@ export function startServer(options: ServerOptions) {
         try {
           await terminals.send(place.window, place.pane, text);
         } catch (error) {
+          if (error instanceof AgentGone) return Response.json({ error: "gone" }, { status: 409 });
           return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
         }
         if (item.state === "waiting") {

@@ -3,6 +3,7 @@ import type { QueueItem } from "../../model/queue";
 import { takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
+const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone" } as const;
 const ELSEWHERE: Record<QueueItem["runs"], Key> = { here: "answerInTerminal", outside: "answerOutside", unknown: "answerUnknown" };
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
@@ -28,7 +29,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           aria-label={t(lang, "yourReply")}
           onChange={(event) => reply.write(item.id, event.target.value)}
           onKeyDown={(event) => {
-            // While composing, these keys belong to the keyboard's own menu of accents or characters.
+            // Enter and Escape belong to the keyboard's own menu of accents or characters here.
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") event.currentTarget.blur();
             if (event.key !== "Enter" || event.shiftKey) return;
@@ -40,8 +41,8 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           {t(lang, "sendReply")}
         </button>
       </div>
-      <small role="status" data-failed={sending === "failed" || undefined}>
-        {t(lang, sending === "failed" ? "replyFailed" : sending === "sent" ? "replySent" : "replyHint")}
+      <small role="status" data-failed={sending === "failed" || sending === "gone" || undefined}>
+        {t(lang, sending === undefined || sending === "sending" ? "replyHint" : SAID[sending])}
       </small>
     </div>
   );

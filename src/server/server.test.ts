@@ -10,7 +10,7 @@ import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
-import { HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
+import { AgentGone, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
 import { HOST_TOO_OLD, paneMessage, resizeMessage, scrollMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
@@ -1013,6 +1013,13 @@ describe("answering an agent", () => {
     const { answer, queue } = await start(() => Promise.reject(new Error("no pane")));
     const before = await queue();
     expect((await answer({ agent: "s-here", text: "Dale" })).status).toBe(502);
+    expect((await queue()).waiting).toBe(before.waiting);
+  });
+
+  test("a pane where only a shell is left answers that the agent is gone, and its item stays", async () => {
+    const { answer, queue } = await start(() => Promise.reject(new AgentGone("only a shell")));
+    const before = await queue();
+    expect(await answer({ agent: "s-here", text: "Dale" })).toEqual({ status: 409, body: { error: "gone" } });
     expect((await queue()).waiting).toBe(before.waiting);
   });
 

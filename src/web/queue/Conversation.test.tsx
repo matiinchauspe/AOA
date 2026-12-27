@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { t } from "../../i18n";
+import { t, type Lang } from "../../i18n";
 import type { Queue, QueueItem } from "../../model/queue";
 import type { Say, Thread } from "../../model/talk";
 import type { Village } from "../../model/village";
@@ -105,7 +105,7 @@ afterEach(async () => {
 
 const render = (node: ReactNode) => act(async () => root.render(node));
 
-function Rail({ village = VILLAGE }: { village?: Village }) {
+function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: Lang }) {
   queue = modules.useQueue(village);
   reply = modules.useReply(queue);
   modules.useQueueKeys(queue.open, { ...queue, reply: () => reply.box.current?.focus() });
@@ -119,7 +119,7 @@ function Rail({ village = VILLAGE }: { village?: Village }) {
         nameOf={(id) => id}
         reply={reply}
         now={0}
-        lang="en"
+        lang={lang}
         onGo={queue.go}
         onLater={queue.leaveForLater}
       />
@@ -419,6 +419,17 @@ describe("answering", () => {
     expect(box()!.value).toBe("Dale");
     expect(host.textContent).toContain(t("en", "replyFailed"));
   });
+
+  for (const lang of ["en", "es"] as const)
+    test(`says in ${lang} that the agent is no longer there, and keeps the item and the text`, async () => {
+      onAnswer = () => Response.json({ error: "gone" }, { status: 409 });
+      await render(<Rail lang={lang} />);
+      await type("Dale");
+      await press("Enter", { target: box()! });
+      expect(front()).toBe("a");
+      expect(box()!.value).toBe("Dale");
+      expect(host.querySelector("[role=status]")!.textContent).toBe(t(lang, "replyGone"));
+    });
 
   test("sends once while the first is on its way, and does not move him from where he went", async () => {
     let arrive = (_: Response) => {};

@@ -3,7 +3,14 @@ import type { QueueItem } from "../../model/queue";
 
 const SENT_MS = 4_000;
 
-type Sending = "sending" | "sent" | "failed";
+type Failure = "failed" | "gone";
+type Sending = "sending" | "sent" | Failure;
+
+async function failureOf(response: Response): Promise<Failure | undefined> {
+  if (response.ok) return undefined;
+  const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+  return body?.error === "gone" ? "gone" : "failed";
+}
 
 export const takesText = (item: QueueItem) => item.runs === "here" && item.why !== "prompt";
 
@@ -35,13 +42,13 @@ export function useReply(queue: { answered(item: QueueItem): void; refresh(): vo
       onTheWay.current.add(item.id);
       mark(item.id, "sending");
       box.current?.blur();
-      const ok = await fetch("/api/answer", { method: "POST", body: JSON.stringify({ agent: item.id, text }) }).then(
-        (response) => response.ok,
-        () => false,
+      const failure = await fetch("/api/answer", { method: "POST", body: JSON.stringify({ agent: item.id, text }) }).then(
+        failureOf,
+        (): Failure => "failed",
       );
       onTheWay.current.delete(item.id);
-      if (!ok) {
-        mark(item.id, "failed");
+      if (failure) {
+        mark(item.id, failure);
         latest.current.refresh();
         return;
       }
