@@ -37,7 +37,7 @@
 .talk-older { font: 650 12.5px system-ui, sans-serif; color: #7a4a08; background: none; border: 0; padding: 0 0 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .talk-older:disabled { opacity: 0.6; cursor: progress; }
 .talk-steps { margin: 0 0 14px; color: #6b563e; font-size: 12.5px; }
-[data-pos] + [data-pos], [data-pos] + .talk-steps { margin-top: 20px; }
+[data-pos] + [data-pos], [data-pos] + .talk-steps, .say + .say { margin-top: 20px; }
 .say header { display: flex; gap: 9px; align-items: baseline; font-size: 13px; margin-bottom: 5px; }
 .say time { color: #6b563e; font-size: 12px; }
 .say[data-who="you"] { background: #e9d9b6; border-radius: 10px; padding: 10px 13px; }
