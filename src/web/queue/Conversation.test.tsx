@@ -443,6 +443,29 @@ describe("answering", () => {
     expect(host.textContent).toContain(t("en", "replySent"));
   });
 
+  test("leaves no timer behind once the page is gone", async () => {
+    const timers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+    const pending = new Set<unknown>();
+    globalThis.setTimeout = ((run: () => void, ms?: number) => {
+      const timer = timers.setTimeout(run, ms);
+      if ((ms ?? 0) >= 1_000) pending.add(timer);
+      return timer;
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((timer: Timer) => {
+      pending.delete(timer);
+      timers.clearTimeout(timer);
+    }) as typeof clearTimeout;
+    try {
+      await render(<Rail />);
+      await click("quickGoOn");
+      expect(pending.size).toBe(1);
+      await render(null);
+      expect(pending.size).toBe(0);
+    } finally {
+      Object.assign(globalThis, timers);
+    }
+  });
+
   test("an answered agent looked at again says so", async () => {
     answer = { items: [item("a", { state: "working", why: undefined, sentAt: 0 })], waiting: 0 };
     await render(<Rail />);

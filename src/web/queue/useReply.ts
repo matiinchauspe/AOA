@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { QueueItem } from "../../model/queue";
 
 const SENT_MS = 4_000;
@@ -14,6 +14,8 @@ export function useReply(queue: { answered(item: QueueItem): void; refresh(): vo
   const [sendings, setSendings] = useState<Record<string, Sending | undefined>>({});
   const box = useRef<HTMLTextAreaElement>(null);
   const onTheWay = useRef(new Set<string>());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   // The answer arrives renders later, when he may already be on another item.
   const latest = useRef(queue);
   latest.current = queue;
@@ -45,7 +47,11 @@ export function useReply(queue: { answered(item: QueueItem): void; refresh(): vo
       }
       setDrafts((all) => (all[item.id] === text ? { ...all, [item.id]: "" } : all));
       mark(item.id, "sent");
-      setTimeout(() => setSendings((all) => (all[item.id] === "sent" ? { ...all, [item.id]: undefined } : all)), SENT_MS);
+      const timer = setTimeout(() => {
+        timers.current.delete(timer);
+        setSendings((all) => (all[item.id] === "sent" ? { ...all, [item.id]: undefined } : all));
+      }, SENT_MS);
+      timers.current.add(timer);
       latest.current.answered(item);
     },
   };
