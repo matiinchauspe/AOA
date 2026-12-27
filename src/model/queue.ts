@@ -47,7 +47,6 @@ export interface PullSource {
   project: string;
   hasFragua: boolean;
   pull: OpenPull;
-  /** When he last acted on it from the village. */
   actedAt?: number;
 }
 

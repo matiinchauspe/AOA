@@ -60,7 +60,6 @@ export interface WorkshopOptions {
   linearKey?: string;
   fetcher?: Fetcher;
   listPulls?: PullLister;
-  /** His GitHub login, which tells his reviews from someone else's. */
   login?(): Promise<string>;
   listIssues?: IssueLister;
   lockChecker?: LockChecker;
