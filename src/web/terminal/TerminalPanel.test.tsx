@@ -68,6 +68,7 @@ beforeAll(() => {
   const globals: Record<string, unknown> = {
     window: dom,
     document: dom.document,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
     navigator: dom.navigator,
     location: dom.location,
     ResizeObserver: dom.ResizeObserver,
@@ -337,4 +338,17 @@ test("a tmux too old to open a terminal on says so, not that the terminal ended"
   await act(async () => latest().end(HOST_TOO_OLD));
   expect(host.textContent).toContain(t("en", "terminalTmuxOld"));
   expect(saysEnded()).toBe(false);
+});
+
+test("the box the terminal is fitted to has no padding, which the fit addon would count as room and cut the last row", async () => {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = await Bun.file(new URL("../styles.css", import.meta.url)).text();
+  try {
+    await click(AGENT);
+    const box = getComputedStyle(host.querySelector(".xterm")!.parentElement!);
+    expect(box.flexGrow).toBe("1");
+    expect([box.paddingTop, box.paddingRight, box.paddingBottom, box.paddingLeft].map((side) => parseFloat(side) || 0)).toEqual([0, 0, 0, 0]);
+  } finally {
+    sheet.remove();
+  }
 });
