@@ -18,6 +18,8 @@ export interface Remark {
 }
 
 export interface OpenPull extends Pull {
+  /** `checks` already says `fail` at the first failure, while others still run. */
+  running: boolean;
   body: string;
   remarks: Remark[];
   openedAt?: number;
@@ -74,6 +76,9 @@ const latest = (times: readonly (number | undefined)[]): number | undefined => {
   return known.length > 0 ? Math.max(...known) : undefined;
 };
 
+/** Templates and bots leave notes that GitHub hides. */
+const shownText = (value: unknown) => (typeof value === "string" ? value.replace(/<!--[\s\S]*?-->/g, "").trim() : "");
+
 /** Only comments come with `viewerDidAuthor`; a review is known as his by his login alone. */
 function remarksOf(raw: Entry, login: string | undefined): Remark[] {
   return [...entries(raw.comments), ...entries(raw.reviews)]
@@ -81,7 +86,7 @@ function remarksOf(raw: Entry, login: string | undefined): Remark[] {
       const at = time(entry.createdAt ?? entry.submittedAt);
       if (at === undefined) return [];
       const by = String((entry.author as Entry | null | undefined)?.login ?? "");
-      return [{ by, mine: entry.viewerDidAuthor === true || (by !== "" && by === login), text: typeof entry.body === "string" ? entry.body.trim() : "", at }];
+      return [{ by, mine: entry.viewerDidAuthor === true || (by !== "" && by === login), text: shownText(entry.body), at }];
     })
     .sort((a, b) => a.at - b.at);
 }
@@ -111,7 +116,8 @@ export function parsePulls(json: unknown, login?: string): OpenPull[] {
       checks: summarizeChecks(rollup),
       fragua: summarizeChecks(rollup.filter(isFragua)),
       labels,
-      body: typeof r.body === "string" ? r.body.replace(/<!--[\s\S]*?-->/g, "").trim() : "",
+      running: entries(rollup).some((check) => entryState(check) === "pending"),
+      body: shownText(r.body),
       remarks: remarksOf(r, login),
       openedAt: time(r.createdAt),
       updatedAt: time(r.updatedAt),

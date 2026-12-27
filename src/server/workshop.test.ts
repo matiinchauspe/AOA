@@ -409,7 +409,7 @@ describe("PR actions", () => {
   });
   const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
 
-  function harness(listed: unknown[], fail?: "label" | "merge", lock: () => Promise<boolean> = async () => true) {
+  function harness(listed: unknown[], fail?: "label" | "merge" | "comment", lock: () => Promise<boolean> = async () => true) {
     const calls: string[] = [];
     const svc = service({
       listPulls: async () => listed,
@@ -422,6 +422,10 @@ describe("PR actions", () => {
         async merge(repo, number) {
           if (fail === "merge") throw new Error("gh: not mergeable");
           calls.push(`merge ${repo}#${number}`);
+        },
+        async comment(repo, number, text) {
+          if (fail === "comment") throw new Error("gh: locked");
+          calls.push(`comment ${repo}#${number} ${text}`);
         },
       },
     });
@@ -445,7 +449,7 @@ describe("PR actions", () => {
       throw new Error("gh: HTTP 502");
     });
     expect(await failed.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: false, status: 502, error: "gh: HTTP 502" });
-    const unchecked = service({ listPulls: async () => [pr(7, [])], pullActions: { addLabel: async () => {}, merge: async () => {} } });
+    const unchecked = service({ listPulls: async () => [pr(7, [])], pullActions: { addLabel: async () => {}, merge: async () => {}, comment: async () => {} } });
     expect(await unchecked.actOnPull(sheet, "yunque", 7, "fragua")).toMatchObject({ ok: false, status: 503 });
     expect([...none.calls, ...failed.calls]).toEqual([]);
   });
@@ -469,6 +473,15 @@ describe("PR actions", () => {
     expect(calls).toEqual([]);
   });
 
+  test("comments on the PR of the sheet's repo, and a refusal keeps gh's reason", async () => {
+    const { svc, calls } = harness([]);
+    expect(await svc.commentOnPull(sheet, "yunque", 7, "Dale")).toEqual({ ok: true });
+    expect(calls).toEqual(["comment me/yunque#7 Dale"]);
+    expect(await harness([], "comment").svc.commentOnPull(sheet, "yunque", 7, "Dale")).toEqual({ ok: false, status: 502, error: "gh: locked" });
+    expect(await svc.commentOnPull(snapshot('[yunque]\n'), "yunque", 7, "Dale")).toMatchObject({ ok: false, status: 404 });
+    expect(await service({}).commentOnPull(sheet, "yunque", 7, "Dale")).toMatchObject({ ok: false, status: 503 });
+  });
+
   test("a failed gh call surfaces its reason", async () => {
     const label = harness([pr(7, [])], "label");
     expect(await label.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({
@@ -489,7 +502,7 @@ describe("PR actions", () => {
         return [pr(7, [])];
       },
       lockChecker: async () => true,
-      pullActions: { addLabel: async () => {}, merge: async () => {} },
+      pullActions: { addLabel: async () => {}, merge: async () => {}, comment: async () => {} },
     });
     await svc.workshop(sheet, "yunque", false);
     await svc.actOnPull(sheet, "yunque", 7, "fragua");
@@ -788,9 +801,80 @@ describe("the GitHub source", () => {
       pullActions: {
         addLabel: async (repo, number) => void calls.push(`${repo}#${number}`),
         merge: async () => {},
+        comment: async () => {},
       },
     });
     expect(await svc.actOnPull(snapshot("[aldea]\n"), "aldea", 7, "fragua")).toEqual({ ok: true });
     expect(calls).toEqual(["me/aldea#7"]);
+  });
+});
+
+describe("the PRs the queue is given", () => {
+  const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
+  const pr = (more: object = {}) => ({ number: 7, title: "t", url: "u", isDraft: false, labels: [], statusCheckRollup: [], ...more });
+  const actions = { addLabel: async () => {}, merge: async () => {}, comment: async () => {} };
+  const numbers = (svc: ReturnType<typeof service>, from = sheet) => svc.knownPulls(from).map(({ pull }) => pull.number);
+
+  test("are the last the plates read, with no call of its own", async () => {
+    let calls = 0;
+    const svc = service({ listPulls: async () => (calls++, [pr()]), lockChecker: async () => true, ttlMs: 0 });
+    expect(numbers(svc)).toEqual([]);
+    await svc.plates(sheet);
+    for (let i = 0; i < 5; i++) expect(svc.knownPulls(sheet)).toMatchObject([{ project: "yunque", hasFragua: true, pull: { number: 7 } }]);
+    expect(calls).toBe(1);
+  });
+
+  test("outlive a failed list, but not their repo nor their workshop", async () => {
+    let fails = false;
+    const svc = service({
+      listPulls: async () => {
+        if (fails) throw new Error("gh: HTTP 502");
+        return [pr()];
+      },
+      ttlMs: 0,
+    });
+    await svc.plates(sheet);
+    fails = true;
+    await svc.plates(sheet);
+    expect(numbers(svc)).toEqual([7]);
+    const moved = snapshot('[yunque]\nrepo = "me/other"\n');
+    await svc.plates(moved);
+    expect(numbers(svc, moved)).toEqual([]);
+
+    fails = false;
+    await svc.plates(sheet);
+    expect(numbers(svc, snapshot("", []))).toEqual([]);
+  });
+
+  test("carry when he acted from the village, only once gh confirmed it", async () => {
+    const svc = service({ listPulls: async () => [pr()], pullActions: actions });
+    await svc.plates(sheet);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toMatchObject({ ok: false });
+    expect(svc.knownPulls(sheet)[0]!.actedAt).toBeUndefined();
+    const before = Date.now();
+    await svc.commentOnPull(sheet, "yunque", 7, "Dale");
+    expect(svc.knownPulls(sheet)[0]!.actedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  test("a comment asks GitHub for no new list", async () => {
+    let calls = 0;
+    const svc = service({ listPulls: async () => (calls++, [pr()]), pullActions: actions });
+    await svc.plates(sheet);
+    await svc.commentOnPull(sheet, "yunque", 7, "Dale");
+    await svc.plates(sheet);
+    expect(calls).toBe(1);
+  });
+
+  test("his login is asked once, and only where there are reviews", async () => {
+    let asked = 0;
+    let reviews: object[] = [];
+    const svc = service({ listPulls: async () => [pr({ reviews })], login: async () => (asked++, "mati"), ttlMs: 0 });
+    await svc.plates(sheet);
+    expect(asked).toBe(0);
+    reviews = [{ author: { login: "mati" }, body: "nit", submittedAt: "2026-12-27T10:00:00Z" }];
+    await svc.plates(sheet);
+    await svc.plates(sheet);
+    expect(asked).toBe(1);
+    expect(svc.knownPulls(sheet)[0]!.pull.remarks[0]!.mine).toBe(true);
   });
 });

@@ -132,6 +132,11 @@ describe("what moved a PR, and who", () => {
     expect(lastMoves(one({ reviews: [{ author: { login: "mati" }, body: "", submittedAt: null }] }, "mati"))).toEqual({ moved: at(0) });
   });
 
+  test("one failed check does not mean the rest have finished", () => {
+    expect(one({ statusCheckRollup: [run("COMPLETED", "FAILURE"), run("IN_PROGRESS", "")] })).toMatchObject({ checks: "fail", running: true });
+    expect(one({ statusCheckRollup: [run("COMPLETED", "FAILURE")] }).running).toBe(false);
+  });
+
   test("a description reads without the hidden notes of its template", () => {
     expect(one({ body: "<!-- fill me -->\nAdds the queue.\r\n" }).body).toBe("Adds the queue.");
   });

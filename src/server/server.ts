@@ -74,11 +74,11 @@ export function startServer(options: ServerOptions) {
   const sent = new Map<string, number>();
 
   /** A working agent's file changes all the time and can be large, so it is read only when asked for. */
-  async function queueOf(board: Board, later: string[], agent: string | null): Promise<Queue> {
+  async function queueOf(snapshot: Snapshot, later: string[], agent: string | null): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
-    const sources: QueueSources = { board, talks: new Map(), windows, later, sent, now: Date.now() };
+    const sources: QueueSources = { board: snapshot.board, talks: new Map(), pulls: workshops.knownPulls(snapshot), windows, later, sent, now: Date.now() };
     const { items } = buildQueue(sources);
-    const wanted = items.filter((item) => item.state === "waiting" || (agent !== null && (item.id === agent || item.helpers.includes(agent))));
+    const wanted = items.filter((item) => item.kind === "session" && (item.state === "waiting" || (agent !== null && (item.id === agent || item.helpers.includes(agent)))));
     return buildQueue({ ...sources, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])) });
   }
 
@@ -210,7 +210,7 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
-        return Response.json(await queueOf(snapshot.board, params.getAll("later"), params.get("agent")));
+        return Response.json(await queueOf(snapshot, params.getAll("later"), params.get("agent")));
       },
       "/api/talk": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
@@ -234,10 +234,10 @@ export function startServer(options: ServerOptions) {
         const windows = await terminals.windows();
         const snapshot = world.snapshot();
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
-        const { items } = buildQueue({ board: snapshot.board, talks: new Map(), windows, later: [], sent, now: Date.now() });
+        const { items } = buildQueue({ board: snapshot.board, talks: new Map(), pulls: [], windows, later: [], sent, now: Date.now() });
         const item = items.find(({ id }) => id === body?.agent);
         const session = snapshot.board.sessions.find(({ id }) => id === item?.id);
-        if (!item || !session) return Response.json({ error: "No such agent" }, { status: 404 });
+        if (item?.kind !== "session" || !session) return Response.json({ error: "No such agent" }, { status: 404 });
         if (item.why === "prompt") return Response.json({ error: "prompt" }, { status: 409 });
         const place = whereabouts(session, windows);
         if (place.runs !== "here") return Response.json({ error: place.runs }, { status: 409 });
@@ -267,9 +267,14 @@ export function startServer(options: ServerOptions) {
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         const { project, number, action } = body ?? {};
-        if (typeof project !== "string" || !Number.isInteger(number) || (action !== "fragua" && action !== "merge"))
+        const text = typeof body?.text === "string" ? body.text.trim() : "";
+        if (typeof project !== "string" || !Number.isInteger(number) || (action !== "fragua" && action !== "merge" && action !== "comment"))
           return Response.json({ error: "Expected project, number and action" }, { status: 400 });
-        const result = await workshops.actOnPull(snapshot, project, number as number, action);
+        if (action === "comment" && text === "") return Response.json({ error: "Expected a text" }, { status: 400 });
+        const result =
+          action === "comment"
+            ? await workshops.commentOnPull(snapshot, project, number as number, text)
+            : await workshops.actOnPull(snapshot, project, number as number, action);
         return result.ok ? Response.json({ ok: true }) : Response.json({ error: result.error }, { status: result.status });
       },
       "/api/baton": (request) => {

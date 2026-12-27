@@ -1,19 +1,25 @@
 import type { Board, BoardSession } from "./board";
+import { lastMoves, type OpenPull } from "./pulls";
 import { sessionState, type SessionState } from "./sessionstate";
 import type { Say, Talk } from "./talk";
 import type { TerminalWindow } from "../terminal/host";
 import { whereabouts, type Whereabouts } from "./whereabouts";
 
-export interface QueueItem {
+interface Waiter {
   id: string;
-  /** Per wait, not per session, so an agent left for later comes back when it waits again. */
+  /** Per wait, not per waiter, so what he left for later comes back when it moves again. */
   key: string;
   project: string;
   state: Exclude<SessionState, "ended">;
-  /** `prompt` is a permission or a question with options on the agent's screen. */
-  why?: "prompt" | "question" | "done";
   asks: boolean;
   since?: string;
+  forgotten?: true;
+}
+
+export interface SessionItem extends Waiter {
+  kind: "session";
+  /** `prompt` is a permission or a question with options on the agent's screen. */
+  why?: "prompt" | "question" | "done";
   /** Tenaza keeps showing the wait for a while after he answers it. */
   sentAt?: number;
   runs: Whereabouts["runs"];
@@ -22,6 +28,14 @@ export interface QueueItem {
   talk?: ItemTalk;
 }
 
+export interface PullItem extends Waiter {
+  kind: "pull";
+  pull: OpenPull;
+  hasFragua: boolean;
+}
+
+export type QueueItem = SessionItem | PullItem;
+
 export type ItemTalk = { ok: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 
 export interface Queue {
@@ -29,14 +43,25 @@ export interface Queue {
   waiting: number;
 }
 
+export interface PullSource {
+  project: string;
+  hasFragua: boolean;
+  pull: OpenPull;
+  /** When he last acted on it from the village. */
+  actedAt?: number;
+}
+
 export interface QueueSources {
   board: Board;
   talks: ReadonlyMap<string, Talk>;
+  pulls: readonly PullSource[];
   windows: readonly TerminalWindow[];
   later: readonly string[];
-  sent: ReadonlyMap<QueueItem["key"], number>;
+  sent: ReadonlyMap<SessionItem["key"], number>;
   now: number;
 }
+
+export const FORGOTTEN_MS = 3 * 24 * 60 * 60_000;
 
 const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/;
 const ASKS = /\?[\s*_`)"'”»]*$/;
@@ -73,7 +98,9 @@ function ownerOf(session: BoardSession, live: ReadonlyMap<string, BoardSession>)
   return owner;
 }
 
-function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, now }: QueueSources): QueueItem {
+const forgottenAt = (moved: number | undefined, now: number) => moved !== undefined && now - moved >= FORGOTTEN_MS && { forgotten: true as const };
+
+function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, now }: QueueSources): SessionItem {
   const waits = [session, ...helpers]
     .flatMap(({ id, turnWait, nativeWait }) => [
       ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
@@ -91,11 +118,14 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   const waiting = wait !== undefined && sentAt === undefined;
   const why = waiting ? (wait.prompt ? "prompt" : asked ? "question" : "done") : undefined;
   const lastEventTs = sentAt === undefined ? session.lastEventTs : new Date(sentAt).toISOString();
+  const moved = waits.map((w) => Date.parse(w.since ?? "")).filter((at) => !Number.isNaN(at));
   return {
+    kind: "session",
     id: session.id,
     key,
     project: session.project,
-    state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as QueueItem["state"],
+    state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as SessionItem["state"],
+    ...(waiting && moved.length > 0 && forgottenAt(Math.max(...moved), now)),
     ...(why && { why }),
     asks: why === "prompt" || why === "question",
     ...(since !== undefined && { since }),
@@ -107,6 +137,18 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   };
 }
 
+function pullItems({ pulls, now }: QueueSources): PullItem[] {
+  // Two workshops can share a repo.
+  const once = [...new Map(pulls.toReversed().map((source) => [source.pull.url, source])).values()].toReversed();
+  return once.flatMap(({ project, hasFragua, pull, actedAt }) => {
+    const { moved, his } = lastMoves(pull, actedAt);
+    if (pull.draft || pull.running || (his !== undefined && (moved === undefined || his >= moved))) return [];
+    const id = `pull:${project}#${pull.number}`;
+    const since = moved === undefined ? undefined : new Date(moved).toISOString();
+    return [{ kind: "pull", id, key: `${id}@${since ?? ""}`, project, state: "waiting", asks: false, ...(since !== undefined && { since }), ...forgottenAt(moved, now), pull, hasFragua }];
+  });
+}
+
 export function buildQueue(sources: QueueSources): Queue {
   const live = new Map(sources.board.sessions.filter((s) => s.endedAt === undefined).map((s) => [s.id, s]));
   const crews = new Map<BoardSession, BoardSession[]>();
@@ -116,8 +158,8 @@ export function buildQueue(sources: QueueSources): Queue {
     if (owner !== session) crew.push(session);
     crews.set(owner, crew);
   }
-  const items = [...crews].map(([owner, crew]) => itemOf(owner, crew, sources));
-  const queue = items
+  const items: QueueItem[] = [...[...crews].map(([owner, crew]) => itemOf(owner, crew, sources)), ...pullItems(sources)];
+  const waiting = items
     .filter((item) => item.state === "waiting")
     .sort(
       (a, b) =>
@@ -125,5 +167,6 @@ export function buildQueue(sources: QueueSources): Queue {
         Number(b.asks) - Number(a.asks) ||
         (startOf(a.since) === startOf(b.since) ? 0 : startOf(a.since) - startOf(b.since)),
     );
-  return { items: [...queue, ...items.filter((item) => item.state !== "waiting")], waiting: queue.length };
+  const queue = waiting.filter((item) => !item.forgotten);
+  return { items: [...queue, ...waiting.filter((item) => item.forgotten), ...items.filter((item) => item.state !== "waiting")], waiting: queue.length };
 }

@@ -12,7 +12,7 @@ import {
 } from "../model/notebook";
 import { harnessFolder } from "../model/shell";
 import { batonFiles, handoffsDir } from "./handoffs";
-import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
+import { FRAGUA_LABEL, hasReviews, parsePulls, refusal, type OpenPull, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
 import {
   markAgents,
@@ -26,6 +26,7 @@ import {
 } from "../model/tickets";
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
+import type { PullSource } from "../model/queue";
 import type { PlateFacts } from "../model/plates";
 import type { WorkshopSources } from "../model/urgency";
 import { projectName, type Village } from "../model/village";
@@ -59,6 +60,8 @@ export interface WorkshopOptions {
   linearKey?: string;
   fetcher?: Fetcher;
   listPulls?: PullLister;
+  /** His GitHub login, which tells his reviews from someone else's. */
+  login?(): Promise<string>;
   listIssues?: IssueLister;
   lockChecker?: LockChecker;
   pullActions?: PullActions;
@@ -70,6 +73,8 @@ export interface WorkshopOptions {
   /** The lock rarely changes, so a found or missing lock is cached far longer than `ttlMs`. */
   lockTtlMs?: number;
 }
+
+const LOGIN_TTL_MS = 24 * 60 * 60_000;
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
@@ -209,6 +214,25 @@ export function createWorkshopService(options: WorkshopOptions) {
     return cached(`${key}:${repo}`, refresh, () => load(repo));
   }
 
+  const known = new Map<string, { repo: string; pulls: OpenPull[]; hasFragua: boolean }>();
+  const acted = new Map<string, number>();
+  const actedKey = (repo: string, number: number) => `${repo}#${number}`;
+
+  /** A failed list keeps the last one, or a hiccup of `gh` would empty the queue of PRs. */
+  function remember(project: string, repo: unknown, pulls: Source<OpenPull[]>, hasFragua: boolean) {
+    if (typeof repo === "string" && pulls.status === "ok") known.set(project, { repo, pulls: pulls.items, hasFragua });
+    else if (pulls.status === "none" || (typeof repo === "string" && known.get(project)?.repo !== repo)) known.delete(project);
+  }
+
+  async function actionRepo(snapshot: Snapshot, project: string): Promise<{ repo: string } | Extract<ActionResult, { ok: false }>> {
+    try {
+      const repo = await githubRepo(snapshot, project, false);
+      return typeof repo === "string" ? { repo } : { ok: false, status: 404, error: "no GitHub repo for this project" };
+    } catch (error) {
+      return { ok: false, status: 502, error: unavailable(error).reason };
+    }
+  }
+
   const noWorkspace = { status: "unavailable", reason: "ALDEA_WORKSPACE is not set" } as const;
 
   function efforts(snapshot: Snapshot, project: string | undefined): Source<Effort[]> {
@@ -279,7 +303,9 @@ export function createWorkshopService(options: WorkshopOptions) {
 
       const pulls = await fromRepo(repo, "pulls", refresh, async (repo) => {
         if (!options.listPulls) throw new Error("gh is not available");
-        return parsePulls(await options.listPulls(repo));
+        const listed = await options.listPulls(repo);
+        const login = options.login && hasReviews(listed) ? await cached("login", false, options.login, LOGIN_TTL_MS) : undefined;
+        return parsePulls(listed, login?.status === "ok" ? login.items : undefined);
       });
 
       // Skipped with no open PRs: without one there is no button to show, so the call would be spent for nothing.
@@ -289,6 +315,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         const lock = await cached(`lock:${repo}`, refresh, () => check(repo), lockTtl);
         fragua = lock.status === "ok" && lock.items;
       }
+      remember(project, repo, pulls, fragua);
 
       return {
         project,
@@ -320,13 +347,9 @@ export function createWorkshopService(options: WorkshopOptions) {
      * The repo is resolved here, never taken from the client.
      */
     async actOnPull(snapshot: Snapshot, project: string, number: number, action: PullAction): Promise<ActionResult> {
-      let repo: Awaited<ReturnType<typeof githubRepo>>;
-      try {
-        repo = await githubRepo(snapshot, project, false);
-      } catch (error) {
-        return { ok: false, status: 502, error: unavailable(error).reason };
-      }
-      if (typeof repo !== "string") return { ok: false, status: 404, error: "no GitHub repo for this project" };
+      const found = await actionRepo(snapshot, project);
+      if (!("repo" in found)) return found;
+      const { repo } = found;
       const { listPulls, pullActions, lockChecker } = options;
       if (!listPulls || !pullActions || (action === "fragua" && !lockChecker)) return { ok: false, status: 503, error: "gh is not available" };
       try {
@@ -340,12 +363,38 @@ export function createWorkshopService(options: WorkshopOptions) {
         }
         if (action === "merge") await pullActions.merge(repo, number);
         else await pullActions.addLabel(repo, number, FRAGUA_LABEL);
+        acted.set(actedKey(repo, number), Date.now());
         return { ok: true };
       } catch (error) {
         return { ok: false, status: 502, error: unavailable(error).reason };
       } finally {
         cache.delete(`pulls:${repo}`);
       }
+    },
+
+    async commentOnPull(snapshot: Snapshot, project: string, number: number, text: string): Promise<ActionResult> {
+      const found = await actionRepo(snapshot, project);
+      if (!("repo" in found)) return found;
+      if (!options.pullActions) return { ok: false, status: 503, error: "gh is not available" };
+      try {
+        await options.pullActions.comment(found.repo, number, text);
+        acted.set(actedKey(found.repo, number), Date.now());
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, status: 502, error: unavailable(error).reason };
+      }
+    },
+
+    /** Never asks GitHub: the page reads the queue every few seconds, so it gets what the plates last read. */
+    knownPulls(snapshot: Snapshot): PullSource[] {
+      const projects = new Set(snapshot.village.workshops.map((w) => w.project));
+      for (const project of known.keys()) if (!projects.has(project)) known.delete(project);
+      return [...known].flatMap(([project, { repo, pulls, hasFragua }]) =>
+        pulls.map((pull) => {
+          const actedAt = acted.get(actedKey(repo, pull.number));
+          return { project, hasFragua, pull, ...(actedAt !== undefined && { actedAt }) };
+        }),
+      );
     },
 
     /** Reads the panels' cached answers, so the plates and the top bar cost no extra `gh` or Linear calls. */

@@ -4,7 +4,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
-import type { Queue } from "../model/queue";
+import type { Queue, SessionItem } from "../model/queue";
 import type { Thread } from "../model/talk";
 import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
@@ -826,6 +826,10 @@ describe("the PR action endpoint", () => {
         pullActions: {
           addLabel: async (repo, number, label) => void calls.push(`label ${repo}#${number} ${label}`),
           merge: async (repo, number) => void calls.push(`merge ${repo}#${number}`),
+          comment: async (repo, number, text) => {
+            if (text === "no") throw new Error("gh: locked");
+            calls.push(`comment ${repo}#${number} ${text}`);
+          },
         },
       },
     });
@@ -869,6 +873,20 @@ describe("the PR action endpoint", () => {
     const locked = withRepo(listing("FAILURE"));
     expect((await locked.post({ project: "yunque", number: 7, action: "fragua" })).status).toBe(200);
     expect(locked.calls).toEqual(["label me/yunque#7 agent:review"]);
+  });
+
+  test("a comment takes the PR out of the queue when gh confirms it, and a refusal leaves it in with its reason", async () => {
+    const { post, calls, base } = withRepo(listing("SUCCESS").map((pull) => ({ ...pull, createdAt: new Date(Date.now() - 60_000).toISOString() })));
+    expect((await post({ project: "yunque", number: 7, action: "comment", text: " " })).status).toBe(400);
+    const inQueue = async () => ((await (await fetch(`${base}/api/queue`)).json()) as Queue).items.some((item) => item.id === "pull:yunque#7");
+    await fetch(`${base}/api/plates`);
+    expect(await inQueue()).toBe(true);
+    const refused = await post({ project: "yunque", number: 7, action: "comment", text: "no" });
+    expect([refused.status, await refused.json()]).toEqual([502, { error: "gh: locked" }]);
+    expect(await inQueue()).toBe(true);
+    expect((await post({ project: "yunque", number: 7, action: "comment", text: " Dale \n" })).status).toBe(200);
+    expect(calls).toEqual(["comment me/yunque#7 Dale"]);
+    expect(await inQueue()).toBe(false);
   });
 
   test("refuses a foreign Origin and any method but POST", async () => {
@@ -915,7 +933,7 @@ describe("the queue", () => {
 
   test("reads the talk of an agent that is not waiting only when that agent, or its subagent, is asked for", async () => {
     const url = await queueUrl(talksFolder());
-    const busy = async (query: string) => ((await (await fetch(url + query)).json()) as Queue).items.find((i) => i.id === "s-busy");
+    const busy = async (query: string) => ((await (await fetch(url + query)).json()) as Queue).items.find((i) => i.id === "s-busy") as SessionItem;
     expect((await busy(""))!.talk).toBeUndefined();
     expect((await busy("?agent=s-busy"))!.talk).toMatchObject({ ok: true });
     expect((await busy("?agent=s-helper"))!.talk).toMatchObject({ ok: true });
@@ -928,7 +946,7 @@ describe("the queue", () => {
 
   test("with no folder given, no talk is read", async () => {
     const queue = (await (await fetch(await queueUrl())).json()) as Queue;
-    expect(queue.items[0]!.talk).toEqual({ ok: false, reason: "missing" });
+    expect((queue.items[0] as SessionItem).talk).toEqual({ ok: false, reason: "missing" });
   });
 
   test("refuses a foreign origin", async () => {
