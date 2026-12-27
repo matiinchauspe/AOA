@@ -61,7 +61,7 @@ _Avoid_: river lake
 ## Terminals
 
 **Agent window**:
-The tmux window an agent runs in, opened in the terminal panel by selecting that agent.
+The tmux window an agent runs in, shown in the terminal panel.
 _Avoid_: shell, agent terminal
 
 **Shell**:
@@ -79,7 +79,7 @@ What waits on the human, one item per session and one per pull request: first wh
 _Avoid_: inbox, list, backlog
 
 **Forgotten**:
-What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again. His own comment on a pull request does not move it.
+What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again. The human's own comment on a pull request does not move it.
 _Avoid_: stale, archived, expired
 
 **Conversation**:
@@ -115,5 +115,5 @@ To hand one ticket to a new agent: a claude window opens in the terminal panel, 
 _Avoid_: dispatch, create agent
 
 **Train**:
-To open a new agent in a workshop with no ticket: a claude window labelled with the project only, for work you will direct yourself.
+To open a new agent in a workshop without choosing its ticket: it takes the first free one or, with none free, waits for you to direct it.
 _Avoid_: create agent, spawn

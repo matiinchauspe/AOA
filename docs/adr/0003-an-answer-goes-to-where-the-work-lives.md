@@ -4,9 +4,9 @@ The queue is a view, not an inbox: aldea stores no messages. What an agent said 
 
 ## Considered Options
 
-- A message store in aldea, delivered to agents from there. It would give receipts and history across agents, but it would be a second copy of every talk, wrong as soon as he answers in the terminal, and agents would need to learn to read it.
+- A message store in aldea, delivered to agents from there. It would give receipts and history across agents, but it would be a second copy of every talk, wrong as soon as the human answers in the terminal, and agents would need to learn to read it.
 
 ## Consequences
 
-- aldea can only answer where it can write. A session outside its own tmux still counts and can be read, but he has to answer it where he opened it.
-- Sending proves that the text was typed, not that the agent took it. aldea remembers which waits he answered, and when, but never the words, and forgets them when it restarts.
+- aldea can only answer where it can write. A session outside its own tmux still counts and can be read, but the human has to answer it where they opened it.
+- Sending proves that the text was typed, not that the agent took it. aldea remembers which waits were answered, and when, but never the words, and forgets them when it restarts.
