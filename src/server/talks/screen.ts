@@ -1,0 +1,104 @@
+import { basename } from "node:path";
+import type { Call } from "../../model/talk";
+
+/** Claude Code's screen is not a public contract, so nothing outside this file may know its shape. */
+
+const RULE = /^─{10,}/;
+const DASHES = /^╌{10,}\s*$/;
+
+interface Prompt {
+  body: readonly string[];
+  /** Everything between the body and the menu. */
+  question: string;
+  /** A call taller than the pane loses its beginning. */
+  cut: boolean;
+}
+
+const squash = (text: string) => text.replace(/\s+/g, "");
+
+function promptOn(screen: string): Prompt | undefined {
+  const lines = screen.split("\n").filter((line) => line.trim() !== "");
+  if (!lines.at(-1)?.includes("esc to cancel")) return undefined;
+  const yes = lines.findLastIndex((line) => /^[\s❯]*1\. Yes\s*$/.test(line));
+  const bottom = lines.findLastIndex((line, i) => i < yes && DASHES.test(line));
+  if (bottom === -1) return undefined;
+  const rule = lines.findLastIndex((line, i) => i < bottom && RULE.test(line));
+  const top = lines.findIndex((line, i) => i > rule && i < bottom && DASHES.test(line));
+  const cut = top === -1;
+  if (cut && !lines.slice(yes).some((line) => /^\s*↑ \d+ more lines?\s*$/.test(line))) return undefined;
+  // A helper's call is not in its parent's transcript, so it could only match by accident.
+  if (!cut && / · from the .+ agent/.test(lines[rule + 1] ?? "")) return undefined;
+  return { body: lines.slice(top + 1, bottom), question: lines.slice(bottom + 1, yes).join(""), cut };
+}
+
+const ungutter = (line: string) => line.replace(/^ │/, "");
+
+function sameText({ body, cut }: Prompt, text: string): boolean {
+  const shown = squash(body.join(""));
+  return shown !== "" && (cut ? squash(text).endsWith(shown) : squash(text) === shown);
+}
+
+/** A wrapped line goes on without a number, so only the number that follows the last one is taken off. */
+function unnumber(body: readonly string[]): string[] {
+  let next: number | undefined;
+  return body.map((line) => {
+    const number = line.match(/^\s*(\d+)(?=\s|$)/);
+    if (number === null || (next !== undefined && Number(number[1]) !== next)) return line;
+    next = Number(number[1]) + 1;
+    return line.slice(number[0].length);
+  });
+}
+
+function sameEdit({ body, cut }: Prompt, from: string, to: string): boolean {
+  if (cut) return false;
+  let before = "";
+  let after = "";
+  let side = " ";
+  for (const line of body) {
+    if (/^\s*\\ No newline at end of file/.test(line)) continue;
+    const row = line.match(/^\s*\d+ ([ +-])(.*)$/);
+    side = row?.[1] ?? side;
+    const text = squash(row?.[2] ?? line);
+    if (side !== "+") before += text;
+    if (side !== "-") after += text;
+  }
+  const [gone, come] = [squash(from), squash(to)];
+  if (before.replaceAll(gone, () => come) === after && before.includes(gone)) return true;
+  for (let at = before.indexOf(gone); at !== -1 && at < before.length; at = before.indexOf(gone, at + 1)) {
+    if (before.slice(0, at) + come + before.slice(at + gone.length) === after) return true;
+  }
+  return false;
+}
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return squash(value) === "" ? [] : [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
+}
+
+/** Bounded on both sides, so `/etc/hosts` is not found in `/etc/hosts.bak`. */
+function holds(body: string, text: string): boolean {
+  const letters = Array.from(squash(text), (letter) => letter.replace(/[\\^$.*+?()[\]{}|/-]/, "\\$&"));
+  return new RegExp(`(?<![\\w./-])${letters.join("\\s*")}(?![\\w./-])`).test(body);
+}
+
+const asksFor = ({ question }: Prompt, file: unknown) => holds(question, basename(String(file)));
+
+/** Whether the screen asks for a permission for this very call. A doubt is a no: a key is sent on this answer. */
+export function shows(screen: string, { tool, input }: Call): boolean {
+  const prompt = promptOn(screen);
+  if (prompt === undefined) return false;
+  const body = prompt.body.map(ungutter);
+  if (tool === "Bash") return sameText({ ...prompt, body }, String(input.command));
+  if (tool === "Write") return asksFor(prompt, input.file_path) && sameText({ ...prompt, body: unnumber(body) }, String(input.content));
+  if (tool === "Edit") return asksFor(prompt, input.file_path) && sameEdit(prompt, String(input.old_string), String(input.new_string));
+  const texts = stringsIn(input);
+  return !prompt.cut && texts.length > 0 && texts.every((text) => holds(body.join("\n"), text));
+}
+
+/** The one sign that no prompt is open: an unknown prompt has no input box either. */
+export function hasInputBox(screen: string): boolean {
+  const lines = screen.split("\n");
+  const bottom = lines.findLastIndex((line) => RULE.test(line));
+  const top = lines.findLastIndex((line, i) => i < bottom && RULE.test(line));
+  return top !== -1 && /^❯(?!\s*\d+\.)/.test(lines[top + 1] ?? "");
+}
