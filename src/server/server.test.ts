@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
 import type { Queue } from "../model/queue";
+import type { Thread } from "../model/talk";
 import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
@@ -937,5 +938,49 @@ describe("the queue", () => {
   test("answers 503 while Tenaza is down", async () => {
     const server = aldea("http://127.0.0.1:1");
     expect((await fetch(`http://127.0.0.1:${server.port}/api/queue`)).status).toBe(503);
+  });
+});
+
+describe("an agent's whole talk", () => {
+  const board: Board = { sessions: [{ id: "s-busy", project: "yunque" }, { id: "s-no-talk", project: "yunque" }] };
+
+  async function talkUrl() {
+    const folder = mkdtempSync(join(tmpdir(), "aldea-talk-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "-demo-yunque"));
+    for (const id of ["s-busy", "s-private"]) copyFileSync(join(import.meta.dir, "talks/fixtures/plain.jsonl"), join(folder, "-demo-yunque", `${id}.jsonl`));
+    const server = aldea(fakeTenaza(board), undefined, undefined, folder);
+    await nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+    return `http://127.0.0.1:${server.port}/api/talk`;
+  }
+  const texts = async (url: string) => {
+    const thread = (await (await fetch(url)).json()) as Thread;
+    return thread.ok ? thread.says.map((say) => say.text) : thread.reason;
+  };
+
+  test("opens on his last request, reaches the first message when asked, and then answers only what is new", async () => {
+    const url = `${await talkUrl()}?agent=s-busy`;
+    expect(await texts(url)).toEqual(["Now document it", "Documented in the README."]);
+    expect((await texts(`${url}&whole`))[0]).toBe("Read the port from the environment");
+    const { says } = (await (await fetch(url)).json()) as Extract<Thread, { ok: true }>;
+    expect(await texts(`${url}&after=${says[0]!.pos}`)).toEqual(["Documented in the README."]);
+    expect(await texts(`${url}&after=${says[1]!.pos}`)).toEqual([]);
+  });
+
+  test("a talk with no transcript says why", async () => {
+    expect(await texts(`${await talkUrl()}?agent=s-no-talk`)).toBe("missing");
+  });
+
+  test("answers only for the agents on the board, and refuses a place that is no place", async () => {
+    const url = await talkUrl();
+    expect((await fetch(`${url}?agent=s-private`)).status).toBe(404);
+    expect((await fetch(url)).status).toBe(404);
+    expect((await fetch(`${url}?agent=s-busy&after=-1`)).status).toBe(400);
+    expect((await fetch(`${url}?agent=s-busy&after=x`)).status).toBe(400);
+  });
+
+  test("refuses a foreign origin, and answers 503 while Tenaza is down", async () => {
+    expect((await fetch(`${await talkUrl()}?agent=s-busy`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${aldea("http://127.0.0.1:1").port}/api/talk?agent=s-busy`)).status).toBe(503);
   });
 });

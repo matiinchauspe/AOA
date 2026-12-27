@@ -105,7 +105,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue" | "/api/talk">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -207,6 +207,17 @@ export function startServer(options: ServerOptions) {
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
         return Response.json(queueOf(snapshot.board, params.getAll("later"), params.get("agent")));
+      },
+      "/api/talk": (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
+        const params = new URL(request.url).searchParams;
+        const agent = snapshot.board.sessions.find(({ id }) => id === params.get("agent"));
+        if (!agent) return new Response("No such agent", { status: 404 });
+        const after = params.get("after") ?? undefined;
+        if (after !== undefined && !/^\d{1,15}$/.test(after)) return new Response("No such place", { status: 400 });
+        return Response.json(talks.thread(agent.id, { whole: params.has("whole"), ...(after !== undefined && { after: Number(after) }) }));
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
