@@ -135,6 +135,7 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         queue={queue.queue}
         forgotten={queue.forgotten}
         front={queue.front}
+        followed={queue.followed}
         whoOf={({ id }) => ({ name: id, workshop: "forja" })}
         nameOf={(id) => id}
         reply={reply}
@@ -363,6 +364,8 @@ const type = (text: string) =>
     Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(box(), text);
     box()!.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
   });
+const WORKS = { state: "working", why: undefined } as const;
+const line = () => host.querySelector(".queue-answered")?.textContent ?? undefined;
 const waits = (...ids: string[]): Queue => ({ items: ids.map((id) => item(id)), waiting: ids.length });
 
 describe("answering", () => {
@@ -377,14 +380,66 @@ describe("answering", () => {
     expect(box()!.value).toBe("");
   });
 
-  test("the last one answered leaves nobody waiting", async () => {
+  for (const lang of ["en", "es"] as const)
+    test(`after an answer the next item is in front and a line in ${lang} follows the agent he answered`, async () => {
+      await render(<Rail lang={lang} />);
+      expect(line()).toBeUndefined();
+      await type("Dale");
+      answer = { items: [item("b"), item("c"), item("a", { ...WORKS, sent: { at: 1, state: "sent" } })], waiting: 2 };
+      await press("Enter", { target: box()! });
+      expect(front()).toBe("b");
+      const steps = [
+        [{ ...WORKS, sent: { at: 1, state: "sent" } }, "answerSent"],
+        [{ ...WORKS, sent: { at: 1, state: "queued" } }, "answerQueued"],
+        [{ ...WORKS, sent: { at: 1, state: "taken" } }, "answerTaken"],
+        [{ sent: { at: 1, state: "taken" } }, "answerTakenWaits"],
+        [{ sent: { at: 1, state: "returned" } }, "answerReturned"],
+      ] as const;
+      for (const [more, words] of steps) {
+        answer = { items: [item("b"), item("c"), item("a", more)], waiting: 2 };
+        await beat();
+        expect(line()).toBe(`a · ${t(lang, words)} ${t(lang, "answerSee")}`);
+        expect(front()).toBe("b");
+      }
+    });
+
+  test("the line opens the answered agent's conversation, and is not there beside it", async () => {
+    answer = { items: [item("b"), item("a", { ...WORKS, sent: { at: 1, state: "taken" } }), item("old", { ...WORKS, sent: { at: 0, state: "taken" } })], waiting: 1 };
+    await render(<Rail />);
+    expect(line()).toStartWith("a · ");
+    await click("answerSee");
+    expect(front()).toBe("a");
+    expect(line()).toBeUndefined();
+  });
+
+  test("the line is there too when nobody is left waiting", async () => {
+    answer = { items: [item("a", { ...WORKS, sent: { at: 1, state: "taken" } })], waiting: 0 };
+    await render(<Rail />);
+    expect(host.textContent).toContain(t("en", "queueEmpty"));
+    expect(line()).toContain(t("en", "answerTaken"));
+  });
+
+  test("after the last one the page stays on the agent he answered", async () => {
     answer = waits("a");
     await render(<Rail />);
-    await act(async () => queue.show("a"));
     await type("Dale");
-    answer = { items: [item("a", { state: "working", why: undefined, sent: { at: 1, state: "sent" } })], waiting: 0 };
+    answer = { items: [item("a", { ...WORKS, sent: { at: 0, state: "sent" } })], waiting: 0 };
     await press("Enter", { target: box()! });
-    expect(host.textContent).toContain(t("en", "queueEmpty"));
+    expect(front()).toBe("a");
+    expect(host.querySelector(".queue-head p")!.textContent).toBe(`${t("en", "alreadyAnswered")} · ${t("en", "agoNow")}`);
+    answer = { items: [item("a", { ...WORKS, since: new Date(0).toISOString(), sent: { at: 0, state: "taken" } })], waiting: 0 };
+    await beat();
+    expect(front()).toBe("a");
+    expect(host.querySelector(".queue-head p")!.textContent).toBe(`${t("en", "answerTaken")} · ${t("en", "agoNow")}`);
+  });
+
+  test("an answer to an agent he had left for later no longer sends it last", async () => {
+    await render(<Rail />);
+    await press("s");
+    await act(async () => queue.go("a"));
+    await click("quickGoOn");
+    await beat();
+    expect(asked.findLast((url) => url.startsWith("/api/queue"))).not.toContain("later=");
   });
 
   test("Shift+Enter, and Enter while composing, send nothing", async () => {

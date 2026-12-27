@@ -412,6 +412,7 @@ export function App() {
                   ready={queue.ready}
                   queue={queue.queue}
                   front={queue.front}
+                  followed={queue.followed}
                   forgotten={queue.forgotten}
                   whoOf={(item) => {
                     if (item.kind === "pull") {

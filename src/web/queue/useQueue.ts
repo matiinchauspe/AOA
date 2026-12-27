@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Queue, QueueItem } from "../../model/queue";
+import type { Queue, QueueItem, SessionItem } from "../../model/queue";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, isQueued, type Place } from "./place";
 
@@ -44,14 +44,19 @@ export function useQueue(village: Village | undefined) {
 
   const items = queue?.items ?? [];
   const front = frontOf(items, place);
+  const followed = items
+    .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
+    .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
   const move = (step: 1 | -1) => setPlace({ id: besides(items, front, step) });
 
   return {
     ready: queue !== undefined,
     waiting: queue?.waiting ?? 0,
+    items,
     queue: inQueue(items),
     forgotten: items.filter((item) => item.forgotten),
     front,
+    followed,
     /** For a subagent this is not the item in front. */
     picked,
     open,
@@ -72,7 +77,12 @@ export function useQueue(village: Village | undefined) {
     previous: () => move(-1),
     refresh: () => void read(),
     answered(item: QueueItem) {
-      if (item.state === "waiting" && front?.id === item.id) move(1);
+      if (later.includes(item.key)) setLater(later.filter((key) => key !== item.key));
+      if (item.state === "waiting" && front?.id === item.id) {
+        const isLast = inQueue(items).every(({ id }) => id === item.id);
+        if (isLast && item.kind === "session") setPlace({ id: item.id, picked: true });
+        else move(1);
+      }
       void read();
     },
     leaveForLater() {

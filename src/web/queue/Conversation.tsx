@@ -2,13 +2,14 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { ChecksState } from "../../model/pulls";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
+import { Answered } from "./Answered";
 import { Forgotten } from "./Forgotten";
 import { isQueued } from "./place";
 import { PullTalk } from "./PullTalk";
 import { ReplyBox } from "./ReplyBox";
 import { Talk } from "./Talk";
 import { takesText, type Reply } from "./useReply";
-import { sinceWords } from "./words";
+import { arrivalKey, sinceWords } from "./words";
 import "./queue.css";
 
 export interface Who {
@@ -23,6 +24,7 @@ interface Props {
   queue: readonly QueueItem[];
   forgotten: readonly QueueItem[];
   front?: QueueItem;
+  followed?: SessionItem;
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
   reply: Reply;
@@ -36,17 +38,21 @@ interface Props {
 const WHY: Record<NonNullable<SessionItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone" };
 const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", pending: "pullRunning", none: "pullNoChecks" };
 
-const statusOf = (item: QueueItem): Key => {
-  if (item.kind === "pull") return CHECKS[item.pull.checks];
-  if (item.sent?.state === "sent") return "alreadyAnswered";
-  return item.why ? WHY[item.why] : STATE_KEY[item.state];
+const statusOf = (item: QueueItem): Key[] => {
+  if (item.kind === "pull") return [CHECKS[item.pull.checks]];
+  const { why, sent } = item;
+  if (why) return sent?.state === "returned" ? [arrivalKey(item, sent), WHY[why]] : [WHY[why]];
+  if (sent?.state === "sent") return ["alreadyAnswered"];
+  return [sent ? arrivalKey(item, sent) : STATE_KEY[item.state]];
 };
 
-export function Conversation({ ready, queue, forgotten, front, whoOf, nameOf, reply, now, lang, onGo, onShow, onLater }: Props) {
+export function Conversation({ ready, queue, forgotten, front, followed, whoOf, nameOf, reply, now, lang, onGo, onShow, onLater }: Props) {
   const old = <Forgotten items={forgotten} current={front?.id} whoOf={whoOf} now={now} lang={lang} onShow={onShow} />;
+  const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
   if (!front)
     return ready ? (
       <div className="queue-free">
+        {answered}
         <h2>{t(lang, "queueEmpty")}</h2>
         <p>{t(lang, "queueEmptyHint")}</p>
         {old}
@@ -54,12 +60,14 @@ export function Conversation({ ready, queue, forgotten, front, whoOf, nameOf, re
     ) : null;
   const who = whoOf(front);
   const session = front.kind === "session" ? front : undefined;
-  const sentAt = session?.sent?.state === "sent" ? session.sent.at : undefined;
+  const sent = session?.why === undefined ? session?.sent : undefined;
+  const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
   const since = sinceWords(lang, sentAt === undefined ? front.since : new Date(sentAt).toISOString(), now);
   const question = session?.why !== undefined && session.talk?.ok ? session.talk.question : undefined;
   const helper = session?.waitingHelper;
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
+      {answered}
       {queue.length > 0 && (
         <nav className="queue-steps" aria-label={t(lang, "queue")}>
           {queue.map((item, i) => {
@@ -81,7 +89,7 @@ export function Conversation({ ready, queue, forgotten, front, whoOf, nameOf, re
         </h2>
         <p data-state={front.state}>
           <span className="queue-dot" aria-hidden="true" />
-          {[t(lang, statusOf(front)), since, front.state !== "waiting" && sentAt === undefined && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
+          {[...statusOf(front).map((key) => t(lang, key)), since, front.state !== "waiting" && sent === undefined && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
         </p>
       </header>
       {front.kind === "pull" ? (
