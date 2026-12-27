@@ -1,0 +1,4 @@
+{"type":"user","sessionId":"fixture","uuid":"permission-0","timestamp":"2026-12-27T10:00:00.000Z","message":{"role":"user","content":"Run the slow check"}}
+{"type":"assistant","sessionId":"fixture","uuid":"permission-1","timestamp":"2026-12-27T10:01:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/demo/main.ts"}}]}}
+{"type":"user","sessionId":"fixture","uuid":"permission-2","timestamp":"2026-12-27T10:01:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}
+{"type":"assistant","sessionId":"fixture","uuid":"permission-3","timestamp":"2026-12-27T10:02:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"touch a.txt && sleep 25 && echo \"listo ñ\"","description":"Touch a.txt, wait 25 seconds, then print the message"}}]}}

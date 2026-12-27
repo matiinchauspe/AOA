@@ -1,0 +1,45 @@
+ │ line 28 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 28
+ │ line 29 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 29
+ │ line 30 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 30
+ │ line 31 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 31
+ │ line 32 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 32
+ │ line 33 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 33
+ │ line 34 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 34
+ │ line 35 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 35
+ │ line 36 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 36
+ │ line 37 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 37
+ │ line 38 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 38
+ │ line 39 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 39
+ │ line 40 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 40
+ │ line 41 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 41
+ │ line 42 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 42
+ │ line 43 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 43
+ │ line 44 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 44
+ │ line 45 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 45
+ │ line 46 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 46
+ │ line 47 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 47
+ │ line 48 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 48
+ │ line 49 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 49
+ │ line 50 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 50
+ │ line 51 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 51
+ │ line 52 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 52
+ │ line 53 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 53
+ │ line 54 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 54
+ │ line 55 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 55
+ │ line 56 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 56
+ │ line 57 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 57
+ │ line 58 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 58
+ │ line 59 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 59
+ │ line 60 of the long file, with "quotes", $HOME and `ticks` — ñandú, so it wraps past the width of a small terminal pane 60
+ │ EOF
+ │ echo "done | $(wc -l < long.txt)"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /demo from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+ ↑ 33 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+
