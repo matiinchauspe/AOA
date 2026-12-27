@@ -107,6 +107,11 @@ export function Talk({ agent, name, question, now, lang }: Props) {
       })}
       {thread && shown.length === 0 && <p className="talk-note">{t(lang, "talkSilent")}</p>}
       {thread?.doing && <StepLine steps={thread.doing} lang={lang} />}
+      {thread?.queued?.map((text, i) => (
+        <div key={i} data-queued>
+          <Message who="you" name={t(lang, "you")} when={t(lang, "answerQueued")} text={text} />
+        </div>
+      ))}
       {failed && (
         <p className="talk-note" role="status">
           {t(lang, UNSHOWN[failed])}

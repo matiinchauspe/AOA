@@ -2,19 +2,18 @@ import type { Say, Thread } from "../../model/talk";
 
 export type ReadThread = Extract<Thread, { ok: true }>;
 
-/** Answers can come back out of order, so each one is fitted in by place rather than added at the end. */
+/** Answers can come back out of order, so adding each one at the end would misplace it. */
 export function joined(held: ReadThread, next: ReadThread): ReadThread {
   const first = next.says[0];
   const last = next.says.at(-1);
   if (first === undefined || last === undefined) return { ...next, says: held.says, older: held.older };
   const before = held.says.filter((say) => say.pos < first.pos);
   const past = held.says.filter((say) => say.pos > last.pos);
-  const { doing } = past.length > 0 ? held : next;
-  return { ok: true, says: [...before, ...next.says, ...past], older: before.length > 0 ? held.older : next.older, ...(doing && { doing }) };
+  const { doing, queued } = past.length > 0 ? held : next;
+  return { ok: true, says: [...before, ...next.says, ...past], older: before.length > 0 ? held.older : next.older, ...(doing && { doing }), ...(queued && { queued }) };
 }
 
 export interface Opening {
-  /** The place of the first message shown before he asks for more. */
   from: number;
   request?: Say;
 }
@@ -28,7 +27,6 @@ export function openingOf(says: readonly Say[]): Opening {
 
 export interface View {
   top: number;
-  /** The scroll position that shows the last line. */
   end: number;
   marks: readonly { pos: number; top: number }[];
 }

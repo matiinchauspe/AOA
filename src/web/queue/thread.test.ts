@@ -3,7 +3,7 @@ import type { Say } from "../../model/talk";
 import { joined, openingOf, settle } from "./thread";
 
 const say = (pos: number, who: Say["who"] = "agent", text = `m${pos}`): Say => ({ pos, who, text });
-const thread = (says: Say[], more: { older?: boolean; doing?: { ran: number } } = {}) => ({ ok: true as const, older: false, says, ...more });
+const thread = (says: Say[], more: { older?: boolean; doing?: { ran: number }; queued?: string[] } = {}) => ({ ok: true as const, older: false, says, ...more });
 const at = (t: { says: readonly Say[] }) => t.says.map((s) => s.pos);
 
 describe("joining what arrives to what is held", () => {
@@ -16,6 +16,13 @@ describe("joining what arrives to what is held", () => {
 
   test("an answer with nothing new still updates what the agent is doing", () => {
     expect(joined(thread([say(1)], { older: true }), thread([], { older: true, doing: { ran: 1 } }))).toEqual(thread([say(1)], { older: true, doing: { ran: 1 } }));
+  });
+
+  test("what is queued is what the newest answer says", () => {
+    const held = thread([say(1), say(2)], { queued: ["later"] });
+    expect(joined(held, thread([say(3)])).queued).toBeUndefined();
+    expect(joined(held, thread([say(3)], { queued: ["more"] })).queued).toEqual(["more"]);
+    expect(joined(held, thread([say(1)])).queued).toEqual(["later"]);
   });
 
   test("the whole talk brings what came before, and keeps a message that landed while it was on its way", () => {

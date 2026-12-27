@@ -112,6 +112,7 @@ beforeEach(async () => {
   beats = [];
   answer = { items: [item("a"), item("b"), item("c")], waiting: 3 };
   const { createRoot } = await import("react-dom/client");
+  dom.sessionStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -528,6 +529,117 @@ describe("answering", () => {
     await press("Enter", { target: box()! });
     expect(front()).toBe("busy");
     expect(host.textContent).toContain(t("en", "replySent"));
+  });
+
+  const reload = async () => {
+    await render(null);
+    await render(<Rail />);
+  };
+  const status = () => host.querySelector(".reply [role=status]")!.textContent;
+  const kept = () => `${t("en", "notArrived")} ${t("en", "textKept")}`;
+  const sendAt = async (at: number, text: string) => {
+    onAnswer = () => Response.json({ ok: true, at });
+    await type(text);
+    await press("Enter", { target: box()! });
+  };
+  const comesBack = async (at: number) => {
+    answer = { items: [item("a", { sent: { at, state: "returned" } }), item("b")], waiting: 2 };
+    await beat();
+  };
+
+  test("what he wrote and did not send is there after a reload, for each item", async () => {
+    answer = { items: [item("a"), pull(7)], waiting: 2 };
+    await render(<Rail />);
+    await type("for a");
+    await press("j");
+    await type("for the pull request");
+    await reload();
+    expect(box()!.value).toBe("for a");
+    await press("j");
+    expect(box()!.value).toBe("for the pull request");
+  });
+
+  test("an answer that did not arrive says so with its text in the box, also after a reload, and is not sent again", async () => {
+    await render(<Rail />);
+    await sendAt(5, "Dale");
+    await reload();
+    await comesBack(5);
+    expect(front()).toBe("a");
+    expect(box()!.value).toBe("Dale");
+    expect(status()).toBe(kept());
+    await reload();
+    expect(box()!.value).toBe("Dale");
+    expect(status()).toBe(kept());
+    expect(answers).toHaveLength(1);
+  });
+
+  test("the text comes back once: what he erases or writes after it stays as he left it", async () => {
+    await render(<Rail />);
+    await sendAt(5, "Dale");
+    await comesBack(5);
+    await act(async () => queue.go("a"));
+    await type("");
+    await beat();
+    expect(box()!.value).toBe("");
+    expect(status()).toBe(t("en", "notArrived"));
+    await type("Other");
+    await beat();
+    expect(box()!.value).toBe("Other");
+  });
+
+  test("what he had begun to write meanwhile stays under the text that comes back", async () => {
+    await render(<Rail />);
+    await type("half a thought");
+    onAnswer = () => Response.json({ ok: true, at: 5 });
+    await click("quickGoOn");
+    await comesBack(5);
+    await act(async () => queue.go("a"));
+    expect(box()!.value).toBe(`${t("en", "quickGoOn")}\nhalf a thought`);
+  });
+
+  test("a second answer is not undone by a late word about the first", async () => {
+    await render(<Rail />);
+    await sendAt(5, "Dale");
+    await comesBack(5);
+    await act(async () => queue.go("a"));
+    await sendAt(9, "Dale");
+    await comesBack(5);
+    await act(async () => queue.go("a"));
+    expect(box()!.value).toBe("");
+    await comesBack(9);
+    expect(box()!.value).toBe("Dale");
+    expect(answers).toHaveLength(2);
+  });
+
+  test("a sign that comes late clears the text that came back, but not what he changed in it", async () => {
+    for (const [change, left] of [[undefined, ""], ["Dale, but carefully", "Dale, but carefully"]] as const) {
+      answer = waits("a");
+      await render(<Rail />);
+      await sendAt(5, "Dale");
+      await comesBack(5);
+      if (change) await type(change);
+      answer = { items: [item("a", { ...WORKS, sent: { at: 5, state: "taken" } })], waiting: 0 };
+      await beat();
+      expect(box()!.value).toBe(left);
+      await render(null);
+    }
+  });
+
+  test("a message to a working agent is shown in its talk as queued until it takes it", async () => {
+    const busy = (state: "queued" | "taken") => ({ items: [item("busy", { ...WORKS, since: new Date(0).toISOString(), sent: { at: 0, state } })], waiting: 0 });
+    answer = busy("queued");
+    talks.busy = { ...talked(), queued: ["Look at this too"] };
+    await render(<Rail />);
+    await act(async () => queue.show("busy"));
+    await beat();
+    expect(host.querySelector(".queue-head p")!.textContent).toStartWith(t("en", "answerQueued"));
+    const waiting = () => host.querySelector("[data-queued]")?.textContent;
+    expect(waiting()).toBe(`${t("en", "you")}${t("en", "answerQueued")}Look at this too`);
+    answer = busy("taken");
+    talks.busy = { ...talked(), says: [...talked().says, say(60, "you", "Look at this too")] };
+    await beat();
+    expect(waiting()).toBeUndefined();
+    inOrder("Documented.", "Look at this too");
   });
 
   test("leaves no timer behind once the page is gone", async () => {

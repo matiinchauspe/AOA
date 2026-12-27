@@ -13,6 +13,8 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";
   const refused = typeof sending === "object" ? sending.reason : undefined;
+  const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
+  const kept = text.trim() !== "" && t(lang, "textKept");
   const hint = item.kind === "pull" ? "commentHint" : "replyHint";
   return (
     <div className="reply">
@@ -48,10 +50,12 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           {t(lang, "sendReply")}
         </button>
       </div>
-      <small role="status" data-failed={sending === "failed" || sending === "gone" || refused !== undefined || undefined}>
+      <small role="status" data-failed={sending === "failed" || sending === "gone" || refused !== undefined || returned || undefined}>
         {typeof sending === "object"
-          ? [t(lang, "actionFailed"), refused, text.trim() !== "" && t(lang, "textKept")].filter(Boolean).join(" ")
-          : t(lang, sending === undefined || sending === "sending" ? hint : SAID[sending])}
+          ? [t(lang, "actionFailed"), refused, kept].filter(Boolean).join(" ")
+          : returned
+            ? [t(lang, "notArrived"), kept].filter(Boolean).join(" ")
+            : t(lang, sending === undefined || sending === "sending" ? hint : SAID[sending])}
       </small>
     </div>
   );
