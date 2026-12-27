@@ -14,7 +14,7 @@ export interface QueueItem {
   why?: "prompt" | "question" | "done";
   asks: boolean;
   since?: string;
-  /** In ms. Tenaza keeps showing the wait for a while after he answers it. */
+  /** Tenaza keeps showing the wait for a while after he answers it. */
   sentAt?: number;
   runs: Whereabouts["runs"];
   helpers: string[];
@@ -34,8 +34,7 @@ export interface QueueSources {
   talks: ReadonlyMap<string, Talk>;
   windows: readonly TerminalWindow[];
   later: readonly string[];
-  /** When he answered each wait, by item key. */
-  sent: ReadonlyMap<string, number>;
+  sent: ReadonlyMap<QueueItem["key"], number>;
   now: number;
 }
 
