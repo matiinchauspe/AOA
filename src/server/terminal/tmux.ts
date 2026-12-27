@@ -200,6 +200,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   }
 
   let opening: Promise<unknown> = Promise.resolve();
+  let sent = 0;
 
   return {
     available: async () => Bun.which("tmux") !== null,
@@ -211,6 +212,26 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const next = opening.then(() => create(window));
       opening = next.catch(() => {});
       return next;
+    },
+
+    async send(windowId, pane, text) {
+      const at = `${exact}:${windowId}.${pane}`;
+      const buffer = `aldea-send-${process.pid}-${++sent}`;
+      // Not every tmux takes these out of a paste, and one of them could end it early and press keys.
+      const plain = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+      const { ok } = await run(
+        [
+          ...["load-buffer", "-b", buffer, "-", ";"],
+          // In a mode, tmux drops the paste's brackets and keeps the Enter for itself.
+          ...["copy-mode", "-q", "-t", at, ";"],
+          ...["paste-buffer", "-p", "-d", "-b", buffer, "-t", at, ";"],
+          ...["send-keys", "-t", at, "Enter"],
+        ],
+        plain,
+      );
+      if (ok) return;
+      await run(["delete-buffer", "-b", buffer]);
+      throw new Error(`no pane ${pane} in ${windowId}`);
     },
 
     async attach(windowId: string, events: ViewerEvents, asked?: string): Promise<TerminalViewer> {

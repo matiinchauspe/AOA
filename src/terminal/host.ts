@@ -59,4 +59,9 @@ export interface TerminalHost {
    * active for every client that shows the window. A viewer changes nothing else another client shows, but for `scroll`.
    */
   attach(windowId: string, events: ViewerEvents, pane?: string): Promise<TerminalViewer>;
+  /**
+   * Hands `text` to the program in `pane` as one pasted message and presses Enter, with no terminal open. Rejects when
+   * the pane is not in that window. Resolving says it was typed, not that the program took it.
+   */
+  send(windowId: string, pane: string, text: string): Promise<void>;
 }

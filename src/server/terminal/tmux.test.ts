@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { KEYS } from "../../terminal/keys";
 import { HostTooOld, type TerminalHost, type TerminalViewer, type TerminalWindow } from "../../terminal/host";
 import { controlClient, createTmuxHost, safeVersion } from "./tmux";
@@ -471,6 +473,79 @@ describe("tmux adapter", () => {
     viewer.close();
     await until(() => viewerSessions() === before, "the viewer's session to go");
     expect(shown()).toBe(first.id);
+  });
+});
+
+describe("sending a message to an agent", () => {
+  const folder = mkdtempSync(join(tmpdir(), "aldea-send-"));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  /** A program that asks for bracketed paste, as an agent does, and keeps the exact bytes it is given. */
+  async function agent(name: string) {
+    const file = join(folder, name);
+    const window = await host.open({ name, cwd: "/tmp", command: `sh -c 'stty raw -echo; printf "\\033[?2004h"; echo ready; exec cat > ${file}'` });
+    const [pane] = window.tmux!.panes as [string];
+    await until(() => tmux("capture-pane", "-p", "-t", pane).includes("ready") && existsSync(file), "the agent to start");
+    return { window, pane, got: () => readFileSync(file, "utf8") };
+  }
+  const asOne = (text: string) => `\x1b[200~${text.replaceAll("\n", "\r")}\x1b[201~\r`;
+  const gets = async (got: () => string, text: string) => {
+    await until(() => got().endsWith("\x1b[201~\r"), "the message");
+    expect(got()).toBe(asOne(text));
+  };
+
+  test("the text arrives whole, as one message, whatever characters it holds", async () => {
+    const { window, pane, got } = await agent("whole");
+    const text = "¿Mañana, ñandú?\n\n\"dobles\" y 'simples'; $HOME `whoami` \\ #{pane_id} 🎉\n\ttres\n-- fin;";
+    await host.send(window.id, pane, text);
+    await gets(got, text);
+    expect(tmux("list-buffers")).toBe("");
+  });
+
+  test("a text of several thousand characters arrives whole too", async () => {
+    const { window, pane, got } = await agent("long");
+    const text = "una línea cualquiera\n".repeat(1_500) + "fin";
+    await host.send(window.id, pane, text);
+    await gets(got, text);
+  });
+
+  for (const mode of ["copy-mode", "clock-mode"])
+    test(`reaches an agent whose pane was left in ${mode}`, async () => {
+      const { window, pane, got } = await agent(`in-${mode}`);
+      tmux(mode, "-t", pane);
+      expect(tmux("display-message", "-p", "-t", pane, "#{pane_in_mode}")).toBe("1");
+      await host.send(window.id, pane, "seguí");
+      await gets(got, "seguí");
+    });
+
+  test("reaches the pane it names though another is the active one, and leaves that one active", async () => {
+    const { window, pane, got } = await agent("beside");
+    const other = tmux("split-window", "-t", window.id, "-P", "-F", "#{pane_id}", ECHO_BYTES);
+    await host.send(window.id, pane, "para vos");
+    await gets(got, "para vos");
+    expect(tmux("display-message", "-p", "-t", window.id, "#{pane_id}")).toBe(other);
+    expect(tmux("capture-pane", "-p", "-t", other)).not.toContain("para vos");
+  });
+
+  test("a text that holds the end of a paste cannot end it early", async () => {
+    const { window, pane, got } = await agent("escape");
+    await host.send(window.id, pane, "antes\x1b[201~\rrm -rf x\x03después");
+    await until(() => got().endsWith("\x1b[201~\r"), "the message");
+    expect(got()).toStartWith("\x1b[200~antes");
+    expect(got().slice(6, -7)).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/);
+  });
+
+  test("a pane that is gone, or not in that window, is refused, and no text stays behind", async () => {
+    const { window, pane, got } = await agent("stays");
+    const gone = tmux("split-window", "-d", "-t", window.id, "-P", "-F", "#{pane_id}", "sleep 299");
+    tmux("kill-pane", "-t", gone);
+    const elsewhere = await agent("elsewhere");
+    await expect(host.send(window.id, gone, "nadie")).rejects.toThrow();
+    await expect(host.send(window.id, elsewhere.pane, "nadie")).rejects.toThrow();
+    await expect(host.send("@9999", pane, "nadie")).rejects.toThrow();
+    expect(tmux("list-buffers")).toBe("");
+    await Bun.sleep(200);
+    expect(got() + elsewhere.got()).toBe("");
   });
 });
 
