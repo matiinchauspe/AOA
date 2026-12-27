@@ -10,7 +10,7 @@ import { sinceWords } from "./words";
 interface Props {
   agent: string;
   name: string;
-  /** What the agent asks now, lifted out because it often closes a long message. */
+  /** Lifted out because it often closes a long message. */
   question?: string;
   now: number;
   lang: Lang;
