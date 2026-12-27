@@ -1,7 +1,8 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { ItemTalk, QueueItem } from "../../model/queue";
+import type { QueueItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
-import { AgentText, inline } from "./AgentText";
+import { Talk } from "./Talk";
+import { sinceWords } from "./words";
 import "./queue.css";
 
 export interface Who {
@@ -25,36 +26,6 @@ interface Props {
 
 const WHY: Record<NonNullable<QueueItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone" };
 
-const UNSHOWN = { missing: "talkMissing", unreadable: "talkUnreadable" } as const;
-
-const REQUEST_SHOWN = 260;
-
-export function sinceWords(lang: Lang, since: string | undefined, now: number): string | undefined {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(since ?? "")) / 60_000));
-  if (Number.isNaN(minutes)) return undefined;
-  if (minutes < 1) return t(lang, "agoNow");
-  if (minutes < 60) return t(lang, "agoMinutes", { n: minutes });
-  if (minutes < 24 * 60) return t(lang, "agoHours", { n: Math.floor(minutes / 60) });
-  return t(lang, "agoDays", { n: Math.floor(minutes / (24 * 60)) });
-}
-
-function Talk({ talk, lang }: { talk: ItemTalk | undefined; lang: Lang }) {
-  if (talk === undefined) return null;
-  if (!talk.ok) return <p className="talk-note" role="status">{t(lang, UNSHOWN[talk.reason])}</p>;
-  const { question, request, closing } = talk;
-  return (
-    <>
-      {question !== undefined && <p className="talk-question">{inline(question)}</p>}
-      {request && (
-        <blockquote>
-          <b>{t(lang, "youAsked")}</b> {request.text.length > REQUEST_SHOWN ? `${request.text.slice(0, REQUEST_SHOWN)}…` : request.text}
-        </blockquote>
-      )}
-      {closing ? <AgentText text={closing.text} /> : <p className="talk-note">{t(lang, "talkSilent")}</p>}
-    </>
-  );
-}
-
 export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, onGo, onLater }: Props) {
   if (!front)
     return ready ? (
@@ -66,6 +37,7 @@ export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, on
   const who = whoOf(front);
   const since = sinceWords(lang, front.since, now);
   const status = t(lang, front.why ? WHY[front.why] : STATE_KEY[front.state]);
+  const question = front.why !== undefined && front.talk?.ok ? front.talk.question : undefined;
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
       {queue.length > 0 && (
@@ -88,12 +60,10 @@ export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, on
         </h2>
         <p data-state={front.state}>
           <span className="queue-dot" aria-hidden="true" />
-          {[status, since, front.waitingHelper !== undefined && t(lang, "waitsHelper", { name: nameOf(front.waitingHelper) })].filter(Boolean).join(" · ")}
+          {[status, since, front.state !== "waiting" && t(lang, "notWaiting"), front.waitingHelper !== undefined && t(lang, "waitsHelper", { name: nameOf(front.waitingHelper) })].filter(Boolean).join(" · ")}
         </p>
       </header>
-      <div className="queue-paper" key={front.id} tabIndex={0}>
-        <Talk talk={front.talk} lang={lang} />
-      </div>
+      <Talk key={front.id} agent={front.id} name={who.name} question={question} now={now} lang={lang} />
       <footer className="queue-foot">
         <button className="btn" disabled={front.state !== "waiting"} onClick={onLater}>
           {t(lang, "queueLater")} <kbd>S</kbd>
