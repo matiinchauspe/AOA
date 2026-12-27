@@ -29,7 +29,7 @@ export interface ServerOptions {
   apprentice?: ApprenticeOptions;
   /** Needs `terminals`; without them the shell route answers 404. */
   shell?: ShellOptions;
-  /** The folder Claude Code keeps its transcripts in; without it no talk is read. */
+  /** Claude Code's transcripts folder. */
   talks?: string;
 }
 

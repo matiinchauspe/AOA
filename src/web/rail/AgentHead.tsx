@@ -11,7 +11,6 @@ interface Props {
   /** Absent where no panel stands behind this one, as for an agent in the Square. */
   back?: { to: string; go(): void };
   onSelect(id: string): void;
-  /** Absent where the tabs above already close the rail. */
   onClose?(): void;
 }
 

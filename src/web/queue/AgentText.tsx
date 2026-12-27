@@ -17,7 +17,7 @@ const BULLET = /^(\s*)([-*•]|\d+[.)])\s+(\[[ xX]\]\s+)?/;
 
 const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
 
-/** The little markdown agents write, as React text nodes: no HTML an agent wrote is ever parsed. */
+/** Builds React nodes only: HTML an agent wrote must never be parsed. */
 export function AgentText({ text }: { text: string }) {
   const lines = text.split("\n");
   const blocks: ReactNode[] = [];

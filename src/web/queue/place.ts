@@ -1,6 +1,5 @@
 import type { QueueItem } from "../../model/queue";
 
-/** `picked` is an agent he chose to look at, which stays in front whether or not it waits. */
 export interface Place {
   id?: string;
   picked?: boolean;

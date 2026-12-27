@@ -93,7 +93,6 @@ export function App() {
   const village = state.status === "up" ? state.village : undefined;
   const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
   const queue = useQueue(village);
-  /** Choosing anything in the village takes the rail from the queue. */
   const select: typeof choice.select = (next, via) => {
     queue.close();
     choice.select(next, via);
@@ -123,7 +122,6 @@ export function App() {
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
-  /** The rail is the queue's alone while it is open, so no panel waits behind it. */
   const showConversation = (id?: string) => {
     terminal.close();
     choice.select(undefined);
@@ -135,7 +133,7 @@ export function App() {
     void terminal.select(apprentice, labelOf(apprentice, village), village.apprentices);
   };
   const nextInQueue = () => {
-    if (queue.open || queue.front?.state !== "waiting") queue.next();
+    queue.next();
     showConversation();
   };
   useQueueKeys(queue.open && village !== undefined, {
@@ -315,7 +313,8 @@ export function App() {
             roofsOff={roofsOff}
             hour={devHour}
             weather={weather}
-            selected={selected?.project ?? (frontAgent?.place === "workshop" ? frontAgent.project : undefined)}
+            selected={selected?.project}
+            marked={frontAgent?.place === "workshop" ? frontAgent.project : undefined}
             selectedApprentice={terminal.open?.apprenticeId ?? frontAgent?.id}
             onSelect={openApprentice}
             focus={focus}
@@ -324,11 +323,6 @@ export function App() {
             onSelectOutskirts={() => select({})}
             onSelectForge={openForge}
           />
-          {village && !queue.open && (
-            <button className="queue-reopen" onClick={() => showConversation()}>
-              {t(lang, "conversation")} <b className="queue-count">{queue.waiting}</b>
-            </button>
-          )}
           {(sky.dev || scrubOpen) && (
             <ScrubBar hour={sky.hour} forced={sky.dev} lang={lang} onSet={(hour) => dev({ kind: "set", hour })} onLive={() => dev({ kind: "live" })} />
           )}
@@ -398,7 +392,7 @@ export function App() {
             )}
             {village && conversationShown && (
               <div className="rail-view">
-                <RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onClose={closeRail} />
+                <RailTabs tab="conversation" lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onClose={closeRail} />
                 <Conversation
                   ready={queue.ready}
                   queue={queue.queue}
@@ -422,7 +416,7 @@ export function App() {
             )}
             {terminal.open && (
               <div className="rail-view">
-                {openAgent && <RailTabs tab="terminal" waiting={queue.waiting} lang={lang} onConversation={() => showConversation(openAgent.id)} onClose={closeRail} />}
+                {openAgent && <RailTabs tab="terminal" lang={lang} onConversation={() => showConversation(openAgent.id)} onClose={closeRail} />}
                 <AgentHead
                   title={railWorkshop?.name ?? (openAgent && village ? labelOf(openAgent, village) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}

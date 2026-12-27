@@ -52,14 +52,20 @@ export function useQueue(village: Village | undefined) {
     queue: inQueue(items),
     front,
     open,
-    /** Without an id it opens on whoever was in front. */
     show(id?: string) {
       setOpen(true);
       if (id !== undefined) setPlace({ id, picked: true });
     },
     go: (id: string) => setPlace({ id }),
-    close: () => setOpen(false),
-    next: () => move(1),
+    close() {
+      setOpen(false);
+      // Whoever starts waiting meanwhile may sort first, and reopening must not land on them.
+      if (front) setPlace({ ...place, id: front.id });
+    },
+    next() {
+      if (open) move(1);
+      else setOpen(true);
+    },
     previous: () => move(-1),
     leaveForLater() {
       if (front?.state !== "waiting") return;

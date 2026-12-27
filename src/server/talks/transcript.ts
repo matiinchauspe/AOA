@@ -7,7 +7,7 @@ import type { Say, Talk } from "../../model/talk";
 /** A transcript can pass 50 MB, and the talk's end is what a waiting agent is read for. */
 const FIRST_READ = 2_000_000;
 
-/** The harness writes its own notices as user messages, wrapped in hyphenated tags no person types. */
+/** The harness writes notices as user messages; only how the unflagged ones open tells them from a person's. */
 const NOTICE = /^(<[a-z]+(-[a-z]+)+[\s>]|\[SYSTEM|\[Request interrupted|Base directory for this skill|Another Claude session)/;
 
 function typed(text: string): string | undefined {
@@ -64,7 +64,6 @@ export function parseTalk(text: string): Talk {
   return broken ? { ok: false, reason: "unreadable" } : { ok: true, says };
 }
 
-/** The file's last `bytes`, from the first whole line. */
 function readEnd(fd: number, size: number, bytes: number): string {
   const start = Math.max(0, size - bytes);
   const buffer = Buffer.alloc(size - start);
@@ -90,7 +89,6 @@ export interface Talks {
   read(session: string): Talk;
 }
 
-/** `folder` holds one directory per project, each with a file per session. Without a folder every talk is missing. */
 export function createTalks(folder: string | undefined, firstRead = FIRST_READ): Talks {
   const files = new Map<string, string>();
   const kept = new Map<string, { stamp: string; talk: Talk }>();

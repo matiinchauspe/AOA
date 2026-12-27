@@ -16,7 +16,6 @@ interface Props {
   queue: readonly QueueItem[];
   front?: QueueItem;
   whoOf(item: QueueItem): Who;
-  /** A subagent's own name. */
   nameOf(id: string): string;
   now: number;
   lang: Lang;
@@ -79,7 +78,6 @@ export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, on
               </button>
             );
           })}
-          <span>{t(lang, queue.length === 1 ? "queueOne" : "queueMany", { n: queue.length })}</span>
         </nav>
       )}
       <header className="queue-head">

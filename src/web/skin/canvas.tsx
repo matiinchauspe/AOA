@@ -80,6 +80,8 @@ interface Props {
   weather?: Weather;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
+  /** Drawn as selected with its panel closed, so a click on it still opens the panel. */
+  marked?: string;
   /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
   selectedApprentice?: string;
   onSelectWorkshop?(workshop: Workshop | undefined, via?: "forge"): void;
@@ -180,7 +182,7 @@ function settleApprentices(state: Live, village: Village, now: number): boolean 
   return village.apprentices.some((a) => states.get(a.id) !== state.states.get(a.id)) || [...state.walking.walks].some(([id, walk]) => walks.get(id) !== walk);
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, marked, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -567,7 +569,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       stirred = true;
     }
     state.lang = lang;
-    state.selected = selected;
+    state.selected = selected ?? marked;
     state.selectedApprentice = selectedApprentice;
     state.forgeOpen = forgeOpen;
     state.plates = plates ?? {};
@@ -577,7 +579,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     // Asleep, an update that wakes nothing waits for the clock's next repaint.
     if (stirred) stir.current();
     if (stirred || state.asleep === undefined) request.current();
-  }, [village, plates, lang, selected, selectedApprentice, forgeOpen, roofsOff, hour, weather]);
+  }, [village, plates, lang, selected, marked, selectedApprentice, forgeOpen, roofsOff, hour, weather]);
 
   // A focus always opens the rail, which is already rendered by now.
   useEffect(() => {
@@ -708,7 +710,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       flyTo(iso(FORGE_BODY.x + FORGE_BODY.w / 2, FORGE_BODY.y + FORGE_BODY.d / 2), { cover });
       return;
     }
-    const change = reselect(hit, state.selected) ?? (hit === undefined && state.forgeOpen ? { workshop: undefined } : undefined);
+    const change = reselect(hit, selected) ?? (hit === undefined && state.forgeOpen ? { workshop: undefined } : undefined);
     if (change) {
       callbacks.current.onSelectWorkshop?.(change.workshop, change.via);
       if (change.workshop) {

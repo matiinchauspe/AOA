@@ -3,19 +3,16 @@ import { sessionState, type SessionState } from "./sessionstate";
 import type { Say, Talk } from "./talk";
 
 export interface QueueItem {
-  /** The session's id. */
   id: string;
-  /** Names this wait, not only the session: one left for later comes back once the agent has moved on and waits again. */
+  /** Per wait, not per session, so an agent left for later comes back when it waits again. */
   key: string;
   project: string;
   state: Exclude<SessionState, "ended">;
-  /** `prompt` is a permission or a question with options on the agent's screen. Absent unless waiting. */
+  /** `prompt` is a permission or a question with options on the agent's screen. */
   why?: "prompt" | "question" | "done";
   asks: boolean;
   since?: string;
-  /** Its live subagents, which have no item of their own. */
   helpers: string[];
-  /** The subagent the wait belongs to, when it is not the session's own. */
   waitingHelper?: string;
   talk?: ItemTalk;
 }
@@ -23,16 +20,13 @@ export interface QueueItem {
 export type ItemTalk = { ok: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 
 export interface Queue {
-  /** The queue in order, then every other live session. */
   items: QueueItem[];
   waiting: number;
 }
 
 export interface QueueSources {
   board: Board;
-  /** By session id; a session missing here is an item without a talk. */
   talks: ReadonlyMap<string, Talk>;
-  /** Keys of the items left for later, in the order they were left. */
   later: readonly string[];
   now: number;
 }
