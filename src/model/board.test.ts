@@ -28,4 +28,13 @@ describe("parseBoard", () => {
     expect(session).toMatchObject({ id: "a" });
     expect(session?.tmux).toBeUndefined();
   });
+
+  test("Claude Code's idle notice is a turn that ended, not a prompt", () => {
+    const waits = (fields: object) => {
+      const { turnWait, nativeWait } = parseBoard({ sessions: [{ id: "a", project: "/w", ...fields }] })!.sessions[0]!;
+      return { turnWait, nativeWait };
+    };
+    expect(waits({ nativeWait: { kind: "idle_prompt", since: "s1" } })).toEqual({ turnWait: { since: "s1" }, nativeWait: undefined });
+    expect(waits({ nativeWait: { kind: "permission_prompt", since: "s1" } })).toEqual({ turnWait: undefined, nativeWait: { since: "s1" } });
+  });
 });

@@ -44,6 +44,9 @@ function wait(value: unknown): { since: string } | undefined {
   return typeof since === "string" ? { since } : undefined;
 }
 
+/** Claude Code's reminder that a turn ended reaches Tenaza as the same kind of wait as a prompt. */
+const isIdle = (value: unknown) => (value as { kind?: unknown } | null | undefined)?.kind === "idle_prompt";
+
 function parsePolicy(value: unknown): Policy | undefined {
   const { stallMinutes, contextThresholdTokens } = (value ?? {}) as Record<string, unknown>;
   if (typeof stallMinutes !== "number" || typeof contextThresholdTokens !== "number") return undefined;
@@ -90,8 +93,8 @@ export function parseBoard(value: unknown): Board | undefined {
       lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
       contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
       startedAt: typeof s.startedAt === "string" ? s.startedAt : undefined,
-      turnWait: wait(s.turnWait),
-      nativeWait: wait(s.nativeWait),
+      turnWait: wait(s.turnWait) ?? (isIdle(s.nativeWait) ? wait(s.nativeWait) : undefined),
+      nativeWait: isIdle(s.nativeWait) ? undefined : wait(s.nativeWait),
       lastTool: parseLastTool(s.lastTool),
       lastSignal: parseLastSignal(s.lastSignal),
       tmux: parseTmux(s.tmux),
