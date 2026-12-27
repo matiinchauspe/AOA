@@ -4,6 +4,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
+import type { Queue } from "../model/queue";
 import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
@@ -35,8 +36,8 @@ function fakeTenaza(frame: Board = board, ...more: Board[]) {
   return `http://127.0.0.1:${server.port}`;
 }
 
-function aldea(tenazaUrl: string, world?: ServerOptions["world"], terminals?: TerminalHost) {
-  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world, terminals });
+function aldea(tenazaUrl: string, world?: ServerOptions["world"], terminals?: TerminalHost, talks?: string) {
+  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world, terminals, talks });
   cleanup.push(running.stop);
   return running.server;
 }
@@ -873,5 +874,68 @@ describe("the PR action endpoint", () => {
     expect((await post({ project: "yunque", number: 7, action: "fragua" }, { origin: "http://evil.example" })).status).toBe(403);
     expect((await fetch(`${base}/api/pull`)).status).toBe(405);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("the queue", () => {
+  const since = "2026-12-27T10:00:00.000Z";
+  const waiting: Board = {
+    sessions: [
+      { id: "s-asks", project: "yunque", turnWait: { since } },
+      { id: "s-no-talk", project: "yunque", turnWait: { since } },
+      { id: "s-busy", project: "yunque" },
+      { id: "s-helper", project: "yunque", parentId: "s-busy" },
+    ],
+  };
+
+  function talksFolder() {
+    const folder = mkdtempSync(join(tmpdir(), "aldea-queue-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "-demo-yunque"));
+    const fixtures = join(import.meta.dir, "talks/fixtures");
+    for (const [id, name] of [["s-asks", "question"], ["s-busy", "plain"]])
+      writeFileSync(join(folder, "-demo-yunque", `${id}.jsonl`), readFileSync(join(fixtures, `${name}.jsonl`)));
+    return folder;
+  }
+
+  async function queueUrl(talks?: string) {
+    const server = aldea(fakeTenaza(waiting), undefined, undefined, talks);
+    await nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+    return `http://127.0.0.1:${server.port}/api/queue`;
+  }
+
+  test("answers who waits, in order, with the talks read from the folder it was given", async () => {
+    const queue = (await (await fetch(await queueUrl(talksFolder()))).json()) as Queue;
+    expect(queue.waiting).toBe(2);
+    expect(queue.items[0]).toMatchObject({ id: "s-asks", why: "question", talk: { ok: true, question: "Shall I promote it to production?" } });
+    expect(queue.items[1]).toMatchObject({ id: "s-no-talk", talk: { ok: false, reason: "missing" } });
+  });
+
+  test("reads the talk of an agent that is not waiting only when that agent, or its subagent, is asked for", async () => {
+    const url = await queueUrl(talksFolder());
+    const busy = async (query: string) => ((await (await fetch(url + query)).json()) as Queue).items.find((i) => i.id === "s-busy");
+    expect((await busy(""))!.talk).toBeUndefined();
+    expect((await busy("?agent=s-busy"))!.talk).toMatchObject({ ok: true });
+    expect((await busy("?agent=s-helper"))!.talk).toMatchObject({ ok: true });
+  });
+
+  test("an item left for later goes last", async () => {
+    const queue = (await (await fetch(`${await queueUrl(talksFolder())}?later=${encodeURIComponent(`s-asks@${since}`)}`)).json()) as Queue;
+    expect(queue.items.slice(0, queue.waiting).map((i) => i.id)).toEqual(["s-no-talk", "s-asks"]);
+  });
+
+  test("with no folder given, no talk is read", async () => {
+    const queue = (await (await fetch(await queueUrl())).json()) as Queue;
+    expect(queue.items[0]!.talk).toEqual({ ok: false, reason: "missing" });
+  });
+
+  test("refuses a foreign origin", async () => {
+    const response = await fetch(await queueUrl(), { headers: { origin: "http://evil.example" } });
+    expect(response.status).toBe(403);
+  });
+
+  test("answers 503 while Tenaza is down", async () => {
+    const server = aldea("http://127.0.0.1:1");
+    expect((await fetch(`http://127.0.0.1:${server.port}/api/queue`)).status).toBe(503);
   });
 });

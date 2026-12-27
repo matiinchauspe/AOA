@@ -64,6 +64,7 @@ Its internal name is still `aldea`.
 | `LINEAR_API_KEY` | unset | Your Linear API key, for workshops whose tickets are `linear:<team>`. |
 | `ALDEA_COMMITS` | unset | A JSON file of `{ "owner/repo": count }` used instead of asking GitHub through `gh`. Useful for previews. |
 | `ALDEA_CLAUDE` | `claude` | The command Delegate launches. |
+| `ALDEA_TALKS` | `~/.claude/projects` | The folder with Claude Code's transcripts, where the queue reads each talk. |
 | `ALDEA_TMUX_SESSION` | `aldea` | The tmux session whose windows the terminal opens. |
 | `ALDEA_TMUX_SOCKET` | unset | A separate tmux socket, so a preview never touches your own tmux server. |
 

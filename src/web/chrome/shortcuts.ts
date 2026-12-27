@@ -1,11 +1,13 @@
 import type { Key } from "../../i18n";
 import { TRAIN_KEY } from "../workshop/train";
 
-export type Action = "next" | "train" | "roofs" | "hour" | "timeBar" | "zoom" | "fit" | "sheet" | "close";
+export type Action = "next" | "queueMove" | "queueLater" | "train" | "roofs" | "hour" | "timeBar" | "zoom" | "fit" | "sheet" | "close";
 
-/** `keys` are what the page's own handler answers; training and the zoom are answered where they live. */
+/** `keys` are what the page's own handler answers; the queue, training and the zoom are answered where they live. */
 export const SHORTCUTS: readonly { action: Action; shown: string; label: Key; keys?: readonly string[] }[] = [
   { action: "next", shown: "N", label: "nextWaiting", keys: ["n", "N"] },
+  { action: "queueMove", shown: "J / K", label: "keyQueueMove" },
+  { action: "queueLater", shown: "S", label: "keyQueueLater" },
   { action: "train", shown: TRAIN_KEY.toUpperCase(), label: "trainAgent" },
   { action: "roofs", shown: "R", label: "keyRoofs", keys: ["r", "R"] },
   { action: "zoom", shown: "+ / −", label: "keyZoom" },

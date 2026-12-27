@@ -20,6 +20,7 @@ const { server } = startServer({
   tenazaUrl,
   page,
   terminals,
+  talks: process.env.ALDEA_TALKS ?? join(homedir(), ".claude", "projects"),
   development: process.env.NODE_ENV !== "production",
   world: { home, commitCount: process.env.ALDEA_COMMITS ? fileCommitCount(process.env.ALDEA_COMMITS) : ghCommitCount },
   apprentice: { workspace: process.env.ALDEA_WORKSPACE, claude: process.env.ALDEA_CLAUDE },

@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"fixture","uuid":"f2302b86-426f-4360-8ee1-190cca095c72","timestamp":"2026-12-27T10:00:00.000Z","payload":{"role":"user","content":"hello"}}
+{"type":"assistant","sessionId":"fixture","uuid":"5797d96c-979f-4ff7-ab8c-2236ccd653c9","timestamp":"2026-12-27T10:01:00.000Z","payload":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}

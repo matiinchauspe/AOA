@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { clampRail, loadRailWidth, RAIL_DEFAULT, railMax, saveRailWidth } from "./width";
+import { clampRail, loadRailWidth, RAIL_DEFAULT, RAIL_STORAGE_KEY, railMax, saveRailWidth } from "./width";
 
 const KEY_STEP = 24;
 
@@ -12,8 +12,8 @@ function storage(): Storage | undefined {
 }
 
 /** The rail is flush with the window's right edge, so the pointer's distance from that edge is its width. */
-export function useRailWidth() {
-  const [wanted, setWanted] = useState(() => loadRailWidth(storage()) ?? RAIL_DEFAULT);
+export function useRailWidth(key = RAIL_STORAGE_KEY, initial = RAIL_DEFAULT) {
+  const [wanted, setWanted] = useState(() => loadRailWidth(storage(), key) ?? initial);
   const [whole, setWhole] = useState(() => window.innerWidth);
   const [isDragging, setDragging] = useState(false);
   const dragging = useRef(false);
@@ -37,7 +37,7 @@ export function useRailWidth() {
     if (!dragging.current) return;
     dragging.current = false;
     setDragging(false);
-    saveRailWidth(storage(), latest.current);
+    saveRailWidth(storage(), latest.current, key);
   };
 
   const grip = {
@@ -58,7 +58,7 @@ export function useRailWidth() {
       if (direction === 0) return;
       event.preventDefault();
       change(latest.current + direction * KEY_STEP);
-      saveRailWidth(storage(), latest.current);
+      saveRailWidth(storage(), latest.current, key);
     },
   };
 

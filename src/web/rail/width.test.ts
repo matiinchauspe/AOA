@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampRail, loadRailWidth, RAIL_MIN, RAIL_STORAGE_KEY, railMax, saveRailWidth } from "./width";
+import { clampRail, loadRailWidth, QUEUE_STORAGE_KEY, RAIL_MIN, RAIL_STORAGE_KEY, railMax, saveRailWidth } from "./width";
 
 describe("clampRail", () => {
   test("a width inside the bounds is kept", () => {
@@ -34,6 +34,14 @@ describe("the remembered width", () => {
     const storage = memory();
     saveRailWidth(storage, 480);
     expect(loadRailWidth(storage)).toBe(480);
+  });
+
+  test("the queue and the panels each remember their own", () => {
+    const storage = memory();
+    saveRailWidth(storage, 480);
+    saveRailWidth(storage, 600, QUEUE_STORAGE_KEY);
+    expect(loadRailWidth(storage)).toBe(480);
+    expect(loadRailWidth(storage, QUEUE_STORAGE_KEY)).toBe(600);
   });
 
   test("nothing saved, or something that is not a width, reads as no choice", () => {

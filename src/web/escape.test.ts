@@ -27,3 +27,11 @@ describe("an open overlay closes before anything under it", () => {
     expect(escapeStep({ overlay: false, terminal: true, panel: true })).toBe("terminal");
   });
 });
+
+describe("the open queue", () => {
+  test("closes whole, from either of its tabs, but after an overlay", () => {
+    expect(escapeStep({ queue: true, terminal: true, panel: true })).toBe("queue");
+    expect(escapeStep({ queue: true, terminal: false, panel: false })).toBe("queue");
+    expect(escapeStep({ overlay: true, queue: true, terminal: false, panel: false })).toBe("overlay");
+  });
+});

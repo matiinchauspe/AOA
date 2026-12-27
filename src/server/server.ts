@@ -1,7 +1,10 @@
+import type { Board } from "../model/board";
+import { buildQueue, type Queue } from "../model/queue";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
+import { createTalks } from "./talks/transcript";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
 import { batchOutput, type BatchedOutput } from "./terminal/batch";
@@ -26,6 +29,8 @@ export interface ServerOptions {
   apprentice?: ApprenticeOptions;
   /** Needs `terminals`; without them the shell route answers 404. */
   shell?: ShellOptions;
+  /** The folder Claude Code keeps its transcripts in; without it no talk is read. */
+  talks?: string;
 }
 
 interface TerminalSocket {
@@ -61,8 +66,17 @@ export function startServer(options: ServerOptions) {
   const workshops = createWorkshopService(options.workshop ?? {});
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
+  const talks = createTalks(options.talks);
   const stop = new AbortController();
   const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
+
+  /** A working agent's file changes all the time and can be large, so it is read only when asked for. */
+  function queueOf(board: Board, later: string[], agent: string | null): Queue {
+    const now = Date.now();
+    const { items } = buildQueue({ board, talks: new Map(), later, now });
+    const wanted = items.filter((item) => item.state === "waiting" || (agent !== null && (item.id === agent || item.helpers.includes(agent))));
+    return buildQueue({ board, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])), later, now });
+  }
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
   async function firstFreeTicket(snapshot: Snapshot, project: string): Promise<string | undefined> {
@@ -91,7 +105,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -186,6 +200,13 @@ export function startServer(options: ServerOptions) {
         const params = new URL(request.url).searchParams;
         const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
         return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
+      },
+      "/api/queue": (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
+        const params = new URL(request.url).searchParams;
+        return Response.json(queueOf(snapshot.board, params.getAll("later"), params.get("agent")));
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
