@@ -1,10 +1,11 @@
 import type { Board } from "../model/board";
-import { buildQueue, type Queue, type QueueSources, type Sent, type SessionItem } from "../model/queue";
+import { buildQueue, type PermissionAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
+import { hasInputBox, hasPrompt, shows } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
@@ -43,6 +44,8 @@ interface TerminalSocket {
 }
 
 const HEARTBEAT_MS = 15_000;
+/** Far more than a prompt takes to close; after it, another one is up. */
+const PROMPT_CLOSES_MS = 3_000;
 
 /** A browser page on another origin could otherwise read the village through DNS rebinding. */
 function foreignOrigin(request: Request, port: number): boolean {
@@ -73,18 +76,82 @@ export function startServer(options: ServerOptions) {
 
   const sent = new Map<string, Sent>();
 
+  /** The answer to a permission is judged by the agent's own screen, since Tenaza keeps showing the prompt for a while. */
+  async function withScreens(sources: QueueSources, only?: string): Promise<QueueSources> {
+    const talksRead = new Map(sources.talks);
+    const screens = new Map<string, ScreenRead>();
+    const depends = buildQueue(sources).items.filter((item) => {
+      const record = sent.get(item.id);
+      return item.kind === "session" && (only === undefined || item.id === only) && (item.why === "prompt" || (record !== undefined && "wait" in record && record.permission !== undefined));
+    });
+    await Promise.all(
+      depends.map(async ({ id }) => {
+        const place = whereabouts(sources.board.sessions.find((session) => session.id === id)!, sources.windows);
+        const text = place.runs === "here" ? await options.terminals?.screen(place.window, place.pane).catch(() => undefined) : undefined;
+        const talk = talks.read(id);
+        talksRead.set(id, talk);
+        if (text === undefined) return;
+        const call = talk.ok ? talk.pending?.find((pending) => shows(text, pending)) : undefined;
+        screens.set(id, { ...(call && { call }), clear: hasInputBox(text) });
+      }),
+    );
+    return { ...sources, talks: talksRead, screens };
+  }
+
   async function queueOf(snapshot: Snapshot, later: string[], agent: string | null): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
-    const sources: QueueSources = { board: snapshot.board, talks: new Map(), pulls: workshops.knownPulls(snapshot), windows, later, sent, now: Date.now() };
+    const pulls = workshops.knownPulls(snapshot);
+    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, windows, later, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
-    // A working agent's file changes all the time and can be large, so it is read only for a reason.
+    // A working agent's file changes all the time and can be large.
     const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
-    const queue = buildQueue({ ...sources, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])) });
+    const queue = buildQueue({ ...sources, talks: new Map([...wanted.map(({ id }) => [id, talks.read(id)] as const), ...sources.talks]) });
     for (const item of queue.items) {
       const record = sent.get(item.id);
       if (record && "place" in record && item.kind === "session" && item.sent?.state === "taken") record.taken = true;
     }
     return queue;
+  }
+
+  const refuse = (error: string, status = 409) => Response.json({ error }, { status });
+
+  const typingFailed = (error: unknown) =>
+    error instanceof AgentGone ? refuse("gone") : refuse(error instanceof Error ? error.message : String(error), 502);
+
+  interface Asked {
+    item: SessionItem;
+    window: string;
+    pane: string;
+  }
+
+  /** There must be no `await` between the read that built `item` and the record of the answer, or two answers reach two prompts. */
+  async function answerPermission(terminals: TerminalHost, { item, window, pane }: Asked, call: string, answer: "approve" | "reject", text: string): Promise<Response> {
+    if (!item.permission?.answerable || item.permission.call !== call) return refuse("changed");
+    const before = sent.get(item.id);
+    const wait = item.since!;
+    const record = (did: PermissionAnswer["did"]) => {
+      const at = Date.now();
+      sent.set(item.id, { at, wait, permission: { call, did } });
+      return at;
+    };
+    const at = record(answer === "approve" ? "approved" : "rejected");
+    try {
+      await terminals.press(window, pane, answer === "approve" ? "1" : "Escape");
+    } catch (error) {
+      if (before) sent.set(item.id, before);
+      else sent.delete(item.id);
+      return typingFailed(error);
+    }
+    if (text === "") return Response.json({ ok: true, at });
+    // Enter on another prompt would approve it, and one can come up at once when the agent had a message queued.
+    const closed = async () => hasInputBox(await terminals.screen(window, pane));
+    try {
+      for (const end = Date.now() + PROMPT_CLOSES_MS; !(await closed()); await Bun.sleep(100)) if (Date.now() > end) return refuse("untold");
+      await terminals.send(window, pane, text);
+    } catch {
+      return refuse("untold");
+    }
+    return Response.json({ ok: true, at: record("told") });
   }
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
@@ -235,24 +302,28 @@ export function startServer(options: ServerOptions) {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         const text = typeof body?.text === "string" ? body.text.trim() : "";
-        if (text === "") return Response.json({ error: "Expected a text" }, { status: 400 });
+        const { agent, call, answer } = body ?? {};
+        if (answer === undefined ? text === "" : typeof call !== "string" || (answer !== "reject" && (answer !== "approve" || body?.text !== undefined)))
+          return refuse("Expected a text, or a call to approve or reject, with a text only to reject", 400);
         const windows = await terminals.windows();
-        const snapshot = world.snapshot();
-        if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
-        const { items } = buildQueue({ board: snapshot.board, talks: new Map(), pulls: [], windows, later: [], sent, now: Date.now() });
-        const item = items.find(({ id }) => id === body?.agent);
-        const session = snapshot.board.sessions.find(({ id }) => id === item?.id);
-        if (item?.kind !== "session" || !session) return Response.json({ error: "No such agent" }, { status: 404 });
-        if (item.why === "prompt") return Response.json({ error: "prompt" }, { status: 409 });
-        const place = whereabouts(session, windows);
-        if (place.runs !== "here") return Response.json({ error: place.runs }, { status: 409 });
+        const board = world.snapshot()?.board;
+        if (!board) return refuse("Tenaza is down", 503);
+        const session = board.sessions.find(({ id }) => id === agent);
+        const place = session && whereabouts(session, windows);
+        const sources = await withScreens({ board, talks: new Map(), pulls: [], windows, later: [], sent, now: Date.now() }, session?.id);
+        const { items } = buildQueue({ ...sources, now: Date.now() });
+        const item = items.find(({ id }) => id === agent);
+        if (item?.kind !== "session" || !place) return refuse("No such agent", 404);
+        if (place.runs !== "here") return refuse(place.runs);
+        if (typeof call === "string" && (answer === "approve" || answer === "reject")) return answerPermission(terminals, { ...place, item }, call, answer, text);
+        // Tenaza hears of a prompt seconds after it is up, and Enter would pick one of its options.
+        if (item.why === "prompt" || hasPrompt(await terminals.screen(place.window, place.pane).catch(() => ""))) return refuse("prompt");
         const before = sent.get(item.id);
         const talkEnd = talks.end(item.id);
         try {
           await terminals.send(place.window, place.pane, text);
         } catch (error) {
-          if (error instanceof AgentGone) return Response.json({ error: "gone" }, { status: 409 });
-          return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+          return typingFailed(error);
         }
         const at = Date.now();
         for (const id of sent.keys()) if (!items.some((other) => other.id === id)) sent.delete(id);

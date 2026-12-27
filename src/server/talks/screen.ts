@@ -96,6 +96,12 @@ export function shows(screen: string, { tool, input }: Call): boolean {
   return !prompt.cut && texts.length > 0 && texts.every((text) => holds(body.join("\n"), text));
 }
 
+/** Any prompt with a menu, a permission or not: Enter there picks an option. */
+export function hasPrompt(screen: string): boolean {
+  const lines = screen.split("\n").filter((line) => line.trim() !== "");
+  return lines.at(-1)?.includes("esc to cancel") === true && lines.some((line) => /^[\s❯]*1\. /.test(line));
+}
+
 /** The one sign that no prompt is open: an unknown prompt has no input box either. */
 export function hasInputBox(screen: string): boolean {
   const lines = screen.split("\n");

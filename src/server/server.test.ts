@@ -1087,6 +1087,153 @@ describe("answering an agent", () => {
   });
 });
 
+describe("answering a permission", () => {
+  const since = "2026-12-27T10:00:00.000Z";
+  const capture = (name: string) => readFileSync(join(import.meta.dir, `talks/fixtures/screens/${name}.txt`), "utf8");
+  const PROMPT = capture("bash");
+  const BOX = capture("rejected");
+  const approve = { agent: "s-asks", call: "t2", answer: "approve" };
+  const reject = { ...approve, answer: "reject" };
+
+  /** The pane shows the fixture's prompt until a key closes it. */
+  async function start({ onKey = () => BOX, more = {} }: { onKey?: (key: string) => string | Promise<string>; more?: object } = {}) {
+    const folder = mkdtempSync(join(tmpdir(), "aldea-permission-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "-demo-yunque"));
+    const file = join(folder, "-demo-yunque", "s-asks.jsonl");
+    copyFileSync(join(import.meta.dir, "talks/fixtures/permission.jsonl"), file);
+    const socket = "/tmp/tmux-1/aldea";
+    const pane = { screen: PROMPT };
+    const got: string[] = [];
+    const sessions = [{ id: "s-asks", project: "yunque", nativeWait: { kind: "permission_prompt", since }, tmux: { pane: "%1", socket }, ...more }];
+    const running = aldea(fakeTenaza({ sessions }), undefined, {
+      ...fakeTerminals().host,
+      windows: async () => [{ id: "@1", name: "w", command: "claude", path: "/p", tmux: { socket, panes: ["%1"] } }],
+      screen: async () => pane.screen,
+      press: async (_window, _pane, key) => {
+        got.push(key);
+        pane.screen = await onKey(key);
+      },
+      send: async (_window, _pane, text) => void got.push(text),
+    }, folder);
+    const base = `http://127.0.0.1:${running.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const answer = async (body: unknown) => {
+      const response = await fetch(`${base}/api/answer`, { method: "POST", body: JSON.stringify(body) });
+      return { status: response.status, body: (await response.json()) as { at: number } };
+    };
+    const queue = async () => (await (await fetch(`${base}/api/queue`)).json()) as Queue;
+    const item = async () => (await queue()).items[0] as SessionItem;
+    return { pane, got, answer, queue, item, write: (row: object) => appendFileSync(file, `${JSON.stringify(row)}\n`) };
+  }
+  const refused = (error: string) => ({ status: 409, body: { error } as never });
+
+  test("the queue gives the whole command, and that it can be answered here", async () => {
+    const { item } = await start();
+    expect(await item()).toMatchObject({ why: "prompt", permission: { call: "t2", tool: "Bash", command: 'touch a.txt && sleep 25 && echo "listo ñ"', answerable: true } });
+  });
+
+  test("approving presses 1, rejecting presses Escape, and neither writes a text", async () => {
+    for (const [body, key] of [[approve, "1"], [reject, "Escape"]] as const) {
+      const { got, answer } = await start();
+      expect(await answer(body)).toEqual({ status: 200, body: { ok: true, at: expect.any(Number) } as never });
+      expect(got).toEqual([key]);
+    }
+  });
+
+  test("approving is confirmed when the prompt leaves the pane, while its command still runs", async () => {
+    const { answer, queue, item } = await start({ onKey: () => capture("running") });
+    try {
+      const { at } = (await answer(approve)).body;
+      setSystemTime(at + 10 * 60_000);
+      expect((await queue()).waiting).toBe(0);
+      expect((await item()).sent).toEqual({ at, state: "taken" });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("an approval whose prompt stays up is not confirmed, comes back, and can be given again", async () => {
+    const { got, answer, item } = await start({ onKey: () => PROMPT });
+    try {
+      const { at } = (await answer(approve)).body;
+      expect((await item()).sent?.state).toBe("sent");
+      setSystemTime(at + 15_000);
+      expect(await item()).toMatchObject({ state: "waiting", sent: { state: "returned" }, permission: { answerable: true } });
+      expect((await answer(approve)).status).toBe(200);
+      expect(got).toEqual(["1", "1"]);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("rejecting with a text waits for the prompt to close, and only then sends it", async () => {
+    const { pane, got, answer, item } = await start({ onKey: () => PROMPT });
+    const answered = answer({ ...reject, text: " Usá otra cosa " });
+    await Bun.sleep(250);
+    expect(got).toEqual(["Escape"]);
+    pane.screen = BOX;
+    expect((await answered).status).toBe(200);
+    expect(got).toEqual(["Escape", "Usá otra cosa"]);
+    expect((await item()).sent?.state).toBe("sent");
+  });
+
+  test("when another prompt is up after the rejection, the text is not sent, and it says so", async () => {
+    const { got, answer } = await start({ onKey: () => capture("write") });
+    expect(await answer({ ...reject, text: "Usá otra cosa" })).toEqual(refused("untold"));
+    expect(got).toEqual(["Escape"]);
+  });
+
+  test("a request that changed gets no key, and the queue shows the new state", async () => {
+    const ran = await start();
+    ran.write({ type: "call-started", toolUseId: "t2" });
+    const gone = await start();
+    gone.pane.screen = BOX;
+    const another = await start();
+    another.pane.screen = capture("write");
+    for (const { got, answer } of [ran, gone, another]) {
+      for (const body of [approve, reject, { ...reject, text: "No" }]) expect(await answer(body)).toEqual(refused("changed"));
+      expect(got).toEqual([]);
+    }
+    expect((await gone.queue()).waiting).toBe(0);
+    expect((await another.item()).permission?.answerable).toBe(false);
+    const { got, answer } = await start();
+    expect(await answer({ ...approve, call: "t1" })).toEqual(refused("changed"));
+    expect(got).toEqual([]);
+  });
+
+  test("two presses at once send one key", async () => {
+    const { got, answer } = await start({ onKey: () => PROMPT });
+    expect((await Promise.all([answer(approve), answer(approve)])).map(({ status }) => status).toSorted()).toEqual([200, 409]);
+    expect(got).toEqual(["1"]);
+  });
+
+  test("a key that could not be pressed says so, and the request still waits", async () => {
+    const { answer, item } = await start({ onKey: () => Promise.reject(new AgentGone("only a shell")) });
+    expect(await answer(approve)).toEqual(refused("gone"));
+    expect(await item()).toMatchObject({ state: "waiting", permission: { answerable: true } });
+    expect(await item()).not.toHaveProperty("sent");
+  });
+
+  test("no text approves: not beside an approval, not alone, not before Tenaza hears of the prompt", async () => {
+    const { got, answer } = await start();
+    for (const text of ["Dale", ""]) expect((await answer({ ...approve, text })).status).toBe(400);
+    expect((await answer({ ...approve, answer: "yes", text: "Dale" })).status).toBe(400);
+    expect((await answer({ agent: "s-asks", answer: "approve" })).status).toBe(400);
+    expect(await answer({ agent: "s-asks", text: "1" })).toEqual(refused("prompt"));
+    const unheard = await start({ more: { nativeWait: undefined } });
+    expect(await unheard.answer({ agent: "s-asks", text: "Dale" })).toEqual(refused("prompt"));
+    expect([...got, ...unheard.got]).toEqual([]);
+  });
+
+  test("a session out of reach shows what it asks, and gets no key", async () => {
+    const { got, answer, item } = await start({ more: { tmux: { pane: "%9", socket: "/tmp/tmux-1/default" } } });
+    expect(await item()).toMatchObject({ runs: "outside", permission: { tool: "Bash", answerable: false } });
+    expect(await answer(approve)).toEqual(refused("outside"));
+    expect(got).toEqual([]);
+  });
+});
+
 describe("an agent's whole talk", () => {
   const board: Board = { sessions: [{ id: "s-busy", project: "yunque" }, { id: "s-no-talk", project: "yunque" }] };
 

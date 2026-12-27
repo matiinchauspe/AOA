@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Call } from "../../model/talk";
-import { hasInputBox, shows } from "./screen";
+import { hasInputBox, hasPrompt, shows } from "./screen";
 
 const screen = (name: string) => readFileSync(join(import.meta.dir, "fixtures/screens", `${name}.txt`), "utf8");
 const call = (tool: string, input: Record<string, unknown>): Call => ({ id: "t1", tool, input });
@@ -56,6 +56,11 @@ describe("shows", () => {
   test("a prompt whose first option is no longer a plain yes is not answered", () => {
     expect(shows(screen("bash").replace("1. Yes", "1. Yes, and tell Claude what to do next"), bash(TOUCH))).toBe(false);
   });
+});
+
+test("a menu is a prompt whether or not its call can be told", () => {
+  const prompts = ["bash", "cut", "narrow", "fetch", "rejected", "running"].filter((name) => hasPrompt(screen(name)));
+  expect(prompts).toEqual(["bash", "cut", "narrow", "fetch"]);
 });
 
 test("the input box is there after a rejection and while a command runs, and never under a prompt", () => {
