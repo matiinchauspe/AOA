@@ -127,6 +127,7 @@ export function App() {
     choice.select(undefined);
     queue.show(id);
   };
+  const openConversation = (apprentice: Apprentice) => showConversation(apprentice.id);
   const showTerminal = (apprentice: Apprentice) => {
     if (!village) return;
     queue.show(apprentice.id);
@@ -159,8 +160,8 @@ export function App() {
     const clock = Date.now();
     setNow(clock);
     const agents = counter === "waiting" || counter === "working";
-    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (focus && "id" in focus ? focus.id : undefined) : selection?.project);
-    if (target?.kind === "agent") openApprentice(target.apprentice);
+    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (terminal.open?.apprenticeId ?? queue.picked ?? frontId) : selection?.project);
+    if (target?.kind === "agent") openConversation(target.apprentice);
     if (target?.kind === "workshop") {
       terminal.close();
       select(target.selection);
@@ -316,7 +317,7 @@ export function App() {
             selected={selected?.project}
             marked={frontAgent?.place === "workshop" ? frontAgent.project : undefined}
             selectedApprentice={terminal.open?.apprenticeId ?? frontAgent?.id}
-            onSelect={openApprentice}
+            onSelect={openConversation}
             focus={focus}
             forgeOpen={forgeShown}
             onSelectWorkshop={(workshop, via) => select(workshop ? { project: workshop.project } : undefined, via)}

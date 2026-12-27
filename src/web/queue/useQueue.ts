@@ -51,6 +51,8 @@ export function useQueue(village: Village | undefined) {
     waiting: queue?.waiting ?? 0,
     queue: inQueue(items),
     front,
+    /** The agent he chose himself, which for a subagent is not the item in front. */
+    picked,
     open,
     show(id?: string) {
       setOpen(true);

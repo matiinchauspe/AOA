@@ -79,8 +79,12 @@ The agents waiting on the human, one item per session: first those that ask some
 _Avoid_: inbox, list, backlog
 
 **Conversation**:
-What the human and an agent said to each other, shown in the rail in place of its terminal: the question, the last request and the agent's closing message.
+Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question, the last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
 _Avoid_: chat, transcript, thread
+
+**Steps**:
+What an agent did between two messages, folded in the conversation into one line of counts: files edited, commands run, files read.
+_Avoid_: actions, tool calls, activity
 
 ## Alerts
 

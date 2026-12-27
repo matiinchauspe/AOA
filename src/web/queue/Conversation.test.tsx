@@ -233,6 +233,7 @@ describe("the conversation", () => {
     await act(async () => queue.show("busy"));
     expect(front()).toBe("busy");
     expect(host.textContent).toContain(t("en", "notWaiting"));
+    expect(queue.picked).toBe("busy");
     expect(host.querySelectorAll(".queue-steps button")).toHaveLength(1);
     expect(host.querySelector(".queue-steps [aria-current]")).toBeNull();
     expect(queue.waiting).toBe(1);

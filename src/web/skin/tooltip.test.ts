@@ -33,7 +33,7 @@ describe("an apprentice's tooltip", () => {
     expect(tip.lines.map((l) => l.text)).toEqual(["reservee · editing code", "Edit"]);
     expect(tip.bar?.label).toBe("context 150k / 200k (Tenaza threshold)");
     expect(tip.bar?.track.beforeFilled).toBe(8);
-    expect(tip.hint).toBe("Click to open its terminal");
+    expect(tip.hint).toBe("Click to open its conversation");
   });
 
   test("reads in Spanish", () => {
@@ -41,7 +41,7 @@ describe("an apprentice's tooltip", () => {
     const tip = tipOf({ kind: "apprentice", id: "a" }, v, "es", NOW)!;
     expect(tip.lines[0]!.text).toBe("reservee · leyendo código");
     expect(tip.bar?.label).toBe("contexto 150k / 200k (umbral de Tenaza)");
-    expect(tip.hint).toBe("Click para abrir su terminal");
+    expect(tip.hint).toBe("Click para abrir su conversación");
   });
 
   test("a waiting apprentice says so before its tool, and an unlabelled one in the Outskirts says where it camps", () => {
