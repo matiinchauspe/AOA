@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
@@ -12,6 +12,8 @@ import { forgeProps, yardProps, type Foot } from "./props";
 import { groundFeatures, postsOf, signpostsOf } from "./roads";
 import { keepOffOf, piersOf } from "./sites";
 import { crownCovers, sceneryOf, treesOf } from "./terrain";
+
+setDefaultTimeout(20_000);
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();

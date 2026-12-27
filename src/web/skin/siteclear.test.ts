@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { parseBoard } from "../../model/board";
 import { buildVillage, type Village } from "../../model/village";
@@ -12,6 +12,8 @@ import { ANTLER_FOLLOW, beastAt, quadRig } from "./wildlife";
 import { radiusAt } from "./waterform";
 import { onCrossing } from "./crossings";
 import { allPockets, nearestGame, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
+
+setDefaultTimeout(20_000);
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
 

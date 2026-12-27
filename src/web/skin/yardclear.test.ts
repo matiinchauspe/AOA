@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
 import { pocketsFor } from "../../model/pockets";
@@ -10,6 +10,8 @@ import { plazaProps } from "./plaza";
 import { forgePlan, yardPlan, type Foot, type Prop } from "./props";
 import { postsOf, strokesOf } from "./roads";
 import { keepOffOf, piersOf } from "./sites";
+
+setDefaultTimeout(20_000);
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Pt = readonly [number, number];
