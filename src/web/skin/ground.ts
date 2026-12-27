@@ -23,15 +23,12 @@ export function groundFrame(bounds: Rect): GroundFrame {
 
 type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
 
-/**
- * Holds the baked ground in a single canvas. Allocating a new multi-megapixel canvas per layout
- * change exhausted GPU memory in the prototype and lost the main context, so this one is created
- * once, never resized, and repainted in place.
- */
+/** One canvas, repainted in place: a new one per layout change exhausted GPU memory and lost the main context. */
 export class GroundBake<S extends Surface = HTMLCanvasElement> {
   private surface: S | undefined;
   private key: string | undefined;
   private stale = false;
+  version = 0;
 
   constructor(private readonly create: () => S) {}
 
@@ -49,6 +46,7 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
       paint(ctx);
       this.key = key;
       this.stale = false;
+      this.version++;
     }
     return surface;
   }
@@ -62,5 +60,30 @@ export class GroundBake<S extends Surface = HTMLCanvasElement> {
       this.stale = true;
     });
     return surface;
+  }
+}
+
+/** Paints the other ground ahead: a quality step swaps them just when the map has no time to repaint one. */
+export class Grounds<S extends Surface = HTMLCanvasElement> {
+  private readonly bare: GroundBake<S>;
+  private readonly wooded: GroundBake<S>;
+  private key: string | undefined;
+
+  constructor(create: () => S, private readonly later: (run: () => void) => void) {
+    this.bare = new GroundBake(create);
+    this.wooded = new GroundBake(create);
+  }
+
+  ensure(key: string, trees: boolean, paint: (ctx: CanvasRenderingContext2D, trees: boolean) => void): { canvas: S; version: number } | undefined {
+    const bake = trees ? this.wooded : this.bare;
+    const canvas = bake.ensure(key, (ctx) => paint(ctx, trees));
+    if (this.key !== key) {
+      this.key = key;
+      const other = trees ? this.bare : this.wooded;
+      this.later(() => {
+        if (this.key === key) other.ensure(key, (ctx) => paint(ctx, !trees));
+      });
+    }
+    return canvas && { canvas, version: bake.version };
   }
 }

@@ -120,10 +120,9 @@ export function workshopSpot(village: Village, project: string): { x: number; y:
 
 export const SQUARE_HALF = 2.5;
 export const WELL_AT = { x: -2.0, y: -2.3 };
-/** The one spot near the Square clear of paths, trails and plots. */
-export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
-export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
-export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
+export const STALL = { x: 2.7, y: -1.05, w: 1.15, d: 0.95 };
+export const OVEN = { x: -1.0, y: -3.75, w: 1.0, d: 0.8 };
+export const SELLER_AT = { x: 2.6, y: 0.2 };
 export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
 /** Body plus the cobbled front, which runs up to the Square. */
 export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
@@ -166,7 +165,7 @@ const SITE_REACH = 3;
 const SITE_MARGIN = 2;
 const MIN_ISLAND = 22;
 const PLOT_HALF = 3;
-const SOIL_DEPTH = 34;
+export const SOIL_DEPTH = 34;
 const GATE_IN = 5;
 const RIM_IN = 2.5;
 const GATE_BEYOND = 2;
@@ -231,15 +230,23 @@ export function gateOf(village: Village): Gate {
   };
 }
 
-export function lanterns(village: Village): { x: number; y: number }[] {
-  const posts: { x: number; y: number }[] = [];
+export interface Post {
+  x: number;
+  y: number;
+  kind?: "square" | "gate";
+}
+
+export function lanterns(village: Village): Post[] {
+  const posts: Post[] = [];
   const c = SQUARE_HALF + 0.4;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1]] as const) {
     // The avenue runs the x = y diagonal, so the south corner steps off it instead of standing on the road.
     const off = sx === 1 && sy === 1 ? 0.6 : 0;
-    posts.push({ x: sx * c + off, y: sy * c - off });
+    posts.push({ x: sx * c + off, y: sy * c - off, kind: "square" });
   }
-  posts.push(...gateOf(village).lamps);
+  // Off its corner so the notice board doesn't hide its lantern, and between the walks from the Forge's bays.
+  posts.push({ x: -3.9, y: 1.9, kind: "square" });
+  posts.push(...gateOf(village).lamps.map((lamp): Post => ({ ...lamp, kind: "gate" })));
   for (const w of village.workshops) {
     if (w.inForge) continue;
     const f = footprintOf(w);

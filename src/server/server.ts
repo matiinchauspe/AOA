@@ -1,9 +1,10 @@
-import { parseResize, parseScroll } from "../terminal/protocol";
-import type { TerminalHost, TerminalViewer } from "../terminal/host";
+import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
+import { HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
+import { batchOutput, type BatchedOutput } from "./terminal/batch";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 export type { VillageMessage };
@@ -29,8 +30,10 @@ export interface ServerOptions {
 
 interface TerminalSocket {
   windowId: string;
+  pane?: string;
   /** A promise so keystrokes that arrive while tmux is still attaching queue in order instead of being dropped. */
   viewer?: Promise<TerminalViewer>;
+  output?: BatchedOutput;
 }
 
 const HEARTBEAT_MS = 15_000;
@@ -111,9 +114,11 @@ export function startServer(options: ServerOptions) {
       "/api/terminal": (request) => {
         if (!options.terminals) return new Response("Not found", { status: 404 });
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        const windowId = new URL(request.url).searchParams.get("window");
+        const asked = new URL(request.url).searchParams;
+        const windowId = asked.get("window");
+        const pane = asked.get("pane") ?? undefined;
         if (!windowId) return new Response("Missing window", { status: 400 });
-        if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
+        if (!server.upgrade(request, { data: { windowId, pane } })) return new Response("Expected a websocket", { status: 426 });
       },
       "/api/apprentice": async (request) => {
         if (request.method === "GET") {
@@ -228,26 +233,35 @@ export function startServer(options: ServerOptions) {
     fetch: () => new Response("Not found", { status: 404 }),
     websocket: {
       open(ws) {
+        const output = batchOutput((bytes) => ws.send(bytes));
+        ws.data.output = output;
         const viewer = options.terminals!.attach(ws.data.windowId, {
-          onData: (bytes) => ws.send(bytes),
-          onExit: () => ws.close(),
-        });
+          onData: (bytes) => output.push(bytes),
+          onExit: () => {
+            output.flush();
+            output.stop();
+            ws.close();
+          },
+        }, ws.data.pane);
         ws.data.viewer = viewer;
-        viewer.catch(() => ws.close(1011, "no such window"));
+        viewer.catch((error) => (error instanceof HostTooOld ? ws.close(HOST_TOO_OLD) : ws.close(1011, "no such window")));
       },
       message(ws, message) {
         const resize = typeof message === "string" ? parseResize(message) : undefined;
         const scroll = typeof message === "string" ? parseScroll(message) : undefined;
+        const pane = typeof message === "string" ? parsePane(message) : undefined;
         void ws.data.viewer?.then(
           (viewer) => {
             if (resize) viewer.resize(resize.cols, resize.rows);
             else if (scroll !== undefined) viewer.scroll(scroll);
+            else if (pane !== undefined) viewer.choosePane(pane);
             else viewer.write(message);
           },
           () => {},
         );
       },
       close(ws) {
+        ws.data.output?.stop();
         void ws.data.viewer?.then((viewer) => viewer.close(), () => {});
       },
     },

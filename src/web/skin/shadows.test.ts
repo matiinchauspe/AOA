@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { skyAt } from "./daylight";
 import { iso } from "./iso";
-import { blobShadow, boxShadow, hull, type BoxCaster } from "./shadows";
+import { boxShadow, hull, shadowShapes, type BoxCaster } from "./shadows";
 
 const box: BoxCaster = { kind: "box", x: 0, y: 0, w: 2, d: 1, reach: 1.5 };
 
@@ -30,13 +30,21 @@ describe("cast shadows follow the sun", () => {
     }
   });
 
-  test("the soft outer pass is longer than the core", () => {
-    const sun = skyAt(9).sun;
-    const length = (layer: number) => {
-      const b = blobShadow({ kind: "blob", x: 1, y: 1, reach: 1, half: 3 }, sun, layer);
-      return b.rx;
-    };
-    expect(length(1.18)).toBeGreaterThan(length(1));
+  test("a blob's outline runs from its foot toward where the sun throws it", () => {
+    const sun = skyAt(8).sun;
+    const [outline] = shadowShapes([{ kind: "blob", x: 1, y: 1, reach: 1, half: 3 }], sun);
+    const foot = iso(1, 1);
+    const tip = iso(1 + sun.dx, 1 + sun.dy);
+    const xs = outline!.map((p) => p[0]);
+    expect(Math.min(...xs)).toBeLessThanOrEqual(Math.min(foot[0], tip[0]));
+    expect(Math.max(...xs)).toBeGreaterThanOrEqual(Math.max(foot[0], tip[0]));
+  });
+
+  test("every caster gives one outline, a box its hull and a blob a closed ring", () => {
+    const shapes = shadowShapes([box, { kind: "blob", x: 4, y: 4, reach: 0.5, half: 3 }], skyAt(10).sun);
+    expect(shapes.length).toBe(2);
+    expect(shapes[0]).toEqual(boxShadow(box, skyAt(10).sun));
+    expect(shapes[1]!.length).toBeGreaterThan(8);
   });
 
   test("at night there is no sun to cast from", () => {

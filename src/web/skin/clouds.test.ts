@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CLOUD_MARGIN, CloudLayer, cloudAt, cloudsFor, cloudTone, cloudVeil, drawCloudBodies, drawCloudShadows, shadowOf, type Cloud } from "./clouds";
+import { CAP_FROM, CAP_REACH, CLOUD_MARGIN, cloudAt, cloudsFor, cloudTone, cloudBodiesAt, cloudShadowsAt, cloudVeil, featherStops, shadowOf, type Cloud } from "./clouds";
 import { parseHex, type Rgb } from "./colors";
 import { skyAt } from "./daylight";
 import { TW } from "./iso";
@@ -10,106 +10,21 @@ const RADIUS = 20;
 const GRASS = "#70a046";
 const clouds = cloudsFor(RADIUS);
 
-function counting() {
-  let gradients = 0;
-  const alphas: number[] = [];
-  const gradient = { addColorStop: (_: number, color: string) => void alphas.push(Number(/,([\d.]+)\)$/.exec(color)?.[1] ?? 1)) };
-  const ctx = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => (gradients++, gradient) : () => {}), set: () => true });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, gradients: () => gradients, peak: () => Math.max(0, ...alphas) };
-}
-
-type Matrix = [number, number, number, number, number, number];
 type Rgba = [number, number, number, number];
-interface Fill {
-  inverse: Matrix;
-  at: [number, number];
-  radius: number;
-  stops: [number, Rgba][];
-}
 
-const compose = (m: Matrix, n: Matrix): Matrix => [
-  m[0] * n[0] + m[2] * n[1],
-  m[1] * n[0] + m[3] * n[1],
-  m[0] * n[2] + m[2] * n[3],
-  m[1] * n[2] + m[3] * n[3],
-  m[0] * n[4] + m[2] * n[5] + m[4],
-  m[1] * n[4] + m[3] * n[5] + m[5],
-];
-
-function invert([a, b, c, d, e, f]: Matrix): Matrix {
-  const det = a * d - b * c;
-  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
-}
-
-const rgbaOf = (color: string): Rgba => (/rgba\(([^)]+)\)/.exec(color)![1]!.split(",").map(Number) as Rgba);
-
-/** Stands in for the canvas: rasterises the layer's radial discs so a test can read pixels. */
-function painter() {
-  const fills: Fill[] = [];
-  let m: Matrix = [1, 0, 0, 1, 0, 0];
-  const stack: Matrix[] = [];
-  let style: { at: [number, number]; radius: number; stops: [number, Rgba][] } | undefined;
-  let disc: { at: [number, number]; radius: number } | undefined;
-  const methods: Record<string, (...args: never[]) => unknown> = {
-    save: () => void stack.push(m),
-    restore: () => void (m = stack.pop() ?? m),
-    setTransform: (...next: Matrix) => void (m = next),
-    translate: (x: number, y: number) => void (m = compose(m, [1, 0, 0, 1, x, y])),
-    scale: (x: number, y: number) => void (m = compose(m, [x, 0, 0, y, 0, 0])),
-    createRadialGradient: (_x0: number, _y0: number, _r0: number, x: number, y: number, radius: number) => {
-      const stops: [number, Rgba][] = [];
-      return { at: [x, y], radius, stops, addColorStop: (offset: number, color: string) => void stops.push([offset, rgbaOf(color)]) };
-    },
-    arc: (x: number, y: number, radius: number) => void (disc = { at: [x, y], radius }),
-    fill: () => {
-      if (style && disc) fills.push({ inverse: invert(m), at: style.at, radius: Math.min(style.radius, disc.radius), stops: [...style.stops].sort((p, q) => p[0] - q[0]) });
-    },
-  };
-  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
-    get: (_, k) => (typeof k === "string" && k in methods ? methods[k] : () => {}),
-    set: (_, k, v) => (k === "fillStyle" && (style = v as typeof style), true),
-  });
-  const colourAt = (fill: Fill, u: number): Rgba => {
-    const i = fill.stops.findIndex(([offset]) => offset >= u);
-    if (i <= 0) return fill.stops[Math.max(0, i)]![1];
-    const [o0, c0] = fill.stops[i - 1]!;
-    const [o1, c1] = fill.stops[i]!;
-    const k = o1 > o0 ? (u - o0) / (o1 - o0) : 0;
-    return c0.map((v, j) => v + (c1[j]! - v) * k) as Rgba;
-  };
-  const pixel = (x: number, y: number): Rgba => {
-    let [r, g, b, a] = [0, 0, 0, 0];
-    for (const fill of fills) {
-      const [ia, ib, ic, id, ie, iff] = fill.inverse;
-      const lx = ia * x + ic * y + ie - fill.at[0];
-      const ly = ib * x + id * y + iff - fill.at[1];
-      const u = Math.hypot(lx, ly) / fill.radius;
-      if (u > 1) continue;
-      const [cr, cg, cb, ca] = colourAt(fill, u);
-      r = cr * ca + r * (1 - ca);
-      g = cg * ca + g * (1 - ca);
-      b = cb * ca + b * (1 - ca);
-      a = ca + a * (1 - ca);
-    }
-    return a > 0 ? [r / a, g / a, b / a, a] : [0, 0, 0, 0];
-  };
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, pixel, painted: () => fills.length };
+interface Disc {
+  x: number;
+  y: number;
+  r: number;
+  flat: number;
+  color: Rgb;
+  alpha: number;
+  from: number;
 }
 
 interface Pass {
   mode: string;
   alpha: number;
-}
-
-function screen() {
-  const passes: Pass[] = [];
-  const props: Record<string | symbol, unknown> = { globalCompositeOperation: "source-over", globalAlpha: 1 };
-  const ctx = new Proxy(props, {
-    get: (target, k) =>
-      k === "drawImage" ? () => void passes.push({ mode: target.globalCompositeOperation as string, alpha: target.globalAlpha as number }) : k in target ? target[k] : () => {},
-    set: (target, k, v) => ((target[k] = v), true),
-  });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, passes };
 }
 
 const lum = ([r, g, b]: readonly number[]) => 0.3 * r! + 0.59 * g! + 0.11 * b!;
@@ -133,12 +48,36 @@ function over(backdrop: Rgb, [r, g, b, a]: Rgba, passes: readonly Pass[]): Rgb {
   return out;
 }
 
+/** Rasterises the bodies the way Pixi composites them, so a test can read the veil's pixels. */
 function drawn(cloudsDrawn: readonly Cloud[], hour: number, zoom: number) {
-  const p = painter();
-  const s = screen();
-  const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => p.ctx, addEventListener() {} }) as unknown as HTMLCanvasElement);
-  drawCloudBodies(s.ctx, { layer, width: 1440, height: 900, world: [1, 0, 0, 1, 0, 0] }, cloudsDrawn, 0, RADIUS, skyAt(hour), zoom, () => true);
-  return { ...p, passes: s.passes, cover: () => s.passes.find((pass) => pass.mode === "source-over")?.alpha ?? 0 };
+  const bodies = cloudBodiesAt(cloudsDrawn, 0, RADIUS, skyAt(hour), zoom, () => true);
+  const discs: Disc[] = (bodies?.puffs ?? []).flatMap((puff) => [
+    { x: puff.x, y: puff.y, r: puff.r, flat: puff.flat, color: puff.under, alpha: puff.a, from: puff.edge },
+    { x: puff.x + puff.ox, y: puff.y + puff.oy * puff.flat, r: puff.r * CAP_REACH, flat: puff.flat, color: bodies!.lit, alpha: puff.cap, from: CAP_FROM },
+  ]);
+  const passes: Pass[] = bodies ? [...(bodies.hue === undefined ? [] : [{ mode: "color", alpha: bodies.hue }]), { mode: "source-over", alpha: bodies.cover }] : [];
+  const featherAt = (from: number, u: number) => {
+    const stops = featherStops(from);
+    const i = stops.findIndex(([at]) => at >= u);
+    if (i <= 0) return stops[Math.max(0, i)]![1];
+    const [a0, k0] = stops[i - 1]!;
+    const [a1, k1] = stops[i]!;
+    return a1 > a0 ? k0 + ((k1 - k0) * (u - a0)) / (a1 - a0) : k0;
+  };
+  const pixel = (x: number, y: number): Rgba => {
+    let [r, g, b, a] = [0, 0, 0, 0];
+    for (const disc of discs) {
+      const u = Math.hypot(x - disc.x, (y - disc.y) / disc.flat) / disc.r;
+      if (u > 1) continue;
+      const ca = disc.alpha * featherAt(disc.from, u);
+      r = disc.color[0] * ca + r * (1 - ca);
+      g = disc.color[1] * ca + g * (1 - ca);
+      b = disc.color[2] * ca + b * (1 - ca);
+      a = ca + a * (1 - ca);
+    }
+    return a > 0 ? [r / a, g / a, b / a, a] : [0, 0, 0, 0];
+  };
+  return { pixel, passes, painted: () => discs.length, cover: () => bodies?.cover ?? 0 };
 }
 
 const STEP = 8;
@@ -284,16 +223,12 @@ describe("a cloud's shadow", () => {
   });
 
   test("is as soft as the prototype's, and gone at night and at far zoom", () => {
-    const draw = (hour: number, lod: boolean) => {
-      const c = counting();
-      drawCloudShadows(c.ctx, clouds, 500, RADIUS, skyAt(hour), lod, () => true);
-      return c;
-    };
-    const noon = draw(12, false);
-    expect(noon.gradients()).toBeGreaterThan(0);
-    expect(noon.peak()).toBeLessThanOrEqual(0.11);
-    expect(draw(12, true).gradients()).toBe(0);
-    expect(draw(23, false).gradients()).toBe(0);
+    const plan = (hour: number, lod: boolean) => cloudShadowsAt(clouds, 500, RADIUS, skyAt(hour), lod, () => true);
+    const noon = plan(12, false);
+    expect(noon.length).toBeGreaterThan(0);
+    for (const puff of noon) expect(puff.a).toBeLessThanOrEqual(0.11);
+    expect(plan(12, true)).toHaveLength(0);
+    expect(plan(23, false)).toHaveLength(0);
   });
 });
 
@@ -357,24 +292,6 @@ describe("at the opening view a cloud is a luminous veil", () => {
       const seen = paint(cloud, 12).flat().filter(([, , , a]) => a > 0.08);
       for (const px of seen) expect(luma(px)).toBeGreaterThan(CORE_LUMA_FLOOR);
     }
-  });
-});
-
-describe("the layer the bodies settle in", () => {
-  test("is made once and resized only when the view is", () => {
-    let made = 0;
-    let resized = 0;
-    const surface = { getContext: () => painter().ctx, addEventListener() {} } as unknown as HTMLCanvasElement;
-    let [width, height] = [0, 0];
-    Object.defineProperties(surface, {
-      width: { get: () => width, set: (v: number) => void ((width = v), resized++) },
-      height: { get: () => height, set: (v: number) => void (height = v) },
-    });
-    const layer = new CloudLayer(() => (made++, surface));
-    for (let frame = 0; frame < 120; frame++) layer.open(1440, 900);
-    layer.open(1280, 800);
-    expect(made).toBe(1);
-    expect(resized).toBe(2);
   });
 });
 

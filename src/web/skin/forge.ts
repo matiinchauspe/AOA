@@ -5,10 +5,11 @@ import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
 import type { BuildingHit } from "./pick";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
-import { BADGE_COLORS, PLAQUE_INK } from "./plates";
+import { BADGE_COLORS, PLAQUE_INK, type Measure } from "./plates";
 import type { Badge } from "../../model/plates";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 const STYLE: Style = { ...STYLES.forge, w: FORGE_BODY.w, d: FORGE_BODY.d, H: FORGE_BODY.H, rh: FORGE_BODY.rh };
 const ROOF = "#5e3d2b";
@@ -23,7 +24,9 @@ export interface ForgeLook {
   open: number;
   lit: boolean;
   lod: boolean;
+  fine: boolean;
   working: ReadonlySet<string>;
+  staffed: ReadonlySet<string>;
   seconds: number;
   hover?: string;
   selected?: string;
@@ -47,14 +50,14 @@ export function forgeHits(members: readonly Workshop[], open: number): BuildingH
   });
 }
 
-export function forgeGlows(members: readonly Workshop[]): Pt[] {
+export function forgeGlows(members: readonly Workshop[], staffed: ReadonlySet<string>): { door: Pt; windows: Pt[] } {
   const { x, y, w, d, H } = FORGE_BODY;
-  const glows: Pt[] = [iso(x + w, y + d / 2, 16)];
-  members.forEach((_, i) => {
+  const windows: Pt[] = [];
+  members.forEach((member, i) => {
     const v = bayMiddle(i, members.length);
-    if (Math.abs(v - (y + d / 2)) > DOOR_HALF + 0.9) glows.push(iso(x + w, v, H * 0.6));
+    if (staffed.has(member.project) && Math.abs(v - (y + d / 2)) > DOOR_HALF + 0.9) windows.push(iso(x + w, v, H * 0.6));
   });
-  return glows;
+  return { door: iso(x + w, y + d / 2, 16), windows };
 }
 
 function pennant(ctx: Ctx, at: Pt, color: string) {
@@ -104,10 +107,11 @@ function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
     ctx.strokeStyle = "#2b1a10";
     ctx.lineWidth = 1;
     ctx.stroke();
-    if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit);
+    if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit && look.staffed.has(member.project));
   });
   const gable = faceY(x, y + d);
-  for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, look.lit);
+  const anyone = look.lit && members.some((member) => look.staffed.has(member.project));
+  for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, anyone);
 }
 
 export type Instrument = "anvil" | "vise" | "crucible" | "engraver";
@@ -302,10 +306,10 @@ function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   pieces.sort((a, b) => a.depth - b.depth).forEach((piece) => piece.draw());
 }
 
-function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
+function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean, fine: boolean) {
   const { x, w, H, rh } = FORGE_BODY;
-  roof(ctx, FORGE_BODY, STYLE, ROOF, lod);
-  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y);
+  roof(ctx, FORGE_BODY, STYLE, ROOF, lod, fine);
+  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y, lod);
   members.forEach((member, i) => pennant(ctx, iso(x + w / 2, bayMiddle(i, members.length), H + rh), colorOf(member)));
 }
 
@@ -371,10 +375,10 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
   const { x, w } = FORGE_BODY;
   const marked = members.findIndex((m) => m.project === look.selected);
   const hovered = members.findIndex((m) => m.project === look.hover);
-  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none" }, {
+  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, fine: look.fine, highlight: "none" }, {
     interior: () => interior(ctx, members, look),
     decorate: () => decorate(ctx, members, look),
-    crown: () => crown(ctx, members, look.lod),
+    crown: () => crown(ctx, members, look.lod, look.fine),
   });
   for (const [index, stroke, width] of [[hovered, "rgba(255,245,220,.85)", 2], [marked, "#f5c45e", 3]] as const) {
     if (index < 0) continue;
@@ -396,7 +400,7 @@ export interface Station {
 const PILL_GAP = 8;
 const BADGE_FONT = `650 9.5px ${SIGN_FONT}`;
 
-function plaqueSize(ctx: Ctx, stations: readonly Station[], title: string) {
+function plaqueSize(ctx: Measure, stations: readonly Station[], title: string) {
   ctx.font = BADGE_FONT;
   const marks = stations.map((s) => s.badges.map((b) => ctx.measureText(b.text).width + 8));
   ctx.font = `11px ${SIGN_FONT}`;
@@ -412,7 +416,7 @@ function plaqueSize(ctx: Ctx, stations: readonly Station[], title: string) {
 }
 
 /** The board and its hangers, in the same screen pixels `drawPlaque` paints them. */
-export function plaqueBox(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): Box {
+export function plaqueBox(ctx: Measure, stations: readonly Station[], title: string, anchor: Pt): Box {
   const { w, h } = plaqueSize(ctx, stations, title);
   return { left: anchor[0] - w / 2, top: anchor[1] - 2, width: w + 2, height: h + 8 + 3 };
 }
@@ -420,7 +424,7 @@ export function plaqueBox(ctx: Ctx, stations: readonly Station[], title: string,
 const PILL_ROW = 39;
 
 /** Must match where `drawPlaque` paints each pill, or clicks land beside it. */
-export function plaquePills(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
+export function plaquePills(ctx: Measure, stations: readonly Station[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
   const { pills, w } = plaqueSize(ctx, stations, title);
   let at = anchor[0] - w / 2 + 11;
   return pills.map((p, i) => {

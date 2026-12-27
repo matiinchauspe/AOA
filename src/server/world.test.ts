@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Board } from "../model/board";
 import { grew, tiersOf } from "../web/skin/levelup";
@@ -114,5 +117,108 @@ describe("a workshop's resolved repo", () => {
     const after = w.snapshot()!.village.workshops;
     expect(tiersOf(after)).toEqual(tiersOf(before));
     expect(grew(tiersOf(before), after)).toEqual([]);
+  });
+});
+
+describe("the village's memory", () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    while (homes.length) rmSync(homes.pop()!, { recursive: true, force: true });
+  });
+  const home = () => {
+    const dir = mkdtempSync(join(tmpdir(), "aldea-memory-"));
+    homes.push(dir);
+    return dir;
+  };
+  const at = (project: string, extra: object = {}) => ({ id: "a", project, lastEventTs: "2026-12-14T10:00:00.000Z", ...extra });
+  const memoryOf = (w: { snapshot(): { village: { memory?: { wear: Record<string, number>; lastActive: Record<string, number>; receding?: Record<string, { from: number; at: number }> } } } | undefined }) => w.snapshot()!.village.memory!;
+
+  function walkMany(created: ReturnType<typeof createWorld>, project: string, trips: number) {
+    created.setBoard({ sessions: [at(project)] });
+    for (let i = 0; i < trips; i++) {
+      created.setBoard({ sessions: [at(project, { id: `x${i}` })] });
+      created.setBoard({ sessions: [at(project, { id: `y${i}` })] });
+    }
+  }
+
+  const make = (dir: string | undefined) => {
+    const created = createWorld({ home: dir, pollMs: 1_000_000_000, now: () => 1_800_000_000_000, resolveRepo: async () => undefined, onChange: () => {} });
+    stops.push(created.stop);
+    return created;
+  };
+
+  test("survives a restart: wear still shows and the last activity is kept", () => {
+    const dir = home();
+    const first = make(dir);
+    walkMany(first, "alpha", 40);
+    const before = memoryOf(first);
+    expect(before.wear.alpha).toBeGreaterThan(0.5);
+    first.stop();
+
+    const second = make(dir);
+    second.setBoard({ sessions: [at("alpha", { id: "back" })] });
+    const after = memoryOf(second);
+    expect(after.wear.alpha).toBe(before.wear.alpha);
+    expect(after.lastActive.alpha).toBe(Date.parse("2026-12-14T10:00:00.000Z"));
+  });
+
+  test("keeps the last activity of an ended session once the board has forgotten it", () => {
+    const dir = home();
+    const first = make(dir);
+    first.setBoard({ sessions: [at("alpha", { endedAt: "2026-12-15T09:00:00.000Z" })] });
+    first.stop();
+    expect(JSON.parse(readFileSync(join(dir, "memory.json"), "utf8")).active.alpha).toBe(Date.parse("2026-12-15T09:00:00.000Z"));
+    const second = make(dir);
+    second.setBoard({ sessions: [at("beta", { id: "b" }), at("alpha", { id: "c", lastEventTs: "2026-12-10T00:00:00.000Z" })] });
+    expect(memoryOf(second).lastActive.alpha).toBe(Date.parse("2026-12-15T09:00:00.000Z"));
+  });
+
+  describe("the idle clock", () => {
+    const NOW = 1_800_000_000_000;
+    const WEEK = 7 * 86_400_000;
+
+    test("starts the day a workshop is first seen, and a restart keeps it", () => {
+      const dir = home();
+      const first = make(dir);
+      first.setBoard({ sessions: [at("alpha", { lastEventTs: undefined })] });
+      expect(memoryOf(first).lastActive.alpha).toBe(NOW);
+      first.stop();
+      const second = make(dir);
+      second.setBoard({ sessions: [at("alpha", { lastEventTs: undefined })] });
+      expect(memoryOf(second).lastActive.alpha).toBe(NOW);
+    });
+
+    test("activity back at a workshop idle for 3 weeks leaves its cover to recede from, and the restart keeps that too", () => {
+      const dir = home();
+      writeFileSync(join(dir, "memory.json"), JSON.stringify({ paths: {}, active: { alpha: NOW - 3 * WEEK } }));
+      const first = make(dir);
+      first.setBoard({ sessions: [at("alpha", { lastEventTs: new Date(NOW).toISOString() })] });
+      expect(memoryOf(first).receding?.alpha).toEqual({ from: 0.5, at: NOW });
+      first.stop();
+      const second = make(dir);
+      second.setBoard({ sessions: [at("alpha", { lastEventTs: new Date(NOW).toISOString() })] });
+      expect(memoryOf(second).receding?.alpha).toEqual({ from: 0.5, at: NOW });
+    });
+  });
+
+  test("a corrupt file starts fresh and the village still builds", () => {
+    for (const text of ["garbage {{", '{"paths":{"alpha":{"use":3', "[1]", '{"paths":{"alpha":{"use":"lots","at":0}},"active":{"alpha":"never"}}']) {
+      const dir = home();
+      writeFileSync(join(dir, "memory.json"), text);
+      const created = make(dir);
+      created.setBoard({ sessions: [at("alpha")] });
+      const snapshot = created.snapshot()!;
+      expect(snapshot.village.workshops.map((w) => w.project)).toEqual(["alpha"]);
+      expect(snapshot.village.memory!.wear).toEqual({});
+    }
+  });
+
+  test("a missing file starts fresh, and a world without a home remembers nothing", () => {
+    const created = make(home());
+    created.setBoard({ sessions: [at("alpha")] });
+    expect(memoryOf(created).wear).toEqual({});
+    const homeless = make(undefined);
+    homeless.setBoard({ sessions: [at("alpha")] });
+    expect(homeless.snapshot()!.village.memory).toBeUndefined();
   });
 });

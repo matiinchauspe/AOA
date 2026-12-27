@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, pullCount, waitingByProject } from "../model/plates";
@@ -19,8 +19,9 @@ import { ForgePanel } from "./workshop/ForgePanel";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
-import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
+import { parseIdle, withIdle } from "./skin/devidle";
+import { parseWeather } from "./skin/weather";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
 import { AgentHead } from "./rail/AgentHead";
 import { Rail } from "./rail/Rail";
@@ -31,6 +32,7 @@ import { AgentCard } from "./terminal/AgentCard";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
+import { useSelection } from "./useSelection";
 import { escapeStep } from "./escape";
 import { cycleTarget, selectionOf, type Counter } from "./cycle";
 import { useVillage } from "./useVillage";
@@ -61,18 +63,13 @@ export function App() {
   const state = useVillage();
   const terminal = useTerminalPanel();
   const rail = useRailWidth();
-  const [selection, setSelection] = useState<Selection | undefined>();
-  const [forgeOpen, setForgeOpen] = useState(false);
-  const [fromForge, setFromForge] = useState(false);
-  const select = (next: Selection | undefined, via?: "forge") => {
-    setForgeOpen(false);
-    setFromForge(via === "forge" && next?.project !== undefined);
-    setSelection(next);
-  };
+  const { selection, forgeOpen, fromForge, select, ...choice } = useSelection(terminal.cancel);
   const [now, setNow] = useState(() => Date.now());
   const [focus, setFocus] = useState<{ id: string; seq: number } | { project: string; seq: number } | undefined>();
   const [roofsOff, setRoofsOff] = useState(false);
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
+  const [weather] = useState(() => parseWeather(window.location.search));
+  const [devIdle] = useState(() => parseIdle(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted(storage()));
   const [overlay, setOverlay] = useState<"sheet" | "history" | undefined>();
@@ -87,6 +84,7 @@ export function App() {
   };
 
   const village = state.status === "up" ? state.village : undefined;
+  const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
   const plates = usePlates(state.status === "up");
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
@@ -108,7 +106,7 @@ export function App() {
   const openApprentice = (apprentice: Apprentice) => {
     const next = selectionOf(apprentice);
     select(next, fromForge && next?.project === selection?.project ? "forge" : undefined);
-    void terminal.select(apprentice, village ? labelOf(apprentice, village) : apprentice.id);
+    void terminal.select(apprentice, village ? labelOf(apprentice, village) : apprentice.id, village?.apprentices ?? []);
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   const jump = useRef((_counter: Counter) => {});
@@ -131,11 +129,11 @@ export function App() {
     if (step === "overlay") setOverlay(undefined);
     if (step === "terminal") terminal.close();
     if (step === "back") openForge();
-    if (step === "panel") select(undefined);
+    if (step === "panel") closeRail();
   };
   const step = useRef(() => {});
   step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
-  const training = useTrain(selection?.project, terminal.show);
+  const training = useTrain(selection?.project, terminal.begin);
   const trainKey = useRef((_event: KeyboardEvent) => {});
   trainKey.current = (event) => {
     const project = trainTarget({ key: event.key, repeat: event.repeat, typing: typing(event.target), selection, workshops: village?.workshops ?? [] });
@@ -172,12 +170,11 @@ export function App() {
   };
   function openForge() {
     terminal.close();
-    select(undefined);
-    setForgeOpen(true);
+    choice.openForge();
   }
   const waitingAt = village ? waitingByProject(village, new Date(now)) : new Map<string, number>();
   const openAgent = terminal.open?.apprenticeId === undefined ? undefined : village?.apprentices.find((a) => a.id === terminal.open?.apprenticeId);
-  const railWorkshop = village?.workshops.find((w) => w.project === (openAgent?.place === "workshop" ? openAgent.project : selection?.project));
+  const railWorkshop = village?.workshops.find((w) => w.project === (openAgent === undefined ? terminal.open?.project : openAgent.place === "workshop" ? openAgent.project : undefined));
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
 
   return (
@@ -261,11 +258,12 @@ export function App() {
       <div className="stage" data-rail={railOpen} data-resizing={rail.dragging} style={{ "--rail-width": `${rail.width}px` } as CSSProperties}>
         <main className="world">
           <VillageCanvas
-            village={village}
+            village={overgrown}
             plates={plates}
             lang={lang}
             roofsOff={roofsOff}
             hour={devHour}
+            weather={weather}
             selected={selected?.project}
             selectedApprentice={terminal.open?.apprenticeId}
             onSelect={openApprentice}
@@ -335,7 +333,7 @@ export function App() {
                   openApprentice={terminal.open?.apprenticeId}
                   lang={lang}
                   onSelectApprentice={openApprentice}
-                  onCreated={terminal.show}
+                  onCreate={terminal.begin}
                   training={selection.project === undefined ? undefined : training}
                   onBack={fromForge ? openForge : undefined}
                   onClose={closeRail}
@@ -358,7 +356,7 @@ export function App() {
                   onClose={closeRail}
                 />
                 {"window" in terminal.open ? (
-                  <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} lang={lang} resizing={rail.dragging} />
+                  <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} pane={terminal.open.pane} lang={lang} resizing={rail.dragging} />
                 ) : village && (
                   <AgentCard
                     reason={terminal.open.reason}

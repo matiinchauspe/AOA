@@ -2,10 +2,9 @@ import type { Tier, Workshop } from "../../model/village";
 import { seg, solid } from "./buildings";
 import { iso } from "./iso";
 import type { Footprint } from "./layout";
+import type { Draw2D } from "./draw2d";
 
 export const LEVEL_UP_MS = 2800;
-
-type Ctx = CanvasRenderingContext2D;
 
 const RANK: Record<Tier, number> = { cabin: 0, house: 1, hall: 2 };
 
@@ -39,7 +38,7 @@ const unit = (i: number, salt: number) => {
   return s - Math.floor(s);
 };
 
-export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
+export function drawScaffold(ctx: Draw2D, f: Footprint, age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const { x, y, w, d } = f;
   const top = f.H + f.rh * 0.7;
@@ -68,7 +67,7 @@ export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
 }
 
 /** The rise is in screen pixels, so it reads at any zoom. */
-export function drawLevelUpLabel(ctx: Ctx, text: string, at: [number, number], age: number) {
+export function drawLevelUpLabel(ctx: Draw2D, text: string, at: [number, number], age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const k = 1 - left / (LEVEL_UP_MS / 1000);
   ctx.save();

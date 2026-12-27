@@ -1,145 +1,148 @@
-import { ellipse, fp, solid } from "./buildings";
+import { ellipse, fp, OUTLINE } from "./buildings";
+import type { Draw2D } from "./draw2d";
 import { drawFigure } from "./figure";
-import { stall } from "./goods";
 import { iso, type Pt } from "./iso";
 import { OVEN, SELLER_AT, STALL, WELL_AT } from "./layout";
 import { lookOf } from "./look";
 import { poseOf } from "./pose";
 import type { Prop } from "./props";
+import * as t from "./squarethings";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
+type TilePt = { x: number; y: number };
 
 export const FOUNTAIN_REACH = 1.1;
 export { OVEN, SELLER_AT, STALL, WELL_AT };
 
-function cylinder(ctx: Ctx, px: number, py: number, rx: number, ry: number, h: number, top: string, side: string) {
-  ellipse(ctx, px, py, rx, ry, side);
-  ctx.fillStyle = side;
-  ctx.fillRect(px - rx, py - h, rx * 2, h);
-  ellipse(ctx, px, py - h, rx, ry, top);
-}
+// BUNTING_STEP matches the step that drops the ambient lights, so a rope's glows never outlive its lanterns.
+const WATER_STEP = 2;
+const BUNTING_STEP = 4;
 
-function drawFountain(ctx: Ctx, now: number) {
-  const [px, py] = iso(0, 0);
-  const t = now / 1000;
-  ellipse(ctx, px, py + 3, 50, 25, "rgba(0,0,0,.18)");
-  ellipse(ctx, px, py, 48, 24, "#8f8576");
-  ellipse(ctx, px, py - 5, 48, 24, "#b3a895");
-  ellipse(ctx, px, py - 5, 41, 20, "#80766a");
-  const water = ctx.createRadialGradient(px - 8, py - 8, 4, px, py - 5, 40);
-  water.addColorStop(0, "#8cc8f0");
-  water.addColorStop(1, "#3d84c4");
-  ctx.fillStyle = water;
-  ctx.beginPath();
-  ctx.ellipse(px, py - 6, 39, 19, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 1.3;
-  for (let i = 0; i < 3; i++) {
-    const k = (t * 0.5 + i / 3) % 1;
-    ctx.strokeStyle = `rgba(255,255,255,${0.55 * (1 - k)})`;
-    ctx.beginPath();
-    ctx.ellipse(px, py - 6, 6 + k * 32, 3 + k * 15, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#a89e8e";
-  ctx.fillRect(px - 4, py - 34, 8, 28);
-  ctx.fillStyle = "rgba(0,0,0,.15)";
-  ctx.fillRect(px, py - 34, 4, 28);
-  ellipse(ctx, px, py - 34, 14, 6, "#b8ad9a");
-  ellipse(ctx, px, py - 35, 11, 4.5, "#6fb0e0");
-  ctx.fillStyle = "#c9e6ff";
-  ctx.beginPath();
-  ctx.arc(px, py - 41 + Math.sin(t * 7), 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(220,240,250,.75)";
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const side = i % 2 ? 1 : -1;
-    const reach = 7 + (i >> 1) * 4;
-    ctx.moveTo(px, py - 42);
-    ctx.quadraticCurveTo(px + side * reach * 0.7, py - 50, px + side * reach, py - 36);
-  }
-  ctx.stroke();
-}
-
-function drawWell(ctx: Ctx) {
-  const [px, py] = iso(WELL_AT.x, WELL_AT.y);
-  ellipse(ctx, px + 2, py + 2, 22, 10, "rgba(0,0,0,.24)");
-  cylinder(ctx, px, py, 17, 8.5, 13, "#a6a092", "#7b766a");
-  ctx.strokeStyle = "rgba(0,0,0,.22)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = -12; i <= 12; i += 8) {
-    ctx.moveTo(px + i, py - 12);
-    ctx.lineTo(px + i, py - 1);
-  }
-  ctx.moveTo(px - 17, py - 6.5);
-  ctx.lineTo(px + 17, py - 6.5);
-  ctx.stroke();
-  ellipse(ctx, px, py - 13, 12, 6, "#28323a");
-  ctx.fillStyle = "#6b4a2a";
-  for (const sx of [-15, 13]) ctx.fillRect(px + sx, py - 36, 3, 24);
-  const apex: [number, number] = [px, py - 54];
-  fp(ctx, [[px - 22, py - 34], [px, py - 25], apex], "#8f3727", "rgba(0,0,0,.3)");
-  fp(ctx, [[px, py - 25], [px + 22, py - 34], apex], "#b34c36", "rgba(0,0,0,.3)");
-  ctx.strokeStyle = "#e8dcc0";
-  ctx.beginPath();
-  ctx.moveTo(px + 1, py - 33);
-  ctx.lineTo(px + 1, py - 19);
-  ctx.stroke();
-  ctx.fillStyle = "#5a3b24";
-  ctx.fillRect(px - 2, py - 19, 4, 3);
-}
-
-function drawStall(ctx: Ctx, now: number) {
-  stall(ctx, STALL.x, STALL.y, STALL.w, STALL.d, "#c0392b", true);
-  const [sx, sy] = iso(SELLER_AT.x, SELLER_AT.y);
-  const seconds = now / 1000;
-  drawFigure(ctx, [sx, sy], { look: lookOf("market-seller"), color: "#c0392b", pose: poseOf({ kind: "stand" }, seconds, 0, 0.3), dir: "front", clock: seconds });
-}
+const STONE = "#a79d87";
+const OVEN_AT = { x: OVEN.x + OVEN.w / 2, y: OVEN.y + OVEN.d / 2 };
+const OVEN_LOOK = { body: "#c08a62", brick: "#8d4a34" };
+export const OVEN_CHIMNEY = { x: OVEN_AT.x + 0.12, y: OVEN_AT.y - 0.2 };
+// Must stay above the oven prop's +0.4 depth, or the oven paints over its own smoke.
+export const OVEN_SMOKE_DEPTH = OVEN_AT.x + OVEN_AT.y + 0.9;
 
 export function ovenMouth(): Pt {
-  return iso(OVEN.x + OVEN.w * 0.72, OVEN.y + OVEN.d * 0.3, OVEN.H + 30);
+  return iso(OVEN_CHIMNEY.x, OVEN_CHIMNEY.y, 53);
 }
 
-function drawOven(ctx: Ctx) {
-  const { x, y, w, d, H } = OVEN;
-  const [gx, gy] = iso(x + w / 2, y + d / 2);
-  ellipse(ctx, gx + 3, gy + 3, w * 26, d * 14, "rgba(0,0,0,.24)");
-  solid(ctx, x, y, 0, w, d, H, "#a29a8c");
-  solid(ctx, x - 0.06, y - 0.06, H, w + 0.12, d + 0.12, 3, "#7d776b");
-  solid(ctx, x + w * 0.72 - 0.11, y + d * 0.3 - 0.11, H + 3, 0.22, 0.22, 27, "#8d8578");
-  const mouth = (u: number, v: number) => iso(x + w * u, y + d, v);
-  ctx.beginPath();
-  ctx.moveTo(...mouth(0.18, 0));
-  ctx.lineTo(...mouth(0.18, 10));
-  ctx.quadraticCurveTo(...mouth(0.18, 18), ...mouth(0.4, 18));
-  ctx.quadraticCurveTo(...mouth(0.62, 18), ...mouth(0.62, 10));
-  ctx.lineTo(...mouth(0.62, 0));
-  ctx.closePath();
-  ctx.fillStyle = "#1c120d";
-  ctx.fill();
-  const [mx, my] = mouth(0.4, 5);
-  ellipse(ctx, mx, my, 6, 3.4, "#e8742a");
-  ellipse(ctx, mx, my + 0.5, 3, 1.8, "#ffd27a");
-  ctx.fillStyle = "#6b4a2a";
-  ctx.fillRect(...mouth(0.72, 0), 7, 5);
-  ctx.fillStyle = "#c9a45c";
-  ctx.fillRect(...mouth(0.76, 0), 5, 3);
+export function ovenFire(): Pt {
+  const [x, y] = iso(OVEN_AT.x, OVEN_AT.y);
+  return [x - 10, y - 6];
+}
+
+/** The market's poles, clear of the roads and the standing rows. */
+const POLES: readonly TilePt[] = [{ x: 3.2, y: -3.4 }, { x: 4.12, y: -1.3 }, { x: -2.6, y: 0.6 }];
+const POLE_H = 62;
+export const BOARD_AT = { x: -2.65, y: 2.95 };
+
+// No rope or lantern may hang across these.
+export const KEPT_IN_SIGHT = (() => {
+  const [x, y] = iso(OVEN_AT.x, OVEN_AT.y);
+  const [left, top] = iso(BOARD_AT.x, BOARD_AT.y + 0.05, 39);
+  const [right, bottom] = iso(BOARD_AT.x + 1, BOARD_AT.y + 0.05, 14);
+  return { ovenMouth: { x0: x - 22, y0: y - 24, x1: x + 2, y1: y }, noticeBoard: { x0: left, y0: top, x1: right, y1: bottom } };
+})();
+
+const PILLAR_TOP: Pt = [0, -73];
+export const ROPE_SAG = 13;
+export const ROPES: readonly (readonly [Pt, Pt])[] = POLES.map((p) => [iso(p.x, p.y, POLE_H - 2), PILLAR_TOP]);
+
+const box = (x: number, y: number, rx: number, ry = rx) => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+const POLE_FEET = POLES.map((p) => box(p.x, p.y, 0.12));
+
+function standing(at: TilePt, foot: ReturnType<typeof box>, reach: number, half: number, draw: (ctx: Ctx) => void): Prop {
+  return { depth: at.x + at.y, draw, foot, still: `square|${at.x},${at.y}`, cast: { kind: "blob", x: at.x, y: at.y, reach, half } };
+}
+
+const cask = (x: number, y: number) => standing({ x, y }, box(x, y, 0.2), 0.45, 8, (ctx) => t.cask(ctx, x, y));
+const basket = (x: number, y: number, fruit: string) => standing({ x, y }, box(x, y, 0.17), 0.3, 6, (ctx) => t.basket(ctx, x, y, fruit));
+
+/** Still stone and moving water are separate props, so the water drops without taking the basin with it. */
+function fountain(now: number): Prop[] {
+  const foot = box(0, 0, FOUNTAIN_REACH);
+  const part = (i: number, draw: (ctx: Ctx) => void): Prop => ({ depth: 0.3 + i * 0.001, draw, foot });
+  const water = (i: number, draw: (ctx: Ctx) => void): Prop => ({ ...part(i, draw), drop: WATER_STEP, still: `square|water${i}|${now}` });
+  return [
+    { ...part(0, (ctx) => {
+      t.basin(ctx, 0, 0, 43, 16, STONE, 4);
+      for (const [mx, my, r] of [[-34, 3, 5], [-29, 8, 4], [20, 13, 5], [27, 10, 3.4]] as const) ellipse(ctx, mx, my, r, r * 0.5, "rgba(96,132,58,.85)");
+    }), still: "square|basin", cast: { kind: "blob", x: 0, y: 0, reach: 1.3, half: 42 } },
+    water(1, (ctx) => t.ripples(ctx, 0, -13.5, 12, 33, now)),
+    { ...part(2, (ctx) => {
+      t.drum(ctx, 0, -11, { r0: 13, r1: 13, z0: 0, z1: 6, color: t.shade(STONE, 0.92), sides: 2 });
+      t.drum(ctx, 0, -11, { r0: 10, r1: 9, z0: 6, z1: 42, color: STONE, sides: 2, courses: 5, blocks: 4 });
+      t.drum(ctx, 0, -11, { r0: 13, r1: 13, z0: 42, z1: 46, color: t.shade(STONE, 1.06), sides: 2 });
+      fp(ctx, [[-13, -57], [0, -50.5], [0, -74]], t.shade(STONE, 1.08), OUTLINE);
+      fp(ctx, [[0, -50.5], [13, -57], [0, -74]], t.shade(STONE, 0.76), OUTLINE);
+      ellipse(ctx, 0, -75, 3.2, 3.2, "#d8a63c");
+      for (const s of [-1, 1]) {
+        ellipse(ctx, s * 5.5, -34, 4, 4.4, t.shade(STONE, 0.7));
+        ellipse(ctx, s * 5.5, -34.5, 3, 3.4, "#c39a4a");
+        ellipse(ctx, s * 5.8, -33, 1.2, 1.4, "#2a2018");
+      }
+    }), still: "square|pillar" },
+    water(3, (ctx) => {
+      for (const s of [-1, 1]) t.spout(ctx, [s * 6, -32], [s * 20, -8], 2, 3.4, now, s);
+    }),
+  ];
 }
 
 export function plazaProps(now: number): Prop[] {
-  const f = FOUNTAIN_REACH;
+  const seconds = now / 1000;
+  const seller = (ctx: Ctx) => drawFigure(ctx, iso(SELLER_AT.x, SELLER_AT.y), { look: lookOf("market-seller"), color: "#b5651d", pose: poseOf({ kind: "stand" }, seconds, 0, 0.3), dir: "front", clock: seconds });
   return [
-    { depth: 0.3, draw: (ctx) => drawFountain(ctx, now), foot: { x0: -f, y0: -f, x1: f, y1: f }, cast: { kind: "blob", x: 0, y: 0, reach: 1.1, half: 40 } },
-    { depth: WELL_AT.x + WELL_AT.y, draw: drawWell, foot: { x0: WELL_AT.x - 0.6, y0: WELL_AT.y - 0.6, x1: WELL_AT.x + 0.6, y1: WELL_AT.y + 0.6 }, cast: { kind: "blob", x: WELL_AT.x, y: WELL_AT.y, reach: 0.9, half: 14 } },
+    ...fountain(now),
+    standing(WELL_AT, box(WELL_AT.x, WELL_AT.y, 0.55), 0.9, 16, (ctx) => t.well(ctx, WELL_AT.x, WELL_AT.y, "#a19a86")),
+    { ...standing(OVEN_AT, box(OVEN_AT.x, OVEN_AT.y, 0.62), 0.9, 20, (ctx) => t.domeOven(ctx, OVEN_AT.x, OVEN_AT.y, OVEN_LOOK)), depth: OVEN_AT.x + OVEN_AT.y + 0.4 },
     {
       depth: STALL.x + STALL.y + STALL.d,
-      draw: (ctx) => drawStall(ctx, now),
-      foot: { x0: STALL.x - 0.9, y0: STALL.y - 0.1, x1: STALL.x + STALL.w + 0.1, y1: STALL.y + STALL.d + 0.1 },
-      cast: { kind: "blob", x: STALL.x + STALL.w / 2, y: STALL.y + STALL.d / 2, reach: 0.9, half: 20 },
+      still: "square|stall",
+      draw: (ctx) => t.marketStall(ctx, STALL.x, STALL.y, STALL.w, STALL.d, { stripe: "#d99a2f", pale: "#f6ecd6" }),
+      foot: { x0: STALL.x - 0.1, y0: STALL.y - 0.1, x1: STALL.x + STALL.w + 0.1, y1: STALL.y + STALL.d + 0.1 },
+      cast: { kind: "blob", x: STALL.x + STALL.w / 2, y: STALL.y + STALL.d / 2, reach: 1, half: 24 },
     },
-    { depth: OVEN.x + OVEN.y + OVEN.d, draw: drawOven, foot: { x0: OVEN.x - 0.15, y0: OVEN.y - 0.15, x1: OVEN.x + OVEN.w + 0.15, y1: OVEN.y + OVEN.d + 0.15 }, cast: { kind: "blob", x: OVEN.x + OVEN.w / 2, y: OVEN.y + OVEN.d / 2, reach: 0.9, half: 18 } },
+    { ...standing(SELLER_AT, box(SELLER_AT.x, SELLER_AT.y, 0.25, 0.14), 0.6, 8, seller), still: `square|seller|${now}` },
+    ...POLES.map((p, i) => standing(p, POLE_FEET[i]!, 1.1, 5, (ctx) => t.pole(ctx, p.x, p.y, POLE_H))),
+    ...ROPES.map(([from, to], i): Prop => ({
+      depth: Math.max(0.31, POLES[i]!.x + POLES[i]!.y + 0.01),
+      draw: (ctx) => t.bunting(ctx, from, to, ROPE_SAG, now, i * 2),
+      foot: POLE_FEET[i]!,
+      drop: BUNTING_STEP,
+      still: `square|rope${i}|${now}`,
+    })),
+    standing(BOARD_AT, { x0: BOARD_AT.x - 0.1, y0: BOARD_AT.y - 0.15, x1: BOARD_AT.x + 1.1, y1: BOARD_AT.y + 0.2 }, 0.7, 14, (ctx) => t.noticeBoard(ctx, BOARD_AT.x, BOARD_AT.y)),
+    cask(4.16, -0.8),
+    cask(4.2, -0.4),
+    basket(2.75, 0.68, "#d8472f"),
+    basket(3.1, 0.5, "#e9a13a"),
+    basket(3.46, 0.3, "#7fa83c"),
+    cask(0.35, -3.55),
+    basket(0.62, -3.15, "#d8b06a"),
+    standing({ x: -0.6, y: 3.3 }, box(-0.6, 3.3, 0.58, 0.2), 0.4, 12, (ctx) => t.seat(ctx, -0.6, 3.3, false)),
+    cask(-2.55, -1.5),
+  ];
+}
+
+const FIRE = "255,176,92";
+const LAMP = "255,206,128";
+
+export function squareGlows(night: number): { at: Pt; radius: number; alpha: number; rgb: string; squash: number }[] {
+  const glow = (at: Pt, radius: number, alpha: number, rgb = FIRE, squash = 1) => ({ at, radius, alpha: alpha * night, rgb, squash });
+  const pooled = (x: number, y: number, radius: number, alpha: number) => glow(iso(x, y), radius, alpha, FIRE, 0.5);
+  const lantern = (at: Pt, radius: number, halo: number, core: number) => [glow(at, radius, halo), glow(at, core, 0.95, LAMP)];
+  return [
+    pooled(0, 0, 215, 0.3),
+    pooled(1.5, 1.5, 120, 0.26),
+    pooled(OVEN_AT.x - 0.1, OVEN_AT.y + 1, 60, 0.45),
+    pooled(STALL.x + 0.4, STALL.y + 1.3, 70, 0.45),
+    ...lantern(iso(STALL.x + STALL.w / 2, STALL.y + STALL.d + 0.1, 34), 46, 0.42, 9),
+    // The basin is the one cool light, so the warm ones read warmer.
+    glow([0, -11], 50, 0.5, "120,214,240", 0.5),
+    ...ROPES.flatMap(([from, to]) => t.ropeLanterns(from, to, ROPE_SAG).flatMap((at) => lantern(at, 24, 0.5, 6))),
+    ...POLES.map((p) => pooled(p.x * 0.6, p.y * 0.6, 80, 0.26)),
   ];
 }

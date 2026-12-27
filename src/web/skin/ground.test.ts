@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GROUND_PIXELS, GroundBake, groundFrame } from "./ground";
+import { GROUND_PIXELS, GroundBake, groundFrame, Grounds } from "./ground";
 
 function fakeSurface() {
   const listeners = new Map<string, (event: { preventDefault(): void }) => void>();
@@ -72,6 +72,20 @@ describe("ground bake", () => {
     expect(created).toBe(1);
   });
 
+  test("its version moves on each repaint and only then", () => {
+    const fake = fakeSurface();
+    const bake = new GroundBake(() => fake.surface);
+    bake.ensure("a", () => {});
+    const first = bake.version;
+    bake.ensure("a", () => {});
+    expect(bake.version).toBe(first);
+    bake.ensure("b", () => {});
+    expect(bake.version).toBe(first + 1);
+    fake.fire("contextrestored");
+    bake.ensure("b", () => {});
+    expect(bake.version).toBe(first + 2);
+  });
+
   test("while the context is lost it hands back nothing so the caller can fall back", () => {
     const fake = fakeSurface();
     const bake = new GroundBake(() => fake.surface);
@@ -92,5 +106,47 @@ describe("groundFrame", () => {
       expect(frame.y + frame.height).toBeGreaterThanOrEqual(bounds.maxY - 1e-6);
       expect(frame.width * frame.scale).toBeCloseTo(GROUND_PIXELS.width);
     }
+  });
+});
+
+describe("the ground with its trees and without", () => {
+  const pair = () => {
+    const painted: string[] = [];
+    const waiting: (() => void)[] = [];
+    let created = 0;
+    const grounds = new Grounds(() => (created++, fakeSurface().surface), (run) => waiting.push(run));
+    return {
+      painted,
+      created: () => created,
+      draw: (key: string, trees: boolean) => grounds.ensure(key, trees, (_, wooded) => painted.push(`${key} ${wooded ? "wooded" : "bare"}`))!,
+      settle: () => waiting.splice(0).forEach((run) => run()),
+    };
+  };
+
+  test("the other one is painted once the map has drawn, so changing between them repaints neither", () => {
+    const { painted, draw, settle } = pair();
+    const bare = draw("a", false);
+    expect(painted).toEqual(["a bare"]);
+    settle();
+    expect(painted).toEqual(["a bare", "a wooded"]);
+    const wooded = draw("a", true);
+    expect(wooded.canvas).not.toBe(bare.canvas);
+    expect(draw("a", false)).toEqual(bare);
+    settle();
+    expect(painted).toHaveLength(2);
+  });
+
+  test("a layout replaced before its turn is never painted", () => {
+    const { painted, draw, settle } = pair();
+    draw("a", false);
+    draw("b", false);
+    settle();
+    expect(painted).toEqual(["a bare", "b bare", "b wooded"]);
+  });
+
+  test("sixty layout changes allocate two canvases", () => {
+    const { created, draw, settle } = pair();
+    for (let projects = 1; projects <= 60; projects++) draw(`layout-${projects}`, false), settle();
+    expect(created()).toBe(2);
   });
 });

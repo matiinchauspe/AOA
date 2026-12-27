@@ -1,7 +1,8 @@
 import type { Activity } from "../../model/activity";
 import type { Tool } from "./pose";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 /** A dark brown outline reads on grass, road and roof alike, where pure black looks cut out. */
 export const OUTLINE = "rgba(28,17,9,.62)";

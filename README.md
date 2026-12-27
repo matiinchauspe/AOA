@@ -6,14 +6,14 @@ Age of Agents draws your live coding-agent sessions as a village: each project i
 each agent is a villager working at it, waiting on you, or stalled. It is a local web app for
 one person running many agents at once, and it reads its sessions from the Tenaza daemon.
 
-The repo is the whole app: a Bun server and a React page with a canvas renderer. Its internal
-name is still `aldea`.
+The repo is the whole app: a Bun server and a React page whose village is drawn with PixiJS.
+Its internal name is still `aldea`.
 
 ## Stack
 
 - [Bun](https://bun.sh) serves the page, bundles it, and runs the tests.
-- React 19 for the panels; the village itself is drawn on a 2D canvas.
-- xterm.js for the in-page terminal, attached to tmux windows.
+- React 19 for the panels; the village itself is drawn with [PixiJS](https://pixijs.com) v8 on WebGL.
+- xterm.js for the in-page terminal, attached to tmux windows. It needs tmux 3.7 or later: an older one can crash, with every agent in it, while a terminal is open.
 - The `gh` CLI for commit counts, issues and pull requests.
 
 ## Run it locally
@@ -118,7 +118,7 @@ only need GitHub.
 - Every live session is a villager at its project's workshop, wearing that project's colour, so each project's agents read as one tribe. Zoomed out, an agent carries a banner in that colour and each workshop flies a flag in it.
 - An agent is named by its `ticket` label, or by a given name its session id always maps to when it has none (two sharing one add their id's head), and shows when it started, how long it has waited on you, or, while working, what it last did.
 - A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A Forge station's marks ride its pill on The Forge's plaque. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
-- Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop.
+- Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop. What you type goes to that agent's pane, even in a split window, so tmux's own keys (`C-b`) reach the program and not tmux.
 - The workshop panel puts first what needs you: agents (longest wait first), pull requests (ready, failing, running) with their checks, tickets, then where you left off, with older batons folded. Its actions are Resume, Delegate, Open and merge.
 - "Send to Fragua" appears only on pull requests of repos whose default branch has `.fragua/lock`. The check is cached for ten minutes, and a failed check keeps the last answer for a minute before asking again; the panel's Refresh repeats it. Sending a pull request checks the lock again and refuses where there is none.
 - Clicking The Forge lists its stations by urgency; a station, or a pill on The Forge's plate, opens that station, and "← The Forge" goes back to the list.

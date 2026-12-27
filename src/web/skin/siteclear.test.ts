@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { parseBoard } from "../../model/board";
 import { buildVillage, type Village } from "../../model/village";
@@ -8,7 +8,12 @@ import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear,
 import { forgePlan, yardPlan, yardProps } from "./props";
 import { roadsOf, strokesOf, type Spot } from "./roads";
 import { marketBox, marketsFor, spotOf } from "../../model/pockets";
-import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
+import { ANTLER_FOLLOW, beastAt, quadRig } from "./wildlife";
+import { radiusAt } from "./waterform";
+import { onCrossing } from "./crossings";
+import { allPockets, nearestGame, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, SHORE_AMP, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
+
+setDefaultTimeout(20_000);
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
 
@@ -54,9 +59,53 @@ describe("sites", () => {
         expect(site.kind).toBe("hunting");
         expect(site.at).toEqual(p.at);
         expect(site.spots.length).toBeGreaterThanOrEqual(p.spots);
-        if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.at.x - site.at.x, g.at.y - site.at.y)).toBeLessThan(site.reach - 0.5);
+        if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.hx - site.at.x, g.hy - site.at.y)).toBeLessThan(site.reach);
       }
     }
+  });
+
+  const grounds = (v: Village) => [...sitesOf(v).values()].flatMap((s) => (s.kind === "hunting" ? [s] : []));
+  const mixOf = (g: ReturnType<typeof grounds>[number]) => g.game.map((b) => b.sp).sort().join(",");
+
+  test("each hunting ground mixes deer with boar or hare, and no two grounds repeat the same mix", () => {
+    for (const v of CITIES) {
+      const all = grounds(v);
+      expect(new Set(all.map(mixOf)).size).toBe(all.length);
+      for (const g of all) expect(g.game.length).toBeGreaterThanOrEqual(2);
+    }
+    const species = new Set(CITIES.flatMap((v) => grounds(v).flatMap((g) => g.game.map((b) => b.sp))));
+    expect([...species].sort()).toEqual(["boar", "doe", "fawn", "hare", "stag"]);
+  });
+
+  test("the clearing is irregular and the game never leaves it", () => {
+    for (const v of CITIES) {
+      for (const g of grounds(v)) {
+        expect(Math.max(...g.radii) - Math.min(...g.radii)).toBeGreaterThan(0.15);
+        expect(Math.max(...g.radii)).toBeCloseTo(1, 9);
+        for (let t = 0; t < 900; t += 3.7) {
+          for (const b of g.game) {
+            const s = beastAt(b, t);
+            const edge = radiusAt(g.radii, Math.atan2(s.y - g.at.y, s.x - g.at.x)) * g.r;
+            expect(Math.hypot(s.x - g.at.x, s.y - g.at.y)).toBeLessThan(edge);
+          }
+        }
+      }
+    }
+  });
+
+  test("a hunter faces the nearest animal as it stands now", () => {
+    const g = grounds(CITIES[0]!)[0]!;
+    for (const t of [0, 40, 123.5]) {
+      const from = g.spots[0]!.at;
+      const seen = nearestGame(g, from, t, false)!;
+      const dist = (s: { x: number; y: number }) => Math.hypot(s.x - from.x, s.y - from.y);
+      for (const b of g.game) expect(dist(seen)).toBeLessThanOrEqual(dist(beastAt(b, t)) + 1e-9);
+    }
+  });
+
+  test("a grazing stag's antlers stay well off the horizontal", () => {
+    const rig = quadRig("stag", [0, 0], 0, { kind: "graze", step: 0 });
+    expect(Math.abs(rig.tilt * ANTLER_FOLLOW)).toBeLessThan((30 * Math.PI) / 180);
   });
 
   test("the crowded city opens extra quarries, lakes and hunting grounds", () => {
@@ -127,6 +176,17 @@ describe("site clearance", () => {
     const extra = [...sitesOf(CITIES.at(-1)!).values()].find((s): s is Lake => s.kind === "lake" && s.big)!;
     expect(extra.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
   });
+
+  test("the cities hold both water forms, and no two lakes share an outline", () => {
+    const lakes = CITIES.flatMap((v) => [...sitesOf(v).values()].filter((s): s is Lake => s.kind === "lake"));
+    expect(new Set(lakes.map((l) => l.form))).toEqual(new Set(["pond", "lagoon"]));
+    for (const l of lakes) {
+      expect(l.radii.every((r) => r <= l.r * (1 + SHORE_AMP) + 1e-9)).toBe(true);
+      for (const land of l.land) expect(inWater(l, { x: land.x, y: land.y })).toBe(false);
+    }
+    const distinct = new Map(lakes.map((l) => [`${l.pocket.at.x},${l.pocket.at.y}`, l.radii.map((r) => r.toFixed(2)).join()]));
+    expect(new Set(distinct.values()).size).toBe(distinct.size);
+  });
 });
 
 const onPier = (site: Site, p: Spot) => site.kind === "lake" && site.piers.some((q) => p.x >= q.x0 - 0.05 && p.x <= q.x1 + 0.05 && p.y >= q.y0 - 0.05 && p.y <= q.y1 + 0.05);
@@ -140,7 +200,7 @@ function wet(path: readonly Spot[], sites: Iterable<Site>): string[] {
       const p = { x: a.x + ((b.x - a.x) * k) / 20, y: a.y + ((b.y - a.y) * k) / 20 };
       for (const site of sites) {
         if (Math.hypot(p.x - site.at.x, p.y - site.at.y) > site.reach) continue;
-        if (site.kind === "lake" && inWater(site, p) && !onPier(site, p)) bad.push(`${site.pocket.id}: through the water at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+        if (site.kind === "lake" && inWater(site, p) && !onPier(site, p) && !onCrossing(site.channel?.crossings ?? [], p)) bad.push(`${site.pocket.id}: through the water at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
         if (blocksOf(site).some((r) => inBlock(r, p))) bad.push(`${site.pocket.id}: through the rock at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
       }
     }

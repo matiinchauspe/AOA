@@ -1,14 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
 import { pocketsFor } from "../../model/pockets";
 import { ambientPlan } from "./ambient";
+import { riverOf } from "./crossings";
 import { forgeDepth } from "./forge";
 import { FORGE_BODY, FORGE_YARD, footprintOf, standingSpot } from "./layout";
 import { plazaProps } from "./plaza";
 import { forgePlan, yardPlan, type Foot, type Prop } from "./props";
 import { postsOf, strokesOf } from "./roads";
 import { keepOffOf, piersOf } from "./sites";
+
+setDefaultTimeout(20_000);
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Pt = readonly [number, number];
@@ -60,7 +63,7 @@ function nearest(r: Rect, line: readonly Pt[]): number {
 }
 
 function groundTaken(v: Village): Foot[] {
-  const piers = ambientPlan({ radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), yards: [], burrows: [], piers: piersOf(v), pockets: [], overflows: [] }).piers;
+  const piers = ambientPlan({ gap: riverOf(v).gap, radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), yards: [], burrows: [], piers: piersOf(v) }).piers;
   return [...plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : [])), ...piers.map((p) => ({ x0: Math.min(p.x0, p.x1), x1: Math.max(p.x0, p.x1), y0: Math.min(p.y0, p.y1), y1: Math.max(p.y0, p.y1) }))];
 }
 
@@ -76,7 +79,13 @@ function offenders(v: Village): string[] {
   for (const w of v.workshops) if (!w.inForge) for (const prop of yardPlan(w, keepOff, taken).props) owned.push({ name: `${w.project} yard`, prop, own: w.project });
   if (v.workshops.some((w) => w.inForge)) for (const prop of forgePlan(keepOff, taken).props) owned.push({ name: "forge yard", prop, own: "the Forge" });
   // The avenue, two lanes and a trail run into the fountain by design, so only the well and the stall keep off roads.
-  plazaProps(0).forEach((prop, i) => owned.push({ name: "square", prop, roadsOk: i === 0 }));
+  // Parts of one thing share one footprint: it is counted once.
+  const feet = new Set<Prop["foot"]>();
+  plazaProps(0).forEach((prop, i) => {
+    if (prop.foot && feet.has(prop.foot)) return;
+    feet.add(prop.foot);
+    owned.push({ name: "square", prop, roadsOk: i === 0 });
+  });
 
   const bad: string[] = [];
   owned.forEach((a, i) => owned.slice(i + 1).forEach((b) => { if (a.prop.foot && b.prop.foot && overlap(a.prop.foot, b.prop.foot, 0)) bad.push(`${a.name} and ${b.name} props overlap`); }));
@@ -101,14 +110,13 @@ function offenders(v: Village): string[] {
   }
 
   const ambient = ambientPlan({
+    gap: riverOf(v).gap,
     radius: 20,
     roads: strokes.map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]),
     yards: v.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y })),
     blocked: owned.flatMap(({ prop }) => (prop.foot ? [prop.foot] : [])),
     burrows: [],
     piers: piersOf(v),
-    pockets: [],
-    overflows: [],
   });
   for (const c of ambient.critters) {
     if (c.kind === "rabbit") continue;

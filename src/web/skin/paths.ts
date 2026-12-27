@@ -1,5 +1,4 @@
 import { groveOf, marketBox, marketOf } from "../../model/pockets";
-import { OVEN, SELLER_AT, STALL, WELL_AT } from "./layout";
 import { bandRadius, inForgeBox, PLOT_BOX, scatterPlots, scatterSlot } from "../../model/scatter";
 
 export interface Spot {
@@ -36,11 +35,12 @@ const ROOM_BEYOND = 5;
 const JOIN_SLACK = 0.6;
 
 const PLAZA_ROOM = 0.8;
+/** Where lanes keep out on the Square. Held apart from where its furniture is drawn: redrawing it must not move a road. */
 const PLAZA_PROPS = [
-  { x0: STALL.x, y0: STALL.y, x1: STALL.x + STALL.w, y1: STALL.y + STALL.d },
-  { x0: OVEN.x, y0: OVEN.y, x1: OVEN.x + OVEN.w, y1: OVEN.y + OVEN.d },
-  { x0: WELL_AT.x - 0.6, y0: WELL_AT.y - 0.6, x1: WELL_AT.x + 0.6, y1: WELL_AT.y + 0.6 },
-  { x0: SELLER_AT.x - 0.4, y0: SELLER_AT.y - 0.4, x1: SELLER_AT.x + 0.4, y1: SELLER_AT.y + 0.4 },
+  { x0: -1.8, y0: 2.6, x1: -0.6, y1: 3.6 },
+  { x0: -1.0, y0: -4.0, x1: 0.0, y1: -3.2 },
+  { x0: -2.6, y0: -2.9, x1: -1.4, y1: -1.7 },
+  { x0: -2.75, y0: 3.0, x1: -1.95, y1: 3.8 },
 ];
 const onPlazaProp = (x: number, y: number) => PLAZA_PROPS.some((r) => x > r.x0 - PLAZA_ROOM && x < r.x1 + PLAZA_ROOM && y > r.y0 - PLAZA_ROOM && y < r.y1 + PLAZA_ROOM);
 

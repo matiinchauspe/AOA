@@ -318,7 +318,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .terminal-dot[data-state="waiting"] { background: var(--red); }
 .terminal-sub { flex: none; padding: 6px 12px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--mute); }
 /* Without min-height: 0 a flex child never shrinks below its content, so the terminal could not get smaller. */
-.terminal-body { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
+.terminal-body { flex: 1; min-height: 0; margin: 8px 12px; overflow: hidden; }
 .terminal-ended {
   position: absolute;
   inset: 0 0 45px;

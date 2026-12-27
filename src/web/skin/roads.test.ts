@@ -5,7 +5,7 @@ import { trailEnd } from "./roads";
 import { scatterIndexOf } from "../../model/scatter";
 import { nearestOn, pathFailures } from "./paths";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
-import { entrance, footprintOf, rimPoint } from "./layout";
+import { entrance, footprintOf, islandRadius, rimPoint } from "./layout";
 import { postsOf, roadsOf, signpostsOf, strokesOf } from "./roads";
 
 const village = (n: number): Village =>
@@ -14,11 +14,13 @@ const village = (n: number): Village =>
 const length = (path: { x: number; y: number }[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
 
 describe("roads", () => {
-  test("the avenue runs from the Town Square through the gate to the rim, and every workshop has a path to it", () => {
+  test("the avenue runs from the Town Square through the gate to the island's corner, and every workshop has a path from its front wall", () => {
     const v = village(12);
     const roads = roadsOf(v);
     expect(roads.avenue[0]).toEqual({ x: 0, y: 0 });
-    expect(roads.avenue.at(-1)).toEqual(rimPoint(v));
+    const corner = islandRadius(v);
+    expect(roads.avenue.at(-1)).toEqual({ x: corner, y: corner });
+    expect(roads.avenue).toContainEqual(rimPoint(v));
     const g = entrance(v);
     const pass = Math.min(...roads.avenue.map((p) => Math.hypot(p.x - g.x, p.y - g.y)));
     expect(pass).toBeLessThan(0.05);
@@ -27,7 +29,7 @@ describe("roads", () => {
     const links = roads.grass.map(([a]) => `${a.x},${a.y}`);
     for (const w of v.workshops) {
       if (w.inForge) continue;
-      const own = `${w.plot.x},${w.plot.y + 2.4}`;
+      const own = `${w.plot.x},${w.plot.y + footprintOf(w).d / 2}`;
       const link = `${w.plot.x},${w.plot.y + footprintOf(w).d / 2 + 0.4}`;
       expect(starts.includes(own) || links.includes(link), `workshop at ${w.plot.x},${w.plot.y}`).toBe(true);
     }
@@ -53,7 +55,7 @@ describe("roads", () => {
   test("every path runs from a door or another path's end to the Square or into another path, and never dies in the grass", () => {
     const v = village(40);
     const roads = roadsOf(v);
-    const doors = new Set(v.workshops.map((w) => `${w.plot.x},${w.plot.y + 2.4}`));
+    const doors = new Set(v.workshops.map((w) => `${w.plot.x},${w.plot.y + footprintOf(w).d / 2}`));
     const onLine = (line: readonly { x: number; y: number }[], p: { x: number; y: number }) => Math.hypot(p.x - nearestOn(line, p).x, p.y - nearestOn(line, p).y) < 0.05;
     expect(roads.lanes.length).toBeGreaterThan(10);
     for (const lane of roads.lanes) {
@@ -113,7 +115,7 @@ describe("roads", () => {
     const large = roadsOf(village(40));
     const key = (lane: { x: number; y: number }[]) => lane.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(";");
     const inLarge = new Set(large.lanes.map(key));
-    const inSmall = small.lanes.filter((l) => scatterIndexOf({ x: l[0]!.x, y: l[0]!.y - 2.4 }) >= 0 && !key(l).includes("NaN"));
+    const inSmall = small.lanes.filter((l) => scatterIndexOf({ x: l[1]!.x, y: l[1]!.y - 2.4 }) >= 0 && !key(l).includes("NaN"));
     expect(inSmall.length).toBeGreaterThan(0);
     for (const lane of inSmall) {
       const [a] = lane;

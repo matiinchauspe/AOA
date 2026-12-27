@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Board } from "../model/board";
+import { parseMemory, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, rememberGathering, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 import type { Snapshot } from "./workshop";
 
@@ -14,7 +15,7 @@ export type VillageMessage =
 const SPAWN_TTL_MS = 10 * 60_000;
 
 export interface WorldOptions {
-  /** Holds `talleres.toml` and the remembered plots (`ALDEA_HOME`). Without it the world has no sheet and remembers nothing. */
+  /** `ALDEA_HOME`: sheet, plots and memory. Without it nothing is remembered. */
   home?: string;
   commitCount?: CommitCounter;
   /** A count grows slowly, and each costs a GraphQL call per repo. */
@@ -32,11 +33,22 @@ export interface WorldOptions {
 /** Tenaza's bucket for a session with no label and no known directory. */
 const NO_PROJECT = "(sin proyecto)";
 
+function readText(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /** A path project that is not a git root is a session outside any repo; a label is taken as a project. */
 function outsideRepo(project: string): boolean {
   if (project === NO_PROJECT) return true;
   return project.startsWith("/") && !existsSync(join(project, ".git"));
 }
+
+/** The file is rewritten at most this often: every tool call of every session moves a last-activity stamp. */
+const MEMORY_SAVE_MS = 5_000;
 
 function readSlots(file: string): SlotBook {
   try {
@@ -58,6 +70,10 @@ export function createWorld(options: WorldOptions) {
   const { home, commitCount, resolveRepo, onChange } = options;
   const slotsFile = home === undefined ? undefined : join(home, "plots.json");
   let slots: SlotBook = slotsFile === undefined ? {} : readSlots(slotsFile);
+  const memoryFile = home === undefined ? undefined : join(home, "memory.json");
+  let memory: Memory = parseMemory(memoryFile === undefined ? undefined : readText(memoryFile));
+  let unsaved = false;
+  let saving: ReturnType<typeof setTimeout> | undefined;
   const commits: Record<string, number> = {};
   let repos: Record<string, string> = {};
   let board: Board | undefined;
@@ -67,6 +83,35 @@ export function createWorld(options: WorldOptions) {
   let spawns: { spawn: Spawn; at: number }[] = [];
   let gathering: Pick<Sources, "activities" | "spots" | "trades"> = {};
   let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
+
+  function saveMemory() {
+    clearTimeout(saving);
+    saving = undefined;
+    if (!unsaved || memoryFile === undefined || home === undefined) return;
+    unsaved = false;
+    try {
+      mkdirSync(home, { recursive: true });
+      // Renamed into place, so a crash mid-write never leaves half a file to start fresh from.
+      writeFileSync(`${memoryFile}.tmp`, JSON.stringify(memory));
+      renameSync(`${memoryFile}.tmp`, memoryFile);
+    } catch {
+      // The village still shows what it remembers; only the next run loses it.
+    }
+  }
+
+  function remember(village: Village, sessions: Board["sessions"], outside: ReadonlySet<string>, wasHere: Village | undefined) {
+    const at = now();
+    const before = memory;
+    memory = withTrips(memory, tripsBetween(wasHere?.apprentices, village.apprentices), at);
+    memory = seenSessions(memory, sessions, (s) => (outside.has(s.project) ? undefined : (sheetKey(s.project, sheet) ?? s.project)));
+    memory = seenWorkshops(memory, village.workshops.map((w) => w.project), at);
+    if (memory !== before) {
+      unsaved = true;
+      saving ??= setTimeout(saveMemory, MEMORY_SAVE_MS);
+      saving.unref?.();
+    }
+    village.memory = viewOf(memory, village.workshops.map((w) => w.project), at);
+  }
 
   function loadSheet() {
     if (home === undefined) return;
@@ -95,6 +140,7 @@ export function createWorld(options: WorldOptions) {
     const sources: Sources = { sheet, slots, commits, repos, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
     const village = buildVillage(board, sources);
     gathering = rememberGathering(village);
+    if (memoryFile !== undefined) remember(village, board.sessions, outside, latest?.village);
     const wanted = village.workshops.map((w) => ({ project: w.project, forge: sheet.get(w.project)?.forge ?? false }));
     const next = assignSlots(slots, wanted);
     if (Object.keys(next).length !== Object.keys(slots).length) {
@@ -221,6 +267,7 @@ export function createWorld(options: WorldOptions) {
     stop() {
       clearInterval(poll);
       watcher?.close();
+      saveMemory();
     },
   };
 }

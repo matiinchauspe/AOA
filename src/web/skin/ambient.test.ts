@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, butterfliesOf, drawButterflies, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
-import type { Pt } from "./iso";
+import { ambientPlan, butterfliesAt, butterfliesOf, critterAt, flockAt, nearRoad, pierProps, type Ambient } from "./ambient";
+import { iso, type Pt } from "./iso";
+import { riverOf } from "./crossings";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
-import { allPockets, fireflySites, piersOf } from "./sites";
+import { allPockets, piersOf, sitesOf } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -34,12 +35,12 @@ function planOf(village: Village) {
   const scenery = sceneryPlan(radius, clear, roads, sites, village.workshops.length);
   const yards = village.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
   const input = {
+    gap: riverOf(village).gap,
     radius,
     roads,
     yards,
     burrows: scenery.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
     piers: piersOf(village),
-    ...fireflySites(village),
   };
   return { input, plan: ambientPlan(input) };
 }
@@ -104,45 +105,6 @@ describe("the critters", () => {
   });
 });
 
-describe("the fireflies", () => {
-  const { plan } = planOf(city(15, 300));
-
-  test("gather over every site, and in a bigger swarm over each new one", () => {
-    const { pockets, overflows } = fireflySites(city(15, 300));
-    expect(plan.fireflies.length).toBe(pockets.length * 5 + overflows.length * 6);
-  });
-
-  test("are the same on every call, so a reload keeps each one where the clock puts it", () => {
-    expect(planOf(city(15, 300)).plan.fireflies).toEqual(plan.fireflies);
-    expect(fireflyAt(plan.fireflies[0]!, 812.3)).toEqual(fireflyAt(plan.fireflies[0]!, 812.3));
-  });
-
-  test("drift around their home without leaving it, and float above the grass", () => {
-    for (const f of plan.fireflies) {
-      for (let t = 0; t < 120; t += 0.25) {
-        const at = fireflyAt(f, t);
-        expect(Math.abs(at.x - f.hx)).toBeLessThanOrEqual(0.8 + 1e-9);
-        expect(Math.abs(at.y - f.hy)).toBeLessThanOrEqual(0.8 + 1e-9);
-        expect(at.z).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  test("blink: each one goes dark for part of every cycle and glows for the rest", () => {
-    for (const f of plan.fireflies.slice(0, 8)) {
-      let dark = 0;
-      let bright = 0;
-      for (let t = 0; t < 2.75; t += 0.01) {
-        const { k } = fireflyAt(f, t);
-        if (k < 0.25) dark++;
-        if (k > 0.75) bright++;
-      }
-      expect(dark).toBeGreaterThan(0);
-      expect(bright).toBeGreaterThan(0);
-    }
-  });
-});
-
 describe("the piers", () => {
   function offenders(plan: Ambient, village: Village, roads: Parameters<typeof nearRoad>[1]): string[] {
     const bad: string[] = [];
@@ -171,6 +133,39 @@ describe("the piers", () => {
       expect(offenders(plan, village, input.roads)).toEqual([]);
     }
   });
+
+  const served = [3, 6, 15, 25, 40, 60, 90].flatMap((n) => [...sitesOf(city(n, 300)).values()].flatMap((s) => (s.kind === "lake" && s.channel ? [{ ...s, channel: s.channel }] : [])));
+
+  test("a site the river serves keeps the number of spots its pond had", () => {
+    expect(served.length).toBeGreaterThan(0);
+    for (const site of served) expect(site.spots).toHaveLength(site.pocket.spots);
+  });
+
+  test("a pier in the river ends over the water, well short of the other bank", () => {
+    for (const { channel, piers } of served) {
+      const [root, end] = piers[0]!.line!;
+      const { river, bend } = channel;
+      expect(river.gap(root)).toBeGreaterThan(0);
+      expect(river.gap(end)).toBeLessThan(0);
+      const length = Math.hypot(end.x - root.x, end.y - root.y);
+      const onward = Array.from({ length: 60 }, (_, k) => length + k * 0.05).find((d) => river.gap({ x: root.x + ((end.x - root.x) / length) * d, y: root.y + ((end.y - root.y) / length) * d }) > 0) ?? Infinity;
+      expect(onward - length).toBeGreaterThan(river.line[bend.index]!.half * 0.6);
+    }
+  });
+
+  test("a turned pier is drawn along its own line", () => {
+    const [root, end] = [{ x: 0, y: 0 }, { x: 1.2, y: 1.6 }];
+    const points: Pt[] = [];
+    const put = (x: number, y: number) => points.push([x, y]);
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (_, key) => (key === "moveTo" || key === "lineTo" ? put : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const plan = { piers: [{ x0: -0.25, y0: -0.25, x1: 1.45, y1: 1.85, long: false, line: [root, end] }] } as unknown as Ambient;
+    for (const prop of pierProps(plan, () => true)) prop.draw(ctx);
+    const [[ax, ay], [bx, by]] = [iso(root.x, root.y), iso(end.x, end.y)];
+    const off = points.map(([x, y]) => ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / Math.hypot(bx - ax, by - ay));
+    expect(points.length).toBeGreaterThan(0);
+    // Half a deck, a post and the shadow.
+    for (const d of off) expect(Math.abs(d)).toBeLessThan(18);
+  });
 });
 
 describe("butterflies", () => {
@@ -188,11 +183,7 @@ describe("butterflies", () => {
 
   test("they fly by day only", () => {
     const bugs = butterfliesOf(city(3, 500));
-    let calls = 0;
-    const ctx = new Proxy({}, { get: (_, key) => (typeof key === "string" && /^[a-z]/.test(key) && !["fillStyle"].includes(key) ? () => calls++ : undefined), set: () => true }) as unknown as CanvasRenderingContext2D;
-    drawButterflies(ctx, bugs, 10, 0.8, () => true);
-    expect(calls).toBe(0);
-    drawButterflies(ctx, bugs, 10, 0, () => true);
-    expect(calls).toBeGreaterThan(0);
+    expect(butterfliesAt(bugs, 10, 0.8, () => true)).toHaveLength(0);
+    expect(butterfliesAt(bugs, 10, 0, () => true).length).toBeGreaterThan(0);
   });
 });

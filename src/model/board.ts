@@ -22,8 +22,10 @@ export interface BoardSession {
   lastTool?: { name: string; ts: string };
   /** The last shell or MCP action: the only place a Bash command is visible. */
   lastSignal?: { kind: "shell" | "mcp"; tool: string; command?: string };
-  /** A subagent's is its parent's; a session outside tmux has none. */
+  /** A subagent's is its parent's. */
   tmux?: TmuxPane;
+  /** Tenaza knows the terminal it runs in, and it is not tmux. */
+  outsideTmux?: true;
 }
 
 /** The board carries no state, so these two numbers are what turn its timestamps into one. */
@@ -64,6 +66,11 @@ function parseTmux(value: unknown): TmuxPane | undefined {
   return typeof pane === "string" && typeof socket === "string" ? { pane, socket } : undefined;
 }
 
+function parseOutsideTmux({ tmux, terminalReach, terminalAppLabel }: Record<string, unknown>): true | undefined {
+  if (parseTmux(tmux) || terminalAppLabel === "tmux") return undefined;
+  return terminalReach === "exact" || terminalReach === "app" ? true : undefined;
+}
+
 export function parseBoard(value: unknown): Board | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const sessions = (value as { sessions?: unknown }).sessions;
@@ -88,6 +95,7 @@ export function parseBoard(value: unknown): Board | undefined {
       lastTool: parseLastTool(s.lastTool),
       lastSignal: parseLastSignal(s.lastSignal),
       tmux: parseTmux(s.tmux),
+      outsideTmux: parseOutsideTmux(s),
     });
   }
   return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };

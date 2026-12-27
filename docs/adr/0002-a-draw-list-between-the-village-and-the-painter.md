@@ -1,0 +1,3 @@
+# A draw list between the village and the painter
+
+The map is two layers. A pure function turns the village's state into a draw list: what to draw, where, in what state, and whether each item is information or decoration, with the step at which decoration drops. Pixi only paints that list. The rules that matter live in the pure layer and are unit-tested without a browser: information never drops, decoration drops in order, and the pace stays 30 or 120 fps. The painter is checked by screenshots in a real browser. This trades a new seam to design for tests that survive any renderer; the recorder-context tests of the Canvas painters could not survive the port.

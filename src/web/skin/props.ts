@@ -1,20 +1,29 @@
 import type { Workshop } from "../../model/village";
-import { ellipse, fp, seg, solid } from "./buildings";
+import { ellipse, seg, solid } from "./buildings";
+import { looseStone } from "./crag";
+import { keptProps } from "./keptprops";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { bale, bench, chopBlock, flowerbed, haystack, ladderRack, millstone, sacks, sapling, stall, stonePile, trough, washLine } from "./goods";
 import { FORGE_BODY, footprintOf, styleFor } from "./layout";
-import type { BlobCaster } from "./shadows";
+import type { BlobCaster, Caster } from "./shadows";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
+
+export const LEAF = ["#2f6127", "#3b7631", "#4a8a3c", "#5c9c48"];
 
 export interface Prop {
   depth: number;
   draw(ctx: Ctx): void;
   /** Where its shadow starts and how far the sun throws it; props without one cast none. */
-  cast?: BlobCaster;
+  cast?: Caster;
   /** The ground it covers in tiles, so a test can keep it off roads, walls and people. */
   foot?: { x0: number; y0: number; x1: number; y1: number };
+  /** The quality step that leaves it out. Without one it is information, drawn at every step. */
+  drop?: 2 | 4;
+  /** Names everything the painter reads: while it holds, the drawing is kept and the painter is not run. */
+  still?: string;
 }
 
 /** A road segment and how far its stroke reaches from the centreline, in tiles. */
@@ -117,13 +126,18 @@ export function woodpile(ctx: Ctx, x: number, y: number) {
   }
 }
 
-function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
+function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean, lean = 0) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py, 9 * s, 3.5 * s, "rgba(20,30,10,.28)");
-  ellipse(ctx, px + 2 * s, py - 5 * s, 7 * s, 5.5 * s, "#2f6127");
-  ellipse(ctx, px - 3 * s, py - 6 * s, 6 * s, 5 * s, "#3b7631");
-  ellipse(ctx, px + 1 * s, py - 9 * s, 5.5 * s, 4.5 * s, "#4a8a3c");
+  if (lean !== 0) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(lean);
+    ctx.translate(-px, -py);
+  }
+  for (let k = 0; k < 4; k++) ellipse(ctx, px + (k - 1.5) * 5 * s, py - (4 + (k % 2) * 3) * s, 7 * s, 5.5 * s, LEAF[(k + 1) % 4]!);
   if (berries) for (let i = 0; i < 4; i++) ellipse(ctx, px + (noise(i + x) - 0.5) * 10 * s, py - 5 * s - noise(i * 2 + y) * 6 * s, 1.2, 1.2, "#e8506a");
+  if (lean !== 0) ctx.restore();
 }
 
 export function cart(ctx: Ctx, x: number, y: number) {
@@ -154,11 +168,6 @@ function stump(ctx: Ctx, x: number, y: number) {
   ctx.fillStyle = "#6b4426";
   ctx.fillRect(px - 4.5, py - 6, 9, 6);
   ellipse(ctx, px, py - 6, 4.5, 2.2, "#d9b27a");
-}
-
-function boulder(ctx: Ctx, x: number, y: number) {
-  solid(ctx, x - 0.3, y - 0.25, 0, 0.6, 0.5, 11, "#8f8a80");
-  solid(ctx, x - 0.15, y - 0.1, 11, 0.3, 0.25, 5, "#a39e94");
 }
 
 function fence(ctx: Ctx, a: Pt, b: Pt) {
@@ -362,34 +371,6 @@ export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   return plan;
 }
 
-function disc(ctx: Ctx, cx: number, cy: number, r: number, fill: string) {
-  const pts: Pt[] = Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
-  fp(ctx, pts, fill);
-}
-
-function field(ctx: Ctx, x: number, y: number, w: number, d: number, ripe: boolean) {
-  fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], "#7d5e36");
-  ctx.lineCap = "round";
-  for (let i = 0.18; i < w; i += 0.3) {
-    ctx.strokeStyle = "#5f4426";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    seg(ctx, iso(x + i, y + 0.15), iso(x + i, y + d - 0.15));
-    ctx.stroke();
-    ctx.strokeStyle = ripe ? "#d1b24c" : "#8fb14a";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    seg(ctx, iso(x + i, y + 0.15, 2), iso(x + i, y + d - 0.15, 2));
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  fence(ctx, [x - 0.2, y - 0.2], [x + w + 0.2, y - 0.2]);
-  fence(ctx, [x - 0.2, y - 0.2], [x - 0.2, y + d + 0.2]);
-  fence(ctx, [x - 0.2, y + d + 0.2], [x + w + 0.2, y + d + 0.2]);
-  fence(ctx, [x + w + 0.2, y - 0.2], [x + w + 0.2, y + d + 0.2]);
-}
-
 export type SceneryKind = "field" | "stump" | "boulder" | "bush";
 
 export interface Scenery {
@@ -459,83 +440,19 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   return placed;
 }
 
-export function sceneryProp(item: Scenery, index: number): Prop {
+function looseBoulder(x: number, y: number, index: number): Prop {
+  const sheet = looseStone({ x, y }, index);
+  return { depth: x + y, draw: (ctx) => sheet.draw(ctx), cast: casting(x, y, 0.4, 9) };
+}
+
+/** Never a field: `fieldProps` draws those. */
+export function sceneryProp(item: Scenery, index: number, lean = 0): Prop {
   const { kind, x, y } = item;
+  if (kind === "boulder") return keptProps(item, `boulder|${x},${y}|${index}`, () => [looseBoulder(x, y, index)])[0]!;
   const draw = (ctx: Ctx) => {
-    if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
-    else if (kind === "stump") stump(ctx, x, y);
-    else if (kind === "boulder") boulder(ctx, x, y);
-    else drawBush(ctx, x, y, 1, index % 3 === 0);
+    if (kind === "stump") stump(ctx, x, y);
+    else drawBush(ctx, x, y, 1, index % 3 === 0, lean);
   };
-  const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
-  return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
-}
-
-export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: number) {
-  disc(ctx, at.x, at.y, half, "#a08c62");
-  disc(ctx, at.x, at.y, half * 0.66, "#b09b6e");
-}
-
-const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });
-/** Taller than the ridge, so the guy ropes and the flap count too. */
-const TENT_PICK_H = 48;
-
-export function campOutline(at: { x: number; y: number }): Pt[] {
-  const { x, y, w, d } = tentOf(at);
-  const h = TENT_PICK_H;
-  return [iso(x, y, h), iso(x + w, y, h), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, h)];
-}
-
-export function campProps(at: { x: number; y: number }, now: number): Prop[] {
-  const tent = tentOf(at);
-  const fire = { x: at.x + 0.8, y: at.y + 0.6 };
-  const tentDraw = (ctx: Ctx) => {
-    const { x, y, w, d } = tent;
-    const r1 = iso(x, y + d / 2, 40);
-    const r2 = iso(x + w, y + d / 2, 40);
-    fp(ctx, [iso(x + w, y), iso(x + w, y + d), r2], "#9c7a4b", "rgba(40,25,10,.5)");
-    fp(ctx, [iso(x, y + d), iso(x + w, y + d), r2, r1], "#d9b98a", "rgba(40,25,10,.5)");
-    ctx.save();
-    ctx.beginPath();
-    for (const p of [iso(x, y + d), iso(x + w, y + d), r2, r1]) ctx.lineTo(p[0], p[1]);
-    ctx.closePath();
-    ctx.clip();
-    ctx.strokeStyle = "rgba(170,70,40,.45)";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    for (let i = 0.3; i < w; i += 0.6) seg(ctx, iso(x + i, y + d), iso(x + i, y + d / 2, 40));
-    ctx.stroke();
-    ctx.restore();
-    fp(ctx, [iso(x + w / 2 - 0.35, y + d), iso(x + w / 2 + 0.35, y + d), iso(x + w / 2, y + d * 0.6, 30)], "#3b2616");
-    ctx.strokeStyle = "#5b3a1e";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    seg(ctx, r1, [r1[0] - 6, r1[1] - 8]);
-    seg(ctx, r2, [r2[0] + 6, r2[1] - 8]);
-    ctx.stroke();
-  };
-  const fireDraw = (ctx: Ctx) => {
-    const [fx, fy] = iso(fire.x, fire.y);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ellipse(ctx, fx + Math.cos(a) * 13, fy + Math.sin(a) * 6.5, 4, 2.4, "#7d756b");
-    }
-    ctx.fillStyle = "#4a2f1b";
-    ctx.fillRect(fx - 9, fy - 3, 18, 3);
-    for (let i = 0; i < 3; i++) {
-      const h = 12 + Math.sin(now / 90 + i * 2) * 4;
-      ctx.beginPath();
-      ctx.moveTo(fx - 7 + i * 5, fy);
-      ctx.quadraticCurveTo(fx - 5 + i * 5, fy - h * 0.6, fx - 3.5 + i * 5, fy - h);
-      ctx.quadraticCurveTo(fx - 2 + i * 5, fy - h * 0.5, fx + i * 5, fy);
-      ctx.fillStyle = i === 1 ? "#ffd35a" : "#ff8a1f";
-      ctx.fill();
-    }
-  };
-  return [
-    { depth: tent.x + tent.y + 0.6, draw: tentDraw },
-    { depth: fire.x + fire.y, draw: fireDraw },
-    { depth: at.x + at.y + 1.2, draw: (ctx) => crate(ctx, at.x - 0.2, at.y + 1.8) },
-    { depth: at.x + at.y + 1.6, draw: (ctx) => woodpile(ctx, at.x + 1.8, at.y - 0.4) },
-  ];
+  const cast = kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
+  return { depth: x + y, draw, cast };
 }

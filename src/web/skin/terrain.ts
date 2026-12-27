@@ -1,30 +1,47 @@
 import { sitesInUse, spotOf, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
+import type { Draw2D } from "./draw2d";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
-import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
+import { FORGE_BODY, footprintOf, islandRadius, keepClear, SOIL_DEPTH, type Footprint } from "./layout";
 import { byLayout } from "./layoutKey";
-import { sceneryPlan, type Scenery } from "./props";
+import { LEAF, sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
-import { shoreAt, sitesOf, type Ground, type Lake, type Quarry } from "./sites";
+import { crossingsOf, riverOf } from "./crossings";
+import { paintRiver } from "./paintriver";
+import { BANK } from "./river";
+import { paintLake } from "./paintwater";
+import { quarryEdge } from "./rockfloor";
+import { sitesOf, type Ground, type Quarry } from "./sites";
+import { radiusAt } from "./waterform";
 
-const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
-const LEAF = ["#2f6127", "#3b7631", "#4a8a3c", "#5c9c48"];
 const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
 
 type Ctx = CanvasRenderingContext2D;
 
-function ellipse(ctx: Ctx, p: Pt, rx: number, ry: number, fill: string) {
+function ellipse(ctx: Draw2D, p: Pt, rx: number, ry: number, fill: string) {
   ctx.beginPath();
   ctx.ellipse(p[0], p[1], rx, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function polygon(ctx: Ctx, pts: Pt[], fill: string | CanvasGradient, stroke?: string, lw = 1) {
+/** A redraw pays per fill, not per shape. */
+function ellipses(ctx: Draw2D, list: number[][], fill: string) {
+  if (!list.length) return;
+  ctx.beginPath();
+  for (const [x, y, rx, ry] of list) {
+    ctx.ellipse(x!, y!, rx!, ry!, 0, 0, Math.PI * 2);
+    ctx.closePath();
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function polygon(ctx: Draw2D, pts: Pt[], fill: string | CanvasGradient, stroke?: string, lw = 1) {
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.closePath();
@@ -45,46 +62,213 @@ function distToSegment(px: number, py: number, a: Pt, b: Pt): number {
   return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
 }
 
-function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
-  const [px, py] = iso(x, y);
+const TRUNK = "#5a3b24";
+
+function oak(ctx: Draw2D, px: number, py: number, size: number, seed: number) {
+  const th = 20 * size;
+  polygon(ctx, [[px - 3, py], [px + 3, py], [px + 2, py - th], [px - 2, py - th]], TRUNK);
+  ctx.strokeStyle = TRUNK;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(px + 2, py, 12 * size, 5 * size, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(20,30,10,.25)";
-  ctx.fill();
-  ctx.fillStyle = "#5a3b24";
-  ctx.fillRect(px - 2 * size, py - 12 * size, 4 * size, 12 * size);
-  if (kind % 2 === 0) {
-    for (let i = 0; i < 3; i++) {
-      const w = (15 - i * 3.4) * size;
-      const base = py - (8 + i * 11) * size;
-      polygon(ctx, [[px - w, base], [px + w, base], [px, base - 22 * size]], i % 2 ? "#2f6a35" : "#27582b");
-    }
-  } else {
-    for (let i = 0; i < LEAF.length; i++) {
-      ellipse(ctx, [px + (i % 2 ? 5 : -5) * size, py - (22 + i * 4) * size], (12 - i) * size, (10 - i * 0.7) * size, LEAF[i]!);
-    }
+  ctx.moveTo(px, py - th + 6);
+  ctx.lineTo(px - 7 * size, py - th - 3);
+  ctx.stroke();
+  const blobs: Pt[] = [];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + noise(seed + k);
+    blobs.push([px + Math.cos(a) * 11 * size * (k ? 1 : 0), py - th + 4 - Math.sin(a) * 8 * size - 14 * size * (k ? 0.9 : 1.15)]);
+  }
+  ellipses(ctx, blobs.map(([bx, by]) => [bx, by + 2, 15 * size, 11.5 * size]), "rgba(0,0,0,.2)");
+  for (let tone = 0; tone < 3; tone++) {
+    const group = blobs.filter((_, k) => (k + seed) % 3 === tone);
+    ellipses(ctx, group.map(([bx, by]) => [bx, by, 14.5 * size, 11 * size]), LEAF[tone]!);
+  }
+  ellipses(ctx, blobs.map(([bx, by]) => [bx - 4 * size, by - 4 * size, 7 * size, 5 * size]), LEAF[3]!);
+  if (noise(seed + 5) > 0.7) {
+    for (let k = 0; k < 4; k++) ellipse(ctx, [px + (noise(seed + k) - 0.5) * 22 * size, py - th + 4 - 18 * size - noise(seed + 7 + k) * 12], 1.4, 1.4, "#f29bb5");
   }
 }
 
-export function paintSoil(ctx: Ctx, R: number): void {
-  const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
-  polygon(ctx, [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], "#6a4a2e");
-  polygon(ctx, [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], "#4f361f");
-  ctx.strokeStyle = "rgba(0,0,0,.18)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let s = 10; s < SOIL_DEPTH; s += 9) {
-    ctx.moveTo(a[0], a[1] + s);
-    ctx.lineTo(b[0], b[1] + s);
-    ctx.lineTo(c[0], c[1] + s);
+function pine(ctx: Draw2D, px: number, py: number, size: number) {
+  const th = 8 * size;
+  polygon(ctx, [[px - 2, py], [px + 2, py], [px + 1.5, py - th], [px - 1.5, py - th]], TRUNK);
+  for (let k = 0; k < 4; k++) {
+    const w = (15 - k * 2.8) * size;
+    const base = py - th + 2 - k * 11 * size;
+    polygon(ctx, [[px - w, base + 2], [px + w, base + 2], [px, base - 22 * size]], k % 2 ? "#2f6a35" : "#27582b", "rgba(0,0,0,.2)");
+    polygon(ctx, [[px, base - 22 * size], [px + w, base + 2], [px + w * 0.35, base + 2], [px, base - 12 * size]], "rgba(0,0,0,.14)");
   }
+}
+
+const isOak = ({ kind }: Tree) => kind % 2 === 1;
+
+export function treeShade(ctx: Draw2D, tree: Tree) {
+  const [px, py] = iso(tree.x, tree.y);
+  ellipse(ctx, [px + 2, py], (isOak(tree) ? 16 : 12) * tree.size, 5 * tree.size, "rgba(20,30,10,.25)");
+}
+
+export function treeBody(ctx: Draw2D, tree: Tree) {
+  const { x, y, size } = tree;
+  const [px, py] = iso(x, y);
+  if (isOak(tree)) oak(ctx, px, py, size, Math.abs(Math.round(x * 31 + y * 17)));
+  else pine(ctx, px, py, size);
+}
+
+export function tree(ctx: Draw2D, x: number, y: number, size: number, kind: number) {
+  treeShade(ctx, { x, y, size, kind });
+  treeBody(ctx, { x, y, size, kind });
+}
+
+export function soilOf(R: number): { faces: { pts: Pt[]; fill: string }[]; strata: Pt[][] } {
+  const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
+  const strata: Pt[][] = [];
+  for (let s = 10; s < SOIL_DEPTH; s += 9) strata.push([[a[0], a[1] + s], [b[0], b[1] + s], [c[0], c[1] + s]]);
+  return {
+    faces: [
+      { pts: [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], fill: "#6a4a2e" },
+      { pts: [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], fill: "#4f361f" },
+    ],
+    strata,
+  };
+}
+
+export const STRATA = { color: "rgba(0,0,0,.18)", width: 2 };
+
+export function paintSoil(ctx: Ctx, R: number): void {
+  const { faces, strata } = soilOf(R);
+  for (const face of faces) polygon(ctx, face.pts, face.fill);
+  ctx.strokeStyle = STRATA.color;
+  ctx.lineWidth = STRATA.width;
+  ctx.beginPath();
+  for (const line of strata) line.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.stroke();
 }
 
- /**
+export type PatchKind = "sunlit" | "shade" | "earth" | "gravel";
+
+/** Position and radii in iso pixels. */
+export interface Patch {
+  kind: PatchKind;
+  at: Pt;
+  rx: number;
+  ry: number;
+}
+
+export interface Pebble {
+  at: Pt;
+  r: number;
+  tone: number;
+}
+
+export interface Blade {
+  at: Pt;
+  tip: Pt;
+  tone: number;
+}
+
+export interface FlowerDot {
+  at: Pt;
+  tone: number;
+}
+
+export interface GroundTexture {
+  patches: Patch[];
+  pebbles: Pebble[];
+  /** Blades, stones and dots are baked into the ground: no per-frame cost, so no quality step drops them. */
+  blades: Blade[];
+  stones: Pebble[];
+  dots: FlowerDot[];
+}
+
+const BLADE_TONES = ["#5a8636", "#86b558", "#6c9a42", "#9bc067"];
+const DOT_TONES = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff"];
+
+export const PATCH_TONES: Record<PatchKind, { rgb: string; alpha: number }> = {
+  sunlit: { rgb: "176,204,104", alpha: 0.28 },
+  shade: { rgb: "46,86,30", alpha: 0.26 },
+  earth: { rgb: "139,107,68", alpha: 0.55 },
+  gravel: { rgb: "160,152,134", alpha: 0.5 },
+};
+
+const textures = new Map<number, GroundTexture>();
+
+/** Tones are blots with radial falloff, never cells: a grid of tinted tiles reads as squares. */
+export function groundTexture(R: number): GroundTexture {
+  const cached = textures.get(R);
+  if (cached) return cached;
+  const area = (2 * R * 2 * R) / 1600;
+  const at = (seed: number): Pt => iso((noise(seed) * 2 - 1) * R, (noise(seed * 1.37 + 9) * 2 - 1) * R);
+  const patches: Patch[] = [];
+  const pebbles: Pebble[] = [];
+  for (let i = 0; i < 30 * area; i++) {
+    const rx = 140 + noise(i + 12500) * 240;
+    patches.push({ kind: i % 2 ? "shade" : "sunlit", at: at(i + 12000), rx, ry: rx * 0.5 });
+  }
+  for (let i = 0; i < 40 * area; i++) {
+    const rx = 30 + noise(i + 13500) * 60;
+    const p = at(i + 13000);
+    patches.push({ kind: "earth", at: p, rx, ry: rx * 0.5 });
+    if (noise(i + 13700) < 0.5) pebbles.push({ at: [p[0] + rx * 0.55, p[1] + rx * 0.12], r: 1.6 + noise(i + 13800) * 1.6, tone: i % 3 });
+  }
+  for (let i = 0; i < 22 * area; i++) {
+    const rx = 18 + noise(i + 14500) * 30;
+    const [px, py] = at(i + 14000);
+    patches.push({ kind: "gravel", at: [px, py], rx, ry: rx * 0.5 });
+    for (let k = 0; k < 3 + noise(i + 14600) * 5; k++) {
+      pebbles.push({ at: [px + (noise(i * 7 + k + 14700) - 0.5) * rx * 1.3, py + (noise(i * 5 + k + 14800) - 0.5) * rx * 0.6], r: 1.4 + noise(i + k + 14900) * 2.2, tone: (i + k) % 3 });
+    }
+  }
+  const blades: Blade[] = [];
+  const stones: Pebble[] = [];
+  const dots: FlowerDot[] = [];
+  const lo = -Math.ceil(R);
+  const hi = Math.ceil(R);
+  for (let i = lo; i < hi; i++)
+    for (let j = lo; j < hi; j++) {
+      const rnd = (k: number) => noise(i * 91 + j * 53 + k * 7.3);
+      const spot = (k: number): Pt => iso(i + 0.1 + rnd(k) * 0.8, j + 0.1 + rnd(k + 40) * 0.8);
+      if (rnd(7) < 0.5)
+        for (let b = 0; b < 4; b++) {
+          const foot = spot(10 + b);
+          blades.push({ at: foot, tip: [(rnd(30 + b) - 0.5) * 3, -(3 + rnd(20 + b) * 4)], tone: b });
+        }
+      if (rnd(8) < 0.11) {
+        const [x, y] = spot(12);
+        for (let k = 0; k < 3; k++) stones.push({ at: [x + k * 3 - 3, y + (k % 2) * 1.5], r: 2.4 + rnd(k) * 1.6, tone: k });
+      }
+      if (rnd(9) < 0.07) dots.push({ at: spot(14), tone: Math.floor(rnd(15) * 4) });
+    }
+  const texture = { patches, pebbles, blades, stones, dots };
+  textures.set(R, texture);
+  return texture;
+}
+
+function blot(ctx: Ctx, { kind, at, rx, ry }: Patch) {
+  const { rgb, alpha } = PATCH_TONES[kind];
+  ctx.save();
+  ctx.translate(at[0], at[1]);
+  ctx.scale(1, ry / rx);
+  const fall = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  fall.addColorStop(0, `rgba(${rgb},${alpha})`);
+  fall.addColorStop(0.55, `rgba(${rgb},${(alpha * 0.6).toFixed(3)})`);
+  fall.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = fall;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function pebble(ctx: Ctx, { at: [x, y], r, tone }: Pebble) {
+  ellipse(ctx, [x + 0.6, y + 0.5], r * 1.1, r * 0.55, "rgba(20,30,10,.22)");
+  ellipse(ctx, [x, y], r, r * 0.62, BANK_STONES[tone]!);
+  ellipse(ctx, [x - r * 0.3, y - r * 0.22], r * 0.45, r * 0.25, "rgba(255,255,255,.2)");
+}
+
+/**
   * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
   */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[], texture: GroundTexture, trees = true): void {
   const R = radius;
   ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
   const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
@@ -106,6 +290,7 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
 
   const area = (2 * R * 2 * R) / 1600;
   const at = (seed: number): Pt => iso((noise(seed) * 2 - 1) * R, (noise(seed * 1.37 + 9) * 2 - 1) * R);
+  for (const patch of texture.patches) if (patch.kind === "sunlit" || patch.kind === "shade") blot(ctx, patch);
   for (let i = 0; i < 10 * area; i++) {
     const [px, py] = at(i + 3000);
     const rx = 120 + noise(i + 3500) * 220;
@@ -137,6 +322,9 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ellipse(ctx, [px, py], r, r * 0.5, "rgba(196,178,110,.20)");
     for (let j = 0; j < 8; j++) ellipse(ctx, [px + (noise(i * 11 + j) - 0.5) * r * 1.4, py + (noise(i * 13 + j) - 0.5) * r * 0.7], 2 + noise(i + j * 3) * 3, 1.2 + noise(i + j * 5) * 1.5, "rgba(205,190,125,.35)");
   }
+  for (const patch of texture.patches) if (patch.kind === "earth" || patch.kind === "gravel") blot(ctx, patch);
+  for (const stone of texture.pebbles) pebble(ctx, stone);
+  for (const stone of texture.stones) ellipse(ctx, stone.at, stone.r, stone.r * 0.55, BANK_STONES[stone.tone]!);
   const depth = forestDepth(R, village, fields);
   for (let i = 0; i < 1400 * area; i++) {
     const x = (noise(i + 11000) * 2 - 1) * R;
@@ -172,11 +360,20 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
       ellipse(ctx, q, 1.4, 1.1, color);
     }
   }
+  ctx.lineWidth = 1.2;
+  for (const { at: [x, y], tip, tone } of texture.blades) {
+    ctx.strokeStyle = BLADE_TONES[tone]!;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + tip[0], y + tip[1]);
+    ctx.stroke();
+  }
+  for (const { at, tone } of texture.dots) ellipse(ctx, at, 1.5, 1, DOT_TONES[tone]!);
   ctx.restore();
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 
   paintGrounding(ctx, village, frame.scale);
-  paintForest(ctx, R, village, fields);
+  paintForest(ctx, village, trees);
 }
 
 const plot = (f: Pick<Footprint, "x" | "y" | "w" | "d">, pad: number): Pt[] => [
@@ -273,6 +470,16 @@ function forestDepth(R: number, village: Village, fields: readonly { x: number; 
   };
 }
 
+const FOREST_OFF_WATER = 1.5;
+const STAND_OFF_WATER = 0.6;
+const CROWN_REACH = 5;
+
+/** The box is matched by hand to the crowns `treeBody` draws: change both together. */
+export function crownCovers(tree: Tree, [x, y]: Pt): boolean {
+  const [px, py] = iso(tree.x, tree.y);
+  return Math.abs(x - px) < 26 * tree.size && y < py + 3 && y > py - 58 * tree.size;
+}
+
 /** So a small village sits in a clearing. */
 export function forestPlan(R: number, village: Village, fields: readonly { x: number; y: number }[]): Tree[] {
   const clear = keepClear(village);
@@ -281,6 +488,9 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   const camps = [...campsOf(village).values()];
   const fellers = inUse(village).filter((p) => p.kind === "forest").flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const depth = forestDepth(R, village, fields);
+  const { line, gap } = riverOf(village);
+  const fords = crossingsOf(village).flatMap((c) => (c.kind === "ford" ? [c.a, c.b] : []));
+  const water = [...line, ...fords].map((p) => iso(p.x, p.y));
   const trees: Tree[] = [];
   const step = FOREST_STEP;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {
@@ -298,20 +508,23 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
       if (worked.some((site) => Math.hypot(site.at.x - x, site.at.y - y) < site.reach + 1)) continue;
       if (camps.some(({ box }) => x > box.x0 - 1 && x < box.x1 + 1 && y > box.y0 - 1 && y < box.y1 + 1)) continue;
       if (fields.some((f) => Math.hypot(f.x - x, f.y - y) < 2.4)) continue;
-      trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
+      const tree = { x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) };
+      const off = gap(tree);
+      if (off < FOREST_OFF_WATER || (off < CROWN_REACH && water.some((p) => crownCovers(tree, p)))) continue;
+      trees.push(tree);
     }
   }
   return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
 }
 
-function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x: number; y: number }[]) {
-  for (const tr of forestPlan(R, village, fields)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
-  const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
-  groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
-  for (const grove of groves) for (const t of standOf(grove)) tree(ctx, t.x, t.y, t.size, t.kind);
+/** The trees and the lakes' reeds are left out of the bake while the wind items draw them live. */
+function paintForest(ctx: Ctx, village: Village, trees: boolean) {
+  paintRiver(ctx, village, trees);
+  if (trees) for (const tr of treesOf(village)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
   for (const site of sitesOf(village).values()) {
-    if (site.kind === "lake") paintLake(ctx, site);
-    else if (site.kind === "hunting") paintMeadow(ctx, site);
+    if (site.kind === "lake") {
+      if (!site.channel) paintLake(ctx, site, trees);
+    } else if (site.kind === "hunting") paintMeadow(ctx, site);
     else paintQuarry(ctx, site);
   }
 }
@@ -343,12 +556,16 @@ const standOf = (site: Pocket) => (site.kind === "grove" ? groveTrees : woodsTre
 export function sceneryOf(village: Village): Scenery[] {
   const ground = groundFeatures(village);
   const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y]), ...[...campsOf(village).values()].map((camp): Pt => [camp.at.x, camp.at.y])];
-  return sceneryPlan(islandRadius(village), keepClear(village), ground.roads, sites, village.workshops.length);
+  const water = riverOf(village).line.filter((_, i) => i % 3 === 0).map(({ x, y, half }) => ({ x0: x - half - BANK, y0: y - half - BANK, x1: x + half + BANK, y1: y + half + BANK }));
+  return sceneryPlan(islandRadius(village), [...keepClear(village), ...water], ground.roads, sites, village.workshops.length);
 }
 
+/** In paint order, so a tree drawn live lands where the baked one did. */
 export const treesOf = byLayout((village): Tree[] => {
   const fields = sceneryOf(village).filter((s) => s.kind === "field");
-  return [...forestPlan(islandRadius(village), village, fields), ...inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest").flatMap(standOf)];
+  const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
+  groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
+  return [...forestPlan(islandRadius(village), village, fields), ...groves.flatMap(standOf).filter((t) => riverOf(village).gap(t) >= STAND_OFF_WATER)];
 });
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>
@@ -360,88 +577,18 @@ const ring = (cx: number, cy: number, radius: (angle: number) => number, n: numb
 
 const BANK_STONES = ["#8d877c", "#a49d90", "#77716a"];
 
-/** The water's colours and the sand are baked; ripples and glints are drawn live over them. */
-function paintLake(ctx: Ctx, lake: Lake) {
-  const { x, y } = lake.at;
-  const n = lake.big ? 72 : 36;
-  const seed = Math.round(x * 31 + y * 17);
-  const edge = (a: number) => shoreAt(lake, a);
-  polygon(ctx, ring(x, y, (a) => edge(a) + lake.sand, n), "#bba77c");
-  for (let i = 0; i < (lake.big ? 60 : 18); i++) {
-    const a = noise(seed + i * 1.7) * Math.PI * 2;
-    const p = iso(x + Math.cos(a) * (edge(a) + lake.sand * noise(seed + i * 2.9)), y + Math.sin(a) * (edge(a) + lake.sand * noise(seed + i * 2.9)));
-    ellipse(ctx, p, 1.2 + noise(seed + i) * 1.6, 0.7 + noise(seed + i + 1), "rgba(150,130,90,.45)");
-  }
-  polygon(ctx, ring(x, y, (a) => edge(a) + Math.min(0.18, lake.sand * 0.5), n), "#8b7d5b");
-  const [cx, cy] = iso(x, y);
-  const R0 = lake.r * 32 * 1.15;
-  const water = ctx.createRadialGradient(cx, cy, 2, cx, cy, R0);
-  water.addColorStop(0, "#1d4f78");
-  water.addColorStop(0.6, "#2f6e9c");
-  water.addColorStop(0.86, "#4e95bf");
-  water.addColorStop(1, "#86c3d6");
-  ctx.save();
-  polygon(ctx, ring(x, y, edge, n), "#86c3d6");
-  ctx.beginPath();
-  ring(x, y, edge, n).forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-  ctx.closePath();
-  ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.scale(1, 0.5);
-  ctx.translate(-cx, -cy);
-  ctx.fillStyle = water;
-  ctx.fillRect(cx - R0 * 1.2, cy - R0 * 1.2, R0 * 2.4, R0 * 2.4);
-  ctx.restore();
-  polygon(ctx, ring(x, y, (a) => edge(a) - Math.min(0.35, lake.r * 0.2), n), "rgba(0,0,0,0)", "rgba(160,215,230,.45)", 1.5);
-  const pads = lake.big ? 7 : 2;
-  for (let i = 0; i < pads; i++) {
-    const a = 2.4 + noise(seed + i * 5.1) * 2.2;
-    const d = edge(a) * (0.55 + noise(seed + i * 3.3) * 0.3);
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ellipse(ctx, p, lake.big ? 7 : 4.5, lake.big ? 3.2 : 2, "#4f8f3a");
-    ellipse(ctx, [p[0] + 1.5, p[1] - 0.5], lake.big ? 2.4 : 1.6, lake.big ? 1.1 : 0.8, "#3f7a2f");
-    if (noise(seed + i * 7.7) < 0.5) ellipse(ctx, [p[0] + 2, p[1] - 1], 1.5, 1.1, "#f6d1e0");
-  }
-  const reeds = lake.big ? 26 : 9;
-  ctx.lineWidth = 1.3;
-  for (let i = 0; i < reeds; i++) {
-    const a = 3.2 + (i / reeds) * (lake.big ? 2.6 : 1.8) + (noise(seed + i) - 0.5) * 0.15;
-    const p = iso(x + Math.cos(a) * (edge(a) + 0.06), y + Math.sin(a) * (edge(a) + 0.06));
-    const h = 8 + (i % 4) * 2.2;
-    ctx.strokeStyle = i % 3 ? "#5d8a3a" : "#6f9c45";
-    ctx.beginPath();
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(p[0] + (i % 3) - 1, p[1] - h);
-    ctx.stroke();
-    if (i % 3 === 0) {
-      ctx.fillStyle = "#7a5a2e";
-      ctx.fillRect(p[0] + (i % 3) - 2, p[1] - h - 3, 2, 4);
-    }
-  }
-  const stones = lake.big ? 14 : 5;
-  for (let i = 0; i < stones; i++) {
-    const a = noise(seed + i * 4.3) * Math.PI * 2;
-    const d = edge(a) + lake.sand * (0.3 + noise(seed + i * 6.1) * 0.5);
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    const s = 2.2 + noise(seed + i) * 2.6;
-    ellipse(ctx, [p[0] + 1, p[1] + 0.8], s * 1.1, s * 0.5, "rgba(20,30,10,.25)");
-    ellipse(ctx, p, s, s * 0.62, BANK_STONES[i % 3]!);
-    ellipse(ctx, [p[0] - s * 0.3, p[1] - s * 0.25], s * 0.45, s * 0.25, "rgba(255,255,255,.22)");
-  }
-}
-
 function paintMeadow(ctx: Ctx, g: Ground) {
   const { x, y } = g.at;
   const seed = Math.round(x * 31 + y * 17);
   const n = g.big ? 40 : 28;
-  const rim = (a: number) => g.r * (0.95 + 0.05 * Math.sin(4 * a + seed));
+  const rim = (a: number) => radiusAt(g.radii, a) * g.r * (0.95 + 0.05 * Math.sin(4 * a + seed));
   polygon(ctx, ring(x, y, rim, n), "rgba(150,170,80,.55)");
   polygon(ctx, ring(x, y, (a) => rim(a) * 0.92, n), "rgba(0,0,0,0)", "rgba(170,140,90,.5)", 3);
   polygon(ctx, ring(x, y, (a) => rim(a) * 0.7, n), "rgba(170,190,95,.5)");
   ctx.lineWidth = 1;
   for (let i = 0; i < (g.big ? 120 : 50); i++) {
     const a = noise(seed + i * 1.3) * Math.PI * 2;
-    const d = Math.sqrt(noise(seed + i * 2.1)) * g.r * 0.75;
+    const d = Math.sqrt(noise(seed + i * 2.1)) * radiusAt(g.radii, a) * g.r * 0.75;
     const [px, py] = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
     ctx.strokeStyle = i % 3 ? "rgba(95,125,45,.7)" : "rgba(185,175,95,.7)";
     ctx.beginPath();
@@ -457,31 +604,6 @@ function paintMeadow(ctx: Ctx, g: Ground) {
 }
 
 function paintQuarry(ctx: Ctx, q: Quarry) {
-  const { x, y } = q.at;
-  const seed = Math.round(x * 31 + y * 17);
-  const n = q.big ? 40 : 24;
-  const rim = (a: number) => q.r * (0.96 + 0.04 * Math.sin(3 * a + seed));
-  polygon(ctx, ring(x, y, rim, n), "#8f8676");
-  polygon(ctx, ring(x, y, (a) => rim(a) - 0.12, n), "#a39a89");
-  polygon(ctx, ring(x + 0.12 * q.r, y + 0.12 * q.r, (a) => rim(a) * 0.62, n), "#b0a796");
-  for (let i = 0; i < (q.big ? 140 : 40); i++) {
-    const a = noise(seed + i * 1.3) * Math.PI * 2;
-    const d = Math.sqrt(noise(seed + i * 2.1)) * q.r * 0.92;
-    const p = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ellipse(ctx, p, 0.8 + noise(seed + i) * 1.6, 0.5 + noise(seed + i + 3) * 0.8, i % 3 ? "rgba(110,100,85,.45)" : "rgba(225,218,200,.55)");
-  }
-  ctx.strokeStyle = "rgba(80,70,58,.35)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i < (q.big ? 9 : 3); i++) {
-    const a = noise(seed + i * 9.1) * Math.PI * 2;
-    const d = noise(seed + i * 4.7) * q.r * 0.7;
-    const from = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
-    ctx.moveTo(from[0], from[1]);
-    ctx.lineTo(from[0] + (noise(seed + i) - 0.5) * 18, from[1] + (noise(seed + i + 1) - 0.5) * 7);
-    ctx.lineTo(from[0] + (noise(seed + i + 2) - 0.5) * 26, from[1] + (noise(seed + i + 3) - 0.5) * 10);
-  }
-  ctx.stroke();
-  const [mx, my] = iso(q.mine.x + q.mine.w / 2, q.mine.y + q.mine.d + 0.35);
-  ellipse(ctx, [mx, my], 14 * Math.max(0.6, q.mine.w), 5 * Math.max(0.6, q.mine.w), "rgba(60,50,40,.28)");
+  // The bitmap is blurred up close, so it holds only wide colour; edges and gravel are the sharp floor's.
+  for (const [k, fill] of [[1.05, "rgba(110,100,80,.35)"], [1, "rgba(110,100,80,.35)"], [0.97, "#968c7b"]] as const) polygon(ctx, quarryEdge(q, k), fill);
 }

@@ -1,8 +1,9 @@
 import { ellipse, fp, seg, solid } from "./buildings";
 import { lerp } from "./colors";
 import { iso } from "./iso";
+import type { Draw2D } from "./draw2d";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 
 function sack(ctx: Ctx, px: number, py: number, s: number) {
   ctx.beginPath();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShellDir } from "../../model/shell";
 import type { TerminalWindow } from "../../terminal/host";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
 
 export interface Shell {
   /** Undefined until the server answers, or when it answers with an error. */
@@ -10,7 +11,7 @@ export interface Shell {
   open(): void;
 }
 
-export function useShell(project: string, onOpened: (window: TerminalWindow) => void): Shell {
+export function useShell(project: string, title: string, onOpen: BeginWindow): Shell {
   const [dir, setDir] = useState<ShellDir | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -32,6 +33,7 @@ export function useShell(project: string, onOpened: (window: TerminalWindow) => 
   const open = useCallback(async () => {
     if (pending.current) return;
     pending.current = true;
+    const show = onOpen(project);
     setBusy(true);
     setError(undefined);
     try {
@@ -43,7 +45,7 @@ export function useShell(project: string, onOpened: (window: TerminalWindow) => 
       const body = (await response.json().catch(() => undefined)) as
         | { window?: TerminalWindow; reason?: "no-repo"; error?: string }
         | undefined;
-      if (response.ok && body?.window) onOpened(body.window);
+      if (response.ok && body?.window) show(body.window, title);
       else if (body?.reason) setDir({ reason: body.reason });
       else setError(body?.error ?? String(response.status));
     } catch (failure) {
@@ -52,7 +54,7 @@ export function useShell(project: string, onOpened: (window: TerminalWindow) => 
       pending.current = false;
       setBusy(false);
     }
-  }, [project, onOpened]);
+  }, [project, title, onOpen]);
 
   return { dir, busy, error, open: () => void open() };
 }

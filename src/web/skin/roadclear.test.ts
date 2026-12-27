@@ -47,8 +47,10 @@ function offenders(v: Village): string[] {
   const lines: Spot[][] = [roads.avenue, ...roads.lanes, ...roads.trails.map((t) => [...t]), ...roads.grass.map((t) => [...t])];
   const bad: string[] = [];
   for (const line of lines) {
+    const home = bodies.find((b) => Math.hypot(line[0]!.x - (b.rect.x0 + b.rect.x1) / 2, line[0]!.y - b.rect.y1) < 1e-6);
     for (let i = 1; i < line.length; i++) {
-      for (const body of bodies) if (crosses(line[i - 1]!, line[i]!, body.rect, LANE_CLEARANCE)) bad.push(`${body.project} at ${line[i]!.x.toFixed(1)},${line[i]!.y.toFixed(1)}`);
+      // A lane leaves its own front wall, so only its first step may touch that body.
+      for (const body of bodies) if ((i > 1 || body !== home) && crosses(line[i - 1]!, line[i]!, body.rect, LANE_CLEARANCE)) bad.push(`${body.project} at ${line[i]!.x.toFixed(1)},${line[i]!.y.toFixed(1)}`);
     }
   }
   const doors = new Map(v.workshops.filter((w) => !w.inForge).map((w) => [`${w.plot.x},${w.plot.y + footprintOf(w).d / 2 + 0.4}`, w.project]));

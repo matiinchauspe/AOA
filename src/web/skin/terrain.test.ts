@@ -5,7 +5,8 @@ import type { Pt } from "./iso";
 import { islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { groundFeatures } from "./roads";
-import { forestPlan } from "./terrain";
+import type { Draw2D } from "./draw2d";
+import { forestPlan, tree } from "./terrain";
 
 const village = (n: number): Village =>
   buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
@@ -49,4 +50,40 @@ describe("the forest", () => {
       expect(meadowTrees / meadow).toBeLessThan(0.05);
     });
   }
+});
+
+describe("a tree's form", () => {
+  const calls = (kind: number, x = 3, y = 2) => {
+    const log: { op: string; fill?: string }[] = [];
+    let fill = "";
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_, key: string) => (key === "fillStyle" ? fill : () => void log.push({ op: key, fill })),
+      set: (_, key, value) => {
+        if (key === "fillStyle") fill = String(value);
+        return true;
+      },
+    });
+    tree(ctx as unknown as Draw2D, x, y, 1, kind);
+    return log;
+  };
+  const filled = (log: { op: string }[], op: string) => log.filter((c) => c.op === op).length;
+
+  test("an oak is a ground shadow and seven blobs, each shaded and lit", () => {
+    expect(filled(calls(1), "ellipse")).toBe(1 + 7 * 3 + (calls(1).filter((c) => c.fill === "#f29bb5" && c.op === "ellipse").length));
+  });
+
+  test("a pine is four tiers, each with a shade facet", () => {
+    const log = calls(0);
+    expect(filled(log, "ellipse")).toBe(1);
+    expect(log.filter((c) => c.op === "fill" && c.fill === "rgba(0,0,0,.14)")).toHaveLength(4);
+  });
+
+  test("every shape is filled with a colour, on either side of the origin", () => {
+    for (const kind of [0, 1]) for (const [x, y] of [[-9, -4], [-3, 7], [6, -8], [5, 5]]) expect(calls(kind, x!, y!).every((c) => c.op !== "fill" || /^(#|rgba)/.test(c.fill ?? ""))).toBe(true);
+  });
+
+  test("blossoms come only to some oaks, and four at a time", () => {
+    const blossoms = Array.from({ length: 40 }, (_, i) => calls(1, i * 1.7, i * 0.9).filter((c) => c.op === "fill" && c.fill === "#f29bb5").length);
+    expect(new Set(blossoms)).toEqual(new Set([0, 4]));
+  });
 });

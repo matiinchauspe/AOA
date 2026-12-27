@@ -1,12 +1,14 @@
 import type { Village } from "../../model/village";
-import { ellipse, seg, solid } from "./buildings";
+import { ellipse, fp, seg, solid } from "./buildings";
 import { cloudsFor, type Cloud } from "./clouds";
-import { lerp, noise } from "./colors";
+import { lerp, noise, shade } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf } from "./layout";
 import type { Prop } from "./props";
+import type { Draw2D } from "./draw2d";
+import type { Spot } from "./waterform";
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = Draw2D;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Road = readonly [Pt, Pt];
 
@@ -36,12 +38,18 @@ export interface Pier {
   x1: number;
   y1: number;
   long: boolean;
+  /** A pier off the axes, from its root on the bank to its end over the water; the box then only bounds it. */
+  line?: readonly [Spot, Spot];
 }
 
-export interface Firefly {
-  hx: number;
-  hy: number;
-  phase: number;
+export const PIER_HALF = 0.25;
+
+export function onPier(pier: Pier, p: Spot, pad = 0): boolean {
+  if (pier.line) {
+    const [[ax, ay], [bx, by]] = pier.line.map((q): Pt => [q.x, q.y]) as [Pt, Pt];
+    return distToSegment([p.x, p.y], [ax, ay], [bx, by]) <= PIER_HALF + pad;
+  }
+  return p.x >= pier.x0 - pad && p.x <= pier.x1 + pad && p.y >= pier.y0 - pad && p.y <= pier.y1 + pad;
 }
 
 export interface Ambient {
@@ -49,7 +57,6 @@ export interface Ambient {
   flocks: Flock[];
   critters: Critter[];
   piers: Pier[];
-  fireflies: Firefly[];
 }
 
 export interface AmbientInput {
@@ -58,8 +65,7 @@ export interface AmbientInput {
   yards: readonly { x: number; y: number; w: number; d: number; hall: boolean; grown: boolean; key: number }[];
   burrows: readonly Pt[];
   piers: readonly Pier[];
-  pockets: readonly Pt[];
-  overflows: readonly Pt[];
+  gap(p: Spot): number;
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
 }
@@ -80,6 +86,8 @@ const HOME_PAD = 0.9;
 /** A hen pecks at its home, so the home keeps a hand of clear ground from any prop. */
 const PROP_MARGIN = 0.15;
 
+const SHY_OF_WATER = 0.3;
+
 export function ambientPlan(input: AmbientInput): Ambient {
   const { radius, roads } = input;
   const clouds = cloudsFor(radius);
@@ -91,42 +99,26 @@ export function ambientPlan(input: AmbientInput): Ambient {
   }));
 
   const critters: Critter[] = [];
+  const settle = (c: Critter) => {
+    if (input.gap({ x: c.hx, y: c.hy }) >= c.reach + SHY_OF_WATER) critters.push(c);
+  };
   let dog = false;
   const free = (p: Pt) => !nearRoad(p, roads, 0.6 + HOME_PAD * 0.7) && !input.blocked?.some((b) => inside(p, { x0: b.x0 - PROP_MARGIN, y0: b.y0 - PROP_MARGIN, x1: b.x1 + PROP_MARGIN, y1: b.y1 + PROP_MARGIN }));
   for (const yard of input.yards) {
     const home: Pt = [yard.x + yard.w + 1.9, yard.y + yard.d * 0.5];
     if (!free(home)) continue;
     if (yard.grown && noise(yard.key * 1.3 + 4) < 0.55) {
-      for (let i = 0; i < 2; i++) critters.push({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
+      for (let i = 0; i < 2; i++) settle({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
     }
     const kennel: Pt = [home[0] - 0.3, home[1] + 0.8];
     if (!dog && yard.hall && free(kennel)) {
       dog = true;
-      critters.push({ kind: "dog", hx: kennel[0], hy: kennel[1], reach: 1.1, seed: yard.key, color: "#8a5a2e" });
+      settle({ kind: "dog", hx: kennel[0], hy: kennel[1], reach: 1.1, seed: yard.key, color: "#8a5a2e" });
     }
   }
-  input.burrows.slice(0, 6).forEach(([x, y], i) => critters.push({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
+  input.burrows.slice(0, 6).forEach(([x, y], i) => settle({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
 
-  const fireflies: Firefly[] = [];
-  const swarm = ([x, y]: Pt, count: number, spread: number) => {
-    for (let i = 0; i < count; i++) {
-      const seed = fireflies.length * 1.37 + x * 0.71 + y * 0.29;
-      fireflies.push({ hx: x + (noise(seed + 11) - 0.5) * spread, hy: y + (noise(seed + 23) - 0.5) * spread, phase: noise(seed + 37) * 9 });
-    }
-  };
-  for (const at of input.pockets) swarm(at, 5, 4);
-  for (const at of input.overflows) swarm(at, 6, 5);
-
-  return { clouds, flocks, critters, piers: [...input.piers], fireflies };
-}
-
-export function fireflyAt(f: Firefly, t: number): { x: number; y: number; z: number; k: number } {
-  return {
-    x: f.hx + Math.sin(t * 0.4 + f.phase) * 0.8,
-    y: f.hy + Math.cos(t * 0.33 + f.phase) * 0.8,
-    z: 8 + Math.sin(t + f.phase) * 5,
-    k: 0.5 + 0.5 * Math.sin(t * 2.3 + f.phase * 3),
-  };
+  return { clouds, flocks, critters, piers: [...input.piers] };
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
@@ -139,26 +131,43 @@ export function flockAt(flock: Flock, t: number, radius: number): { x: number; y
   return { x, y: flock.baseline + Math.sin(t * 0.2 + flock.seed * 2.3) * 14, alpha };
 }
 
-export function drawBirds(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, seen: (p: Pt) => boolean) {
-  if (night > 0.6) return;
+export interface Bird {
+  x: number;
+  y: number;
+  flap: number;
+}
+
+export interface FlockSeen {
+  alpha: number;
+  birds: Bird[];
+}
+
+export function flocksAt(flocks: readonly Flock[], t: number, radius: number, night: number, seen: (p: Pt) => boolean): FlockSeen[] {
+  if (night > 0.6) return [];
+  return flocks.flatMap((flock) => {
+    const at = flockAt(flock, t, radius);
+    if (!seen([at.x, at.y])) return [];
+    const lead = Math.sign(flock.speed);
+    const birds = Array.from({ length: flock.size }, (_, i): Bird => ({
+      x: at.x - lead * i * 14,
+      y: at.y + (i % 2 ? 8 : -4) * Math.ceil(i / 2) * 0.8,
+      flap: Math.sin(t * 9 + flock.seed * 2 + i) * 3,
+    }));
+    return [{ alpha: at.alpha * (1 - night / 0.6), birds }];
+  });
+}
+
+export function drawFlock(ctx: Ctx, flock: FlockSeen) {
   ctx.strokeStyle = "rgba(35,30,28,.75)";
   ctx.lineWidth = 1.3;
-  for (const flock of plan.flocks) {
-    const at = flockAt(flock, t, radius);
-    if (!seen([at.x, at.y])) continue;
-    const lead = Math.sign(flock.speed);
-    ctx.globalAlpha = at.alpha * (1 - night / 0.6);
-    ctx.beginPath();
-    for (let i = 0; i < flock.size; i++) {
-      const x = at.x - lead * i * 14;
-      const y = at.y + (i % 2 ? 8 : -4) * Math.ceil(i / 2) * 0.8;
-      const flap = Math.sin(t * 9 + flock.seed * 2 + i) * 3;
-      ctx.moveTo(x - 5, y - flap);
-      ctx.quadraticCurveTo(x - 2, y - 2, x, y);
-      ctx.quadraticCurveTo(x + 2, y - 2, x + 5, y - flap);
-    }
-    ctx.stroke();
+  ctx.globalAlpha = flock.alpha;
+  ctx.beginPath();
+  for (const { x, y, flap } of flock.birds) {
+    ctx.moveTo(x - 5, y - flap);
+    ctx.quadraticCurveTo(x - 2, y - 2, x, y);
+    ctx.quadraticCurveTo(x + 2, y - 2, x + 5, y - flap);
   }
+  ctx.stroke();
   ctx.globalAlpha = 1;
 }
 
@@ -277,17 +286,46 @@ export function critterProps(plan: Ambient, t: number, seen: (p: Pt) => boolean)
   return props;
 }
 
+const DECK = { z: 2, h: 2 };
+const DECK_COLOR = "#8a6440";
+const POST_GAP = 0.8;
+const POST = 0.1;
+
 function drawPier(ctx: Ctx, pier: Pier) {
   const { x0, x1, y0, y1 } = pier;
-  solid(ctx, x0, y0, 0, x1 - x0, y1 - y0, 3, "#8a6440");
+  const alongX = x1 - x0 > y1 - y0;
+  const [from, to] = pier.line ?? (alongX ? [{ x: x0, y: (y0 + y1) / 2 }, { x: x1, y: (y0 + y1) / 2 }] : [{ x: (x0 + x1) / 2, y: y0 }, { x: (x0 + x1) / 2, y: y1 }]);
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const way = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  const turn = way.x > way.y ? 1 : -1;
+  const near = { x: -way.y * turn, y: way.x * turn };
+  const at = (along: number, side: number): Spot => ({ x: from.x + way.x * along + near.x * side, y: from.y + way.y * along + near.y * side });
+  const corners = [at(0, -PIER_HALF), at(length, -PIER_HALF), at(length, PIER_HALF), at(0, PIER_HALF)];
+  fp(ctx, corners.map((p) => iso(p.x + 0.08, p.y + 0.08)), "rgba(15,35,55,.35)");
+  const stations = Math.max(2, Math.round(length / POST_GAP) + 1);
+  const posts = (side: number) => {
+    for (let k = 0; k < stations; k++) {
+      const p = at(POST / 2 + (length - POST) * (k / (stations - 1)), side * (PIER_HALF - POST / 2));
+      solid(ctx, p.x - POST / 2, p.y - POST / 2, -3, POST, POST, DECK.z + DECK.h + 5, "#5a3b24");
+    }
+  };
+  posts(-1);
+  const top = DECK.z + DECK.h;
+  const edge = "rgba(0,0,0,.25)";
+  const face = (a: Spot, b: Spot, out: Spot) => fp(ctx, [iso(a.x, a.y, DECK.z), iso(b.x, b.y, DECK.z), iso(b.x, b.y, top), iso(a.x, a.y, top)], shade(DECK_COLOR, 0.92 * out.y ** 2 + 0.7 * out.x ** 2), edge);
+  if (way.x + way.y > 0) face(corners[1]!, corners[2]!, way);
+  else face(corners[0]!, corners[3]!, way);
+  face(corners[3]!, corners[2]!, near);
+  fp(ctx, corners.map((p) => iso(p.x, p.y, top)), shade(DECK_COLOR, 1.12), edge);
   ctx.strokeStyle = "rgba(50,30,15,.45)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  if (x1 - x0 > y1 - y0) for (let x = x0 + 0.18; x < x1; x += 0.18) seg(ctx, iso(x, y0, 3), iso(x, y1, 3));
-  else for (let y = y0 + 0.18; y < y1; y += 0.18) seg(ctx, iso(x0, y, 3), iso(x1, y, 3));
+  for (let d = 0.18; d < length; d += 0.18) {
+    const [a, b] = [at(d, -PIER_HALF), at(d, PIER_HALF)];
+    seg(ctx, iso(a.x, a.y, top), iso(b.x, b.y, top));
+  }
   ctx.stroke();
-  const posts: Pt[] = [[x0, y0], [x1 - 0.1, y0], [x0, y1 - 0.1], [x1 - 0.1, y1 - 0.1]];
-  for (const [px, py] of posts.slice(0, pier.long ? 4 : 2)) solid(ctx, px, py, 0, 0.1, 0.1, pier.long ? 9 : 7, "#5a3b24");
+  posts(1);
 }
 
 export function pierProps(plan: Ambient, seen: (p: Pt) => boolean): Prop[] {
@@ -315,16 +353,24 @@ export function butterfliesOf(village: Village): Butterfly[] {
     });
 }
 
-export function drawButterflies(ctx: Ctx, bugs: readonly Butterfly[], t: number, night: number, seen: (p: Pt) => boolean) {
-  if (night >= 0.5) return;
-  for (const b of bugs) {
-    const p = iso(b.x + Math.sin(t * 0.7 + b.phase) * 1.2, b.y + Math.cos(t * 0.5 + b.phase * 1.3) * 0.7, 14 + Math.sin(t * 2 + b.phase) * 5);
-    if (!seen(p)) continue;
-    const flap = Math.abs(Math.sin(t * 16 + b.phase)) * 3;
-    ctx.fillStyle = b.color;
-    ctx.beginPath();
-    ctx.ellipse(p[0] - 1.4, p[1], 1.8, flap * 0.6 + 0.4, -0.5, 0, Math.PI * 2);
-    ctx.ellipse(p[0] + 1.4, p[1], 1.8, flap * 0.6 + 0.4, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
+export interface ButterflySeen {
+  at: Pt;
+  flap: number;
+  color: string;
+}
+
+export function butterfliesAt(bugs: readonly Butterfly[], t: number, night: number, seen: (p: Pt) => boolean): ButterflySeen[] {
+  if (night >= 0.5) return [];
+  return bugs.flatMap((b) => {
+    const at = iso(b.x + Math.sin(t * 0.7 + b.phase) * 1.2, b.y + Math.cos(t * 0.5 + b.phase * 1.3) * 0.7, 14 + Math.sin(t * 2 + b.phase) * 5);
+    return seen(at) ? [{ at, flap: Math.abs(Math.sin(t * 16 + b.phase)) * 3, color: b.color }] : [];
+  });
+}
+
+export function drawButterfly(ctx: Ctx, { at: [x, y], flap, color }: ButterflySeen) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x - 1.4, y, 1.8, flap * 0.6 + 0.4, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(x + 1.4, y, 1.8, flap * 0.6 + 0.4, 0.5, 0, Math.PI * 2);
+  ctx.fill();
 }
