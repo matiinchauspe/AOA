@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Queue } from "../../model/queue";
+import type { Queue, QueueItem } from "../../model/queue";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, type Place } from "./place";
 
@@ -51,7 +51,7 @@ export function useQueue(village: Village | undefined) {
     waiting: queue?.waiting ?? 0,
     queue: inQueue(items),
     front,
-    /** The agent he chose himself, which for a subagent is not the item in front. */
+    /** For a subagent this is not the item in front. */
     picked,
     open,
     show(id?: string) {
@@ -69,6 +69,11 @@ export function useQueue(village: Village | undefined) {
       else setOpen(true);
     },
     previous: () => move(-1),
+    refresh: () => void read(),
+    answered(item: QueueItem) {
+      if (item.state === "waiting" && front?.id === item.id) move(1);
+      void read();
+    },
     leaveForLater() {
       if (front?.state !== "waiting") return;
       const waiting = new Set(inQueue(items).map((item) => item.key));

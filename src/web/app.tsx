@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model/plates";
@@ -24,6 +25,7 @@ import { Conversation } from "./queue/Conversation";
 import { RailTabs } from "./queue/RailTabs";
 import { useQueue } from "./queue/useQueue";
 import { useQueueKeys } from "./queue/useQueueKeys";
+import { useReply } from "./queue/useReply";
 import { hourOf, type Phase } from "./skin/daylight";
 import { parseIdle, withIdle } from "./skin/devidle";
 import { parseWeather } from "./skin/weather";
@@ -93,6 +95,7 @@ export function App() {
   const village = state.status === "up" ? state.village : undefined;
   const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
   const queue = useQueue(village);
+  const reply = useReply(queue);
   const select: typeof choice.select = (next, via) => {
     queue.close();
     choice.select(next, via);
@@ -146,6 +149,11 @@ export function App() {
     leaveForLater: () => {
       queue.leaveForLater();
       showConversation();
+    },
+    reply: () => {
+      // The box has to be on the page before it can take the focus.
+      if (terminal.open) flushSync(() => showConversation(terminal.open?.apprenticeId));
+      reply.box.current?.focus();
     },
   });
   const frontId = queue.open && village !== undefined && terminal.open === undefined ? queue.front?.id : undefined;
@@ -408,6 +416,7 @@ export function App() {
                     };
                   }}
                   nameOf={(id) => nameOf(agentOf(id) ?? ({ id } as Apprentice), village.apprentices)}
+                  reply={reply}
                   now={now}
                   lang={lang}
                   onGo={queue.go}

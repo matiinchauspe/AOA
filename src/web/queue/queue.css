@@ -44,6 +44,17 @@
 .talk-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
 .talk-text .talk-item { margin-bottom: 5px; }
 
+.reply { flex: none; margin: 0; padding: 12px 18px 6px; }
+.reply-elsewhere { color: var(--mute); font-size: 13.5px; }
+.reply small { display: block; color: var(--mute); font-size: 12px; margin-top: 7px; }
+.reply small[data-failed] { color: #ff8a7d; }
+.reply-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.reply .btn { font-size: 12.5px; padding: 6px 11px; }
+.reply-box { display: flex; gap: 8px; align-items: flex-end; background: #120d0a; border: 1px solid #4a3a2c; border-radius: 9px; padding: 7px; }
+.reply-box:focus-within { border-color: var(--gold-deep); }
+.reply-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 14px/1.45 system-ui, sans-serif; padding: 3px 5px; }
+.reply-box textarea::placeholder { color: #9b8a74; }
+
 .queue-foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 11px 18px 13px; color: var(--mute); font-size: 12.5px; }
 .queue-foot .btn { font-size: 12.5px; padding: 6px 11px; }
 

@@ -5,6 +5,7 @@ export interface QueueMoves {
   next(): void;
   previous(): void;
   leaveForLater(): void;
+  reply(): void;
 }
 
 /** The shortcut sheet is the page's help rather than the village's, so its key stays awake. */
@@ -24,6 +25,11 @@ export function useQueueKeys(open: boolean, moves: QueueMoves) {
       if (key === "j" || key === "n") latest.current.next();
       if (key === "k") latest.current.previous();
       if (key === "s" && !event.repeat) latest.current.leaveForLater();
+      if (key === "r") {
+        // Or the box, focused by now, would take the letter too.
+        event.preventDefault();
+        latest.current.reply();
+      }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

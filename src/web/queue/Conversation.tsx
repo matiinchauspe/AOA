@@ -1,7 +1,9 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
+import { ReplyBox } from "./ReplyBox";
 import { Talk } from "./Talk";
+import { takesText, type Reply } from "./useReply";
 import { sinceWords } from "./words";
 import "./queue.css";
 
@@ -18,6 +20,7 @@ interface Props {
   front?: QueueItem;
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
+  reply: Reply;
   now: number;
   lang: Lang;
   onGo(id: string): void;
@@ -26,7 +29,7 @@ interface Props {
 
 const WHY: Record<NonNullable<QueueItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone" };
 
-export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, onGo, onLater }: Props) {
+export function Conversation({ ready, queue, front, whoOf, nameOf, reply, now, lang, onGo, onLater }: Props) {
   if (!front)
     return ready ? (
       <div className="queue-free">
@@ -35,8 +38,9 @@ export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, on
       </div>
     ) : null;
   const who = whoOf(front);
-  const since = sinceWords(lang, front.since, now);
-  const status = t(lang, front.why ? WHY[front.why] : STATE_KEY[front.state]);
+  const answered = front.sentAt !== undefined;
+  const since = sinceWords(lang, answered ? new Date(front.sentAt!).toISOString() : front.since, now);
+  const status = t(lang, answered ? "alreadyAnswered" : front.why ? WHY[front.why] : STATE_KEY[front.state]);
   const question = front.why !== undefined && front.talk?.ok ? front.talk.question : undefined;
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
@@ -60,15 +64,21 @@ export function Conversation({ ready, queue, front, whoOf, nameOf, now, lang, on
         </h2>
         <p data-state={front.state}>
           <span className="queue-dot" aria-hidden="true" />
-          {[status, since, front.state !== "waiting" && t(lang, "notWaiting"), front.waitingHelper !== undefined && t(lang, "waitsHelper", { name: nameOf(front.waitingHelper) })].filter(Boolean).join(" · ")}
+          {[status, since, front.state !== "waiting" && !answered && t(lang, "notWaiting"), front.waitingHelper !== undefined && t(lang, "waitsHelper", { name: nameOf(front.waitingHelper) })].filter(Boolean).join(" · ")}
         </p>
       </header>
       <Talk key={front.id} agent={front.id} name={who.name} question={question} now={now} lang={lang} />
+      <ReplyBox item={front} reply={reply} lang={lang} />
       <footer className="queue-foot">
         <button className="btn" disabled={front.state !== "waiting"} onClick={onLater}>
           {t(lang, "queueLater")} <kbd>S</kbd>
         </button>
         <span>
+          {takesText(front) && (
+            <>
+              <kbd>R</kbd> {t(lang, "queueReply")} ·{" "}
+            </>
+          )}
           <kbd>J</kbd> <kbd>K</kbd> {t(lang, "queueMove")}
         </span>
       </footer>

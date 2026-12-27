@@ -7,6 +7,7 @@ import type { Queue, QueueItem } from "../../model/queue";
 import type { Say, Thread } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
+import type { Reply } from "./useReply";
 
 const VILLAGE = {} as Village;
 
@@ -41,10 +42,14 @@ let asked: string[];
 let talks: Record<string, Thread>;
 let beats: (() => void)[];
 let queue: ReturnType<typeof UseQueue>;
+let reply: Reply;
+let answers: { agent: string; text: string }[];
+let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
   useQueue: typeof UseQueue;
   useQueueKeys: typeof import("./useQueueKeys").useQueueKeys;
+  useReply: typeof import("./useReply").useReply;
 };
 
 beforeAll(async () => {
@@ -55,7 +60,11 @@ beforeAll(async () => {
     navigator: dom.navigator,
     Element: dom.Element,
     IS_REACT_ACT_ENVIRONMENT: true,
-    fetch: async (url: string) => {
+    fetch: async (url: string, init?: RequestInit) => {
+      if (url === "/api/answer") {
+        answers.push(JSON.parse(String(init!.body)));
+        return onAnswer();
+      }
       asked.push(url);
       return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : answer);
     },
@@ -66,7 +75,7 @@ beforeAll(async () => {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
-  modules = { ...(await import("./Conversation")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")) };
+  modules = { ...(await import("./Conversation")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
 });
 
 afterAll(() => {
@@ -78,6 +87,8 @@ afterAll(() => {
 
 beforeEach(async () => {
   asked = [];
+  answers = [];
+  onAnswer = () => Response.json({ ok: true });
   talks = {};
   beats = [];
   answer = { items: [item("a"), item("b"), item("c")], waiting: 3 };
@@ -96,7 +107,8 @@ const render = (node: ReactNode) => act(async () => root.render(node));
 
 function Rail({ village = VILLAGE }: { village?: Village }) {
   queue = modules.useQueue(village);
-  modules.useQueueKeys(queue.open, queue);
+  reply = modules.useReply(queue);
+  modules.useQueueKeys(queue.open, { ...queue, reply: () => reply.box.current?.focus() });
   return (
     <>
       <modules.Conversation
@@ -105,6 +117,7 @@ function Rail({ village = VILLAGE }: { village?: Village }) {
         front={queue.front}
         whoOf={({ id }) => ({ name: id, workshop: "forja" })}
         nameOf={(id) => id}
+        reply={reply}
         now={0}
         lang="en"
         onGo={queue.go}
@@ -115,7 +128,7 @@ function Rail({ village = VILLAGE }: { village?: Village }) {
   );
 }
 
-async function press(key: string, more: { target?: Element; metaKey?: boolean } = {}): Promise<boolean> {
+async function press(key: string, more: { target?: Element; metaKey?: boolean; shiftKey?: boolean; isComposing?: boolean } = {}): Promise<boolean> {
   let heard = false;
   const village = () => (heard = true);
   const { target = document.body, ...init } = more;
@@ -320,5 +333,137 @@ describe("the whole talk", () => {
     answer = { items: [item("a", { why: "question", asks: true, talk: { ok: true, question: "Ship it?" } })], waiting: 1 };
     await beat();
     inOrder("Documented.", "Ship it?", "All set.");
+  });
+});
+
+const box = () => host.querySelector("textarea");
+const type = (text: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(box(), text);
+    box()!.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+  });
+const waits = (...ids: string[]): Queue => ({ items: ids.map((id) => item(id)), waiting: ids.length });
+
+describe("answering", () => {
+  test("Enter sends the text and brings the next item, with the number already down", async () => {
+    await render(<Rail />);
+    await type("Dale,\nseguí");
+    answer = waits("b", "c");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([{ agent: "a", text: "Dale,\nseguí" }]);
+    expect(front()).toBe("b");
+    expect(queue.waiting).toBe(2);
+    expect(box()!.value).toBe("");
+  });
+
+  test("the last one answered leaves nobody waiting", async () => {
+    answer = waits("a");
+    await render(<Rail />);
+    await act(async () => queue.show("a"));
+    await type("Dale");
+    answer = { items: [item("a", { state: "working", why: undefined, sentAt: 1 })], waiting: 0 };
+    await press("Enter", { target: box()! });
+    expect(host.textContent).toContain(t("en", "queueEmpty"));
+  });
+
+  test("Shift+Enter, and Enter while composing, send nothing", async () => {
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()!, shiftKey: true });
+    await press("Enter", { target: box()!, isComposing: true });
+    expect(answers).toEqual([]);
+  });
+
+  test("a blank text is not sent", async () => {
+    await render(<Rail />);
+    await type(" \n");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([]);
+  });
+
+  test("R focuses the box without typing in it, and Esc leaves it", async () => {
+    await render(<Rail />);
+    const event = new dom.KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true });
+    await act(async () => void document.body.dispatchEvent(event as unknown as Event));
+    expect(document.activeElement).toBe(box());
+    expect(event.defaultPrevented).toBe(true);
+    await press("Escape", { target: box()! });
+    expect(document.activeElement).not.toBe(box());
+  });
+
+  test("a quick reply sends its own words and keeps the draft", async () => {
+    await render(<Rail />);
+    await type("half a thought");
+    await click("quickGoOn");
+    expect(answers).toEqual([{ agent: "a", text: t("en", "quickGoOn") }]);
+    expect(front()).toBe("b");
+    await act(async () => queue.go("a"));
+    expect(box()!.value).toBe("half a thought");
+  });
+
+  test("each agent keeps its own draft", async () => {
+    await render(<Rail />);
+    await type("for a");
+    await press("j");
+    expect(box()!.value).toBe("");
+    await press("k");
+    expect(box()!.value).toBe("for a");
+  });
+
+  test("a send that fails keeps the item and the text, and says so", async () => {
+    onAnswer = () => new Response(null, { status: 502 });
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    expect(front()).toBe("a");
+    expect(box()!.value).toBe("Dale");
+    expect(host.textContent).toContain(t("en", "replyFailed"));
+  });
+
+  test("sends once while the first is on its way, and does not move him from where he went", async () => {
+    let arrive = (_: Response) => {};
+    onAnswer = () => new Promise((resolve) => (arrive = resolve));
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    await press("Enter", { target: box()! });
+    expect(answers).toHaveLength(1);
+    await act(async () => queue.go("c"));
+    await act(async () => arrive(Response.json({ ok: true })));
+    expect(front()).toBe("c");
+  });
+
+  test("a working agent stays in front after a message, which is said to be sent", async () => {
+    answer = { items: [item("a"), item("busy", { state: "working", why: undefined })], waiting: 1 };
+    await render(<Rail />);
+    await act(async () => queue.show("busy"));
+    await type("Look at this too");
+    await press("Enter", { target: box()! });
+    expect(front()).toBe("busy");
+    expect(host.textContent).toContain(t("en", "replySent"));
+  });
+
+  test("an answered agent looked at again says so", async () => {
+    answer = { items: [item("a", { state: "working", why: undefined, sentAt: 0 })], waiting: 0 };
+    await render(<Rail />);
+    await act(async () => queue.show("a"));
+    expect(host.querySelector(".queue-head p")!.textContent).toBe(`${t("en", "alreadyAnswered")} · ${t("en", "agoNow")}`);
+  });
+
+  test("where no text can go, a notice stands in place of the box", async () => {
+    const cases = [
+      [{ runs: "outside" }, "answerOutside"],
+      [{ runs: "outside", why: "prompt" }, "answerOutside"],
+      [{ runs: "unknown" }, "answerUnknown"],
+      [{ why: "prompt" }, "answerInTerminal"],
+    ] as const;
+    answer = { items: cases.map(([more], i) => item(`${i}`, more)), waiting: cases.length };
+    await render(<Rail />);
+    for (const [i, [, notice]] of cases.entries()) {
+      await act(async () => queue.go(`${i}`));
+      expect(host.textContent).toContain(t("en", notice));
+      expect(box()).toBeNull();
+      expect(queue.waiting).toBe(cases.length);
+    }
   });
 });
