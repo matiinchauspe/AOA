@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Queue, QueueItem } from "../../model/queue";
 import type { Village } from "../../model/village";
-import { besides, frontOf, inQueue, type Place } from "./place";
+import { besides, frontOf, inQueue, isQueued, type Place } from "./place";
 
 /** The transcript can grow with no board change to announce it. */
 const POLL_MS = 4_000;
@@ -50,6 +50,7 @@ export function useQueue(village: Village | undefined) {
     ready: queue !== undefined,
     waiting: queue?.waiting ?? 0,
     queue: inQueue(items),
+    forgotten: items.filter((item) => item.forgotten),
     front,
     /** For a subagent this is not the item in front. */
     picked,
@@ -75,7 +76,7 @@ export function useQueue(village: Village | undefined) {
       void read();
     },
     leaveForLater() {
-      if (front?.state !== "waiting") return;
+      if (!front || !isQueued(front)) return;
       const waiting = new Set(inQueue(items).map((item) => item.key));
       setLater([...later.filter((key) => key !== front.key && waiting.has(key)), front.key]);
       move(1);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { QueueItem } from "../../model/queue";
 import { besides, frontOf } from "./place";
 
-const item = (id: string, state: QueueItem["state"] = "waiting", helpers: string[] = []) => ({ id, state, helpers }) as QueueItem;
+const item = (id: string, state: QueueItem["state"] = "waiting", helpers: string[] = []) => ({ kind: "session", id, state, helpers }) as QueueItem;
 const items = [item("a"), item("b"), item("c"), item("busy", "working", ["helper"])];
 
 describe("frontOf", () => {
@@ -15,6 +15,14 @@ describe("frontOf", () => {
     expect(frontOf(items, { id: "busy" })?.id).toBe("a");
     expect(frontOf(items, { id: "busy", picked: true })?.id).toBe("busy");
     expect(frontOf(items, { id: "gone", picked: true })?.id).toBe("a");
+  });
+
+  test("one forgotten is shown only when he picks it, and is no step of the queue", () => {
+    const some = [item("a"), { ...item("old"), forgotten: true as const }];
+    expect(frontOf(some, { id: "old" })?.id).toBe("a");
+    expect(frontOf(some, { id: "old", picked: true })?.id).toBe("old");
+    expect(besides(some, some[1], 1)).toBe("a");
+    expect(frontOf(some.slice(1), {})).toBeUndefined();
   });
 
   test("a subagent is looked at through its parent", () => {

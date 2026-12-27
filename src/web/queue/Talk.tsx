@@ -41,7 +41,7 @@ const StepLine = ({ steps, lang }: { steps: Steps; lang: Lang }) => <p className
 const Asked = ({ question }: { question: string }) => <p className="talk-question">{inline(question)}</p>;
 
 /** Takes only words, so a poll that brings the same message again does not draw it again. */
-const Message = memo(function Message({ who, name, when, text }: { who: "you" | "agent"; name?: string; when?: string; text: string }) {
+export const Message = memo(function Message({ who, name, when, text }: { who: "you" | "agent"; name?: string; when?: string; text: string }) {
   if (name === undefined) return <AgentText text={text} />;
   return (
     <article className="say" data-who={who}>

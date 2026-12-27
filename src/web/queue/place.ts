@@ -5,11 +5,13 @@ export interface Place {
   picked?: boolean;
 }
 
-export const inQueue = (items: readonly QueueItem[]) => items.filter((item) => item.state === "waiting");
+export const isQueued = (item: QueueItem) => item.state === "waiting" && !item.forgotten;
+
+export const inQueue = (items: readonly QueueItem[]) => items.filter(isQueued);
 
 export function frontOf(items: readonly QueueItem[], { id, picked = false }: Place): QueueItem | undefined {
-  const chosen = id === undefined ? undefined : items.find((item) => item.id === id || item.helpers.includes(id));
-  if (chosen && (picked || chosen.state === "waiting")) return chosen;
+  const chosen = id === undefined ? undefined : items.find((item) => item.id === id || (item.kind === "session" && item.helpers.includes(id)));
+  if (chosen && (picked || isQueued(chosen))) return chosen;
   return inQueue(items)[0];
 }
 

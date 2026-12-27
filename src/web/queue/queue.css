@@ -10,6 +10,17 @@
 .queue-steps button { width: 24px; height: 24px; border: 0; border-radius: 6px; padding: 0; cursor: pointer; opacity: 0.65; background: #8a7a66; color: #fff; font-weight: 750; font-size: 12px; text-shadow: 0 1px 2px #000; }
 .queue-steps button[aria-current="true"] { opacity: 1; outline: 2px solid var(--gold); outline-offset: 2px; }
 
+.queue-forgotten { flex: none; padding: 8px 18px 0; }
+.queue-forgotten button { border: 0; background: none; color: var(--mute); font: 600 12.5px system-ui, sans-serif; padding: 3px 0; cursor: pointer; }
+.queue-forgotten button:hover, .queue-forgotten button[aria-current] { color: var(--text); }
+.queue-forgotten > button::before { content: "▸"; display: inline-block; width: 14px; }
+.queue-forgotten > button[aria-expanded="true"]::before { content: "▾"; }
+.queue-forgotten ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 168px; overflow-y: auto; }
+.queue-forgotten li button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 5px 0 5px 14px; text-align: left; }
+.queue-forgotten li i { flex: none; width: 8px; height: 12px; border-radius: 2px; background: #8a7a66; align-self: center; }
+.queue-forgotten li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-forgotten li small { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; }
+
 .queue-head { flex: none; padding: 13px 18px 12px; }
 .queue-head h2 { margin: 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
 .queue-head h2 small { font-size: 14px; font-weight: 500; color: var(--mute); margin-left: 9px; }
@@ -61,6 +72,7 @@
 .queue-free { padding: 26px 24px; overflow-y: auto; }
 .queue-free h2 { margin: 0 0 6px; font-size: 24px; }
 .queue-free p { color: var(--mute); margin: 0; }
+.queue-free .queue-forgotten { padding: 18px 0 0; }
 
 .rail-tabs button:focus-visible, .queue button:focus-visible, .queue-paper:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .queue-paper { animation: none; } }

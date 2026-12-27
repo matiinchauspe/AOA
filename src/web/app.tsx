@@ -5,6 +5,7 @@ import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
+import type { QueueItem } from "../model/queue";
 import { projectName, type Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
@@ -125,6 +126,11 @@ export function App() {
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
+  const workshopOf = (item: QueueItem) => {
+    if (item.kind === "pull") return item.project;
+    const agent = agentOf(item.id);
+    return agent?.place === "workshop" ? agent.project : undefined;
+  };
   const showConversation = (id?: string) => {
     terminal.close();
     choice.select(undefined);
@@ -158,9 +164,9 @@ export function App() {
   });
   const frontId = queue.open && village !== undefined && terminal.open === undefined ? queue.front?.id : undefined;
   useEffect(() => {
-    const apprentice = agentOf(frontId);
-    if (apprentice === undefined) return;
-    setFocus((last) => ({ ...(apprentice.place === "workshop" ? { project: apprentice.project } : { id: apprentice.id }), seq: (last?.seq ?? 0) + 1 }));
+    const project = queue.front && workshopOf(queue.front);
+    if (frontId === undefined || (project === undefined && agentOf(frontId) === undefined)) return;
+    setFocus((last) => ({ ...(project === undefined ? { id: frontId } : { project }), seq: (last?.seq ?? 0) + 1 }));
   }, [frontId]);
   const jump = useRef((_counter: Counter) => {});
   jump.current = (counter) => {
@@ -323,7 +329,7 @@ export function App() {
             hour={devHour}
             weather={weather}
             selected={selected?.project}
-            marked={frontAgent?.place === "workshop" ? frontAgent.project : undefined}
+            marked={conversationShown && queue.front ? workshopOf(queue.front) : undefined}
             selectedApprentice={terminal.open?.apprenticeId ?? frontAgent?.id}
             onSelect={openConversation}
             focus={focus}
@@ -406,7 +412,12 @@ export function App() {
                   ready={queue.ready}
                   queue={queue.queue}
                   front={queue.front}
+                  forgotten={queue.forgotten}
                   whoOf={(item) => {
+                    if (item.kind === "pull") {
+                      const workshop = village.workshops.find((w) => w.project === item.project);
+                      return { name: `#${item.pull.number} ${item.pull.title}`, workshop: workshop?.name ?? projectName(item.project), color: workshop && colorOf(workshop) };
+                    }
                     const agent = agentOf(item.id);
                     const workshop = agent?.place === "workshop" ? village.workshops.find((w) => w.project === agent.project) : undefined;
                     return {
@@ -420,6 +431,7 @@ export function App() {
                   now={now}
                   lang={lang}
                   onGo={queue.go}
+                  onShow={queue.show}
                   onLater={queue.leaveForLater}
                 />
               </div>

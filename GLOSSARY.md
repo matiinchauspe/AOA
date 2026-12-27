@@ -75,8 +75,12 @@ _Avoid_: terminal, console
 ## Waiting on you
 
 **Queue**:
-The agents waiting on the human, one item per session: first those that ask something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item.
+What waits on the human, one item per session and one per pull request: first what asks something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item. A pull request waits once it is not a draft and its checks have finished, until the human acts on it.
 _Avoid_: inbox, list, backlog
+
+**Forgotten**:
+What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again. His own comment on a pull request does not move it.
+_Avoid_: stale, archived, expired
 
 **Conversation**:
 Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question, the last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.

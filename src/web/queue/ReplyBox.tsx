@@ -1,31 +1,38 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { QueueItem } from "../../model/queue";
+import type { QueueItem, SessionItem } from "../../model/queue";
+import { PullButtons } from "../pulls/PullButtons";
 import { takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
 const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone" } as const;
-const ELSEWHERE: Record<QueueItem["runs"], Key> = { here: "answerInTerminal", outside: "answerOutside", unknown: "answerUnknown" };
+const ELSEWHERE: Record<SessionItem["runs"], Key> = { here: "answerInTerminal", outside: "answerOutside", unknown: "answerUnknown" };
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
-  if (!takesText(item)) return <p className="reply reply-elsewhere">{t(lang, ELSEWHERE[item.runs])}</p>;
+  if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, ELSEWHERE[item.runs])}</p>;
   const text = reply.draftOf(item.id);
   const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";
+  const refused = typeof sending === "object" ? sending.reason : undefined;
+  const hint = item.kind === "pull" ? "commentHint" : "replyHint";
   return (
     <div className="reply">
       <div className="reply-quick">
-        {QUICK.map((key) => (
-          <button key={key} className="btn" disabled={busy} onClick={() => void reply.send(item, t(lang, key))}>
-            {t(lang, key)}
-          </button>
-        ))}
+        {item.kind === "pull" ? (
+          <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={busy} lang={lang} onAct={(action) => reply.act(item, action)} />
+        ) : (
+          QUICK.map((key) => (
+            <button key={key} className="btn" disabled={busy} onClick={() => void reply.send(item, t(lang, key))}>
+              {t(lang, key)}
+            </button>
+          ))
+        )}
       </div>
       <div className="reply-box">
         <textarea
           ref={reply.box}
           rows={2}
           value={text}
-          placeholder={t(lang, "replyPlaceholder")}
+          placeholder={t(lang, item.kind === "pull" ? "commentPlaceholder" : "replyPlaceholder")}
           aria-label={t(lang, "yourReply")}
           onChange={(event) => reply.write(item.id, event.target.value)}
           onKeyDown={(event) => {
@@ -41,8 +48,10 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           {t(lang, "sendReply")}
         </button>
       </div>
-      <small role="status" data-failed={sending === "failed" || sending === "gone" || undefined}>
-        {t(lang, sending === undefined || sending === "sending" ? "replyHint" : SAID[sending])}
+      <small role="status" data-failed={sending === "failed" || sending === "gone" || refused !== undefined || undefined}>
+        {typeof sending === "object"
+          ? [t(lang, "actionFailed"), refused, text.trim() !== "" && t(lang, "textKept")].filter(Boolean).join(" ")
+          : t(lang, sending === undefined || sending === "sending" ? hint : SAID[sending])}
       </small>
     </div>
   );

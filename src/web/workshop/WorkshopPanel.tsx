@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
-import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
+import type { ChecksState, Pull, PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
 import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
@@ -11,6 +11,8 @@ import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
 import { withKey } from "../chrome/shortcuts";
+import { actOnPull } from "../pulls/actOnPull";
+import { PullButtons } from "../pulls/PullButtons";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { agentWords, STATE_KEY } from "../rail/words";
 import { useShell } from "./useShell";
@@ -206,29 +208,16 @@ function PullRow({
   lang: Lang;
   onChanged(): void;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   const run = async (action: PullAction) => {
     setBusy(true);
     setError(undefined);
-    try {
-      const response = await fetch("/api/pull", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ project, number: pull.number, action }),
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => undefined)) as { error?: string } | undefined;
-        setError(body?.error ?? String(response.status));
-      } else onChanged();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setBusy(false);
-      setConfirming(false);
-    }
+    const refused = await actOnPull({ project, number: pull.number, action });
+    setError(refused);
+    setBusy(false);
+    if (refused === undefined) onChanged();
   };
 
   return (
@@ -249,32 +238,7 @@ function PullRow({
         )}
       </div>
       <div className="wp-actions">
-        {fragua && (
-          <button className="btn" disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
-            {t(lang, "sendToFragua")}
-          </button>
-        )}
-        {confirming ? (
-          <>
-            <button className="btn btn-gold" disabled={busy} onClick={() => void run("merge")}>
-              {t(lang, "confirmMerge")}
-            </button>
-            <button className="btn" disabled={busy} onClick={() => setConfirming(false)}>
-              {t(lang, "cancel")}
-            </button>
-          </>
-        ) : (
-          <button
-            className={refusal(pull, "merge") === undefined ? "btn btn-gold" : "btn"}
-            disabled={busy || refusal(pull, "merge") !== undefined}
-            onClick={() => setConfirming(true)}
-          >
-            {t(lang, "mergePr")}
-          </button>
-        )}
-        <a className="btn" href={pull.url} target="_blank" rel="noreferrer">
-          {t(lang, "openInGithub")} ↗
-        </a>
+        <PullButtons pull={pull} hasFragua={fragua} busy={busy} lang={lang} onAct={run} />
       </div>
       {error && (
         <p className="wp-unavailable" role="alert">

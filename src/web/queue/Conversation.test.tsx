@@ -3,7 +3,8 @@ import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { t, type Lang } from "../../i18n";
-import type { Queue, QueueItem } from "../../model/queue";
+import type { OpenPull } from "../../model/pulls";
+import type { PullItem, Queue, QueueItem, SessionItem } from "../../model/queue";
 import type { Say, Thread } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -11,7 +12,8 @@ import type { Reply } from "./useReply";
 
 const VILLAGE = {} as Village;
 
-const item = (id: string, more: Partial<QueueItem> = {}): QueueItem => ({
+const item = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({
+  kind: "session",
   id,
   key: `${id}@1`,
   project: "/code/forja",
@@ -21,6 +23,17 @@ const item = (id: string, more: Partial<QueueItem> = {}): QueueItem => ({
   helpers: [],
   runs: "here",
   ...more,
+});
+
+const pull = (number: number, more: Partial<OpenPull> = {}): PullItem => ({
+  kind: "pull",
+  id: `pull:forja#${number}`,
+  key: `pull:forja#${number}@1`,
+  project: "forja",
+  state: "waiting",
+  asks: false,
+  hasFragua: true,
+  pull: { number, title: "t", url: "u", draft: false, checks: "pass", running: false, fragua: "none", labels: [], body: "", remarks: [], ...more },
 });
 
 const say = (pos: number, who: Say["who"], text: string, steps?: Say["steps"]): Say => ({ pos, who, text, ...(steps && { steps }) });
@@ -44,6 +57,7 @@ let beats: (() => void)[];
 let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
 let answers: { agent: string; text: string }[];
+let orders: object[];
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
@@ -63,6 +77,10 @@ beforeAll(async () => {
     fetch: async (url: string, init?: RequestInit) => {
       if (url === "/api/answer") {
         answers.push(JSON.parse(String(init!.body)));
+        return onAnswer();
+      }
+      if (url === "/api/pull") {
+        orders.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
       asked.push(url);
@@ -88,6 +106,7 @@ afterAll(() => {
 beforeEach(async () => {
   asked = [];
   answers = [];
+  orders = [];
   onAnswer = () => Response.json({ ok: true });
   talks = {};
   beats = [];
@@ -114,6 +133,7 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
       <modules.Conversation
         ready={queue.ready}
         queue={queue.queue}
+        forgotten={queue.forgotten}
         front={queue.front}
         whoOf={({ id }) => ({ name: id, workshop: "forja" })}
         nameOf={(id) => id}
@@ -121,6 +141,7 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         now={0}
         lang={lang}
         onGo={queue.go}
+        onShow={queue.show}
         onLater={queue.leaveForLater}
       />
       <input />
@@ -499,5 +520,112 @@ describe("answering", () => {
       expect(box()).toBeNull();
       expect(queue.waiting).toBe(cases.length);
     }
+  });
+});
+
+describe("a pull request in the queue", () => {
+  const button = (words: Parameters<typeof t>[1]) => [...host.querySelectorAll("button")].find((b) => b.textContent === t("en", words));
+  const status = () => host.querySelector("[role=status]")!.textContent;
+  const refuse = () => Response.json({ error: "gh: not mergeable" }, { status: 502 });
+  beforeEach(() => {
+    answer = { items: [pull(7), item("b")], waiting: 2 };
+  });
+
+  test("shows what it says and the last word of someone else, with HTML as text", async () => {
+    const remark = (by: string, mine: boolean, text: string, at: number) => ({ by, mine, text, at });
+    answer = { items: [pull(7, { body: "<img src=x> Adds the queue.", remarks: [remark("ana", false, "Older", 1), remark("ana", false, "Looks odd", 2), remark("bot", false, "", 3), remark("mati", true, "Mine", 4)] })], waiting: 1 };
+    await render(<Rail />);
+    expect(host.querySelector("img")).toBeNull();
+    inOrder("Adds the queue.", "ana", "Looks odd");
+    expect(paper().textContent).not.toMatch(/Older|Mine/);
+    expect(asked.some((url) => url.startsWith("/api/talk"))).toBe(false);
+  });
+
+  test("Enter comments, and brings the next one once GitHub confirms", async () => {
+    await render(<Rail />);
+    await type("Dale");
+    answer = { items: [item("b")], waiting: 1 };
+    await press("Enter", { target: box()! });
+    expect(orders).toEqual([{ project: "forja", number: 7, action: "comment", text: "Dale" }]);
+    expect(answers).toEqual([]);
+    expect(front()).toBe("b");
+  });
+
+  test("a refused comment or merge keeps the PR and the text, and shows GitHub's reason", async () => {
+    onAnswer = refuse;
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    expect(status()).toBe(`${t("en", "actionFailed")} gh: not mergeable ${t("en", "textKept")}`);
+    await type("");
+    await click("mergePr");
+    await click("confirmMerge");
+    expect(status()).toBe(`${t("en", "actionFailed")} gh: not mergeable`);
+    expect(front()).toBe("pull:forja#7");
+    expect(button("mergePr")).toBeDefined();
+  });
+
+  test("the reason is still there after moving on and back", async () => {
+    onAnswer = refuse;
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    await press("j");
+    expect(status()).not.toContain("not mergeable");
+    await press("k");
+    expect(status()).toContain("not mergeable");
+    expect(box()!.value).toBe("Dale");
+  });
+
+  test("merges only when confirmed, and sends to Fragua at once", async () => {
+    await render(<Rail />);
+    await click("mergePr");
+    expect(orders).toEqual([]);
+    await click("confirmMerge");
+    expect(orders).toEqual([{ project: "forja", number: 7, action: "merge" }]);
+    await act(async () => queue.go("pull:forja#7"));
+    await click("sendToFragua");
+    expect(orders.at(-1)).toEqual({ project: "forja", number: 7, action: "fragua" });
+  });
+
+  test("has the panel's conditions: no merge on red, no Fragua twice, none where it is not installed", async () => {
+    answer = { items: [pull(7, { checks: "fail", labels: ["agent:review"] })], waiting: 1 };
+    await render(<Rail />);
+    expect(button("mergePr")!.disabled).toBe(true);
+    expect(button("sendToFragua")!.disabled).toBe(true);
+    answer = { items: [{ ...pull(7), hasFragua: false }], waiting: 1 };
+    await beat();
+    expect(button("mergePr")!.disabled).toBe(false);
+    expect(button("sendToFragua")).toBeUndefined();
+  });
+});
+
+describe("Olvidados", () => {
+  const line = () => host.querySelector<HTMLButtonElement>(".queue-forgotten > button");
+  const old = [{ ...item("old"), forgotten: true as const }, { ...pull(9), forgotten: true as const }];
+
+  test("always says how many, opens with a click and stays out of the number", async () => {
+    answer = { items: [item("a"), ...old], waiting: 1 };
+    await render(<Rail />);
+    expect(line()!.textContent).toBe(`${t("en", "forgotten")} 2`);
+    expect(host.querySelectorAll(".queue-steps button")).toHaveLength(1);
+    expect(host.querySelectorAll(".queue-forgotten li")).toHaveLength(0);
+    await act(async () => line()!.click());
+    const rows = host.querySelectorAll<HTMLButtonElement>(".queue-forgotten li button");
+    expect(rows).toHaveLength(2);
+    await act(async () => rows[1]!.click());
+    expect(front()).toBe("pull:forja#9");
+    expect(queue.waiting).toBe(1);
+    expect(box()).not.toBeNull();
+  });
+
+  test("stands under the notice that nobody waits, and is not there when nothing is forgotten", async () => {
+    answer = { items: old, waiting: 0 };
+    await render(<Rail />);
+    expect(host.textContent).toContain(t("en", "queueEmpty"));
+    expect(line()!.textContent).toContain("2");
+    answer = { items: [], waiting: 0 };
+    await beat();
+    expect(line()).toBeNull();
   });
 });
