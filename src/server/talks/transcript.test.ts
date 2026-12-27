@@ -6,7 +6,8 @@ import type { Thread } from "../../model/talk";
 import { createTalks, parseTalk } from "./transcript";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
-const fixture = (name: string) => parseTalk(readFileSync(join(FIXTURES, `${name}.jsonl`), "utf8"));
+const jsonl = (name: string) => readFileSync(join(FIXTURES, `${name}.jsonl`), "utf8");
+const fixture = (name: string) => parseTalk(jsonl(name));
 
 describe("parseTalk", () => {
   test("a plain talk is everything the human typed and the agent said, and nothing the harness wrote", () => {
@@ -42,6 +43,25 @@ describe("parseTalk", () => {
         { who: "agent", text: "The preview is ready.\n\nShall I promote it to production?" },
       ],
     });
+  });
+
+  test("a call is pending with its whole input until it starts or has its result", () => {
+    const pending = (text: string) => {
+      const talk = parseTalk(text);
+      return talk.ok ? talk.pending : talk;
+    };
+    const call = {
+      id: "t2",
+      tool: "Bash",
+      input: { command: 'touch a.txt && sleep 25 && echo "listo ñ"', description: "Touch a.txt, wait 25 seconds, then print the message" },
+    };
+    const text = jsonl("permission");
+    const started = `${JSON.stringify({ type: "call-started", toolUseId: "t2", name: "Bash", input: call.input })}\n`;
+    expect(pending(text)).toEqual([call]);
+    expect(pending(text + started)).toBeUndefined();
+    expect(pending(started + text)).toBeUndefined();
+    expect(pending(`${text}${JSON.stringify({ type: "user", message: { role: "user", content: "Do something else" } })}\n`)).toBeUndefined();
+    expect(pending(jsonl("ask"))).toMatchObject([{ tool: "AskUserQuestion" }]);
   });
 
   test("a message written while the agent works is queued until taken, in the middle of its turn or at the end", () => {

@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { NoTalk, Say, Steps, Talk, Thread } from "../../model/talk";
+import type { Call, NoTalk, Say, Steps, Talk, Thread } from "../../model/talk";
 
 /** Claude Code's transcript format is not a public contract, so nothing outside this file may know its shape. */
 
@@ -82,12 +82,14 @@ interface Reading {
   says: Say[];
   steps: Step[];
   queued: string[];
+  pending: Map<unknown, Call>;
+  started: Set<unknown>;
   broken: boolean;
 }
 
-const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], broken: false });
+const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], pending: new Map(), started: new Set(), broken: false });
 
-/** Claude Code hands over what a person typed before its own notices, so those need no place in the list. */
+/** Claude Code hands over what a person typed before its own notices, so a dequeue takes his first message while one is waiting. */
 function takeQueued({ queued }: Reading, { operation, content }: Record<string, unknown>): void {
   if (operation === "dequeue") queued.shift();
   const text = typeof content === "string" ? typed(content) : undefined;
@@ -103,6 +105,12 @@ function takeSay(reading: Reading, pos: number, who: Say["who"], text: string, a
   reading.says.push({ pos, who, text, ...(typeof at === "string" && { at }), ...(steps && { steps }) });
 }
 
+/** An approved call can be marked as started before the row that asks for it is written. */
+function takeCall({ pending, started }: Reading, { id, name, input }: Record<string, unknown>): void {
+  if (typeof id !== "string" || typeof name !== "string" || started.has(id)) return;
+  pending.set(id, { id, tool: name, input: (input ?? {}) as Record<string, unknown> });
+}
+
 function takeLine(reading: Reading, line: string, pos: number): void {
   if (line.trim() === "") return;
   const row = parseRow(line);
@@ -112,6 +120,11 @@ function takeLine(reading: Reading, line: string, pos: number): void {
   }
   if (row.isMeta || row.isSidechain || row.isCompactSummary) return;
   if (row.type === "queue-operation") return takeQueued(reading, row);
+  if (row.type === "call-started") {
+    reading.started.add(row.toolUseId);
+    reading.pending.delete(row.toolUseId);
+    return;
+  }
   if (row.type === "attachment") {
     const { type, prompt } = (row.attachment ?? {}) as Record<string, unknown>;
     // What the agent takes in the middle of a turn is written only here, never as a user's message.
@@ -127,10 +140,15 @@ function takeLine(reading: Reading, line: string, pos: number): void {
     return;
   }
   const said = row.type === "user" ? typed(text) : text.trim() || undefined;
+  if (said !== undefined && row.type === "user") reading.pending.clear();
   if (said !== undefined) takeSay(reading, pos, row.type === "user" ? "you" : "agent", said, row.timestamp);
   if (!Array.isArray(content)) return;
   for (const part of content) {
-    if (part?.type === "tool_use") reading.steps.push(stepOf(part));
+    if (part?.type === "tool_use") {
+      reading.steps.push(stepOf(part));
+      takeCall(reading, part);
+    }
+    if (part?.type === "tool_result") reading.pending.delete(part.tool_use_id);
     // A command that failed still ran, but an edit that failed or was refused changed no file.
     if (part?.type === "tool_result" && part.is_error) reading.steps = reading.steps.filter((step) => step.kind !== "edited" || step.id !== part.tool_use_id);
   }
@@ -146,9 +164,16 @@ function take(reading: Reading, bytes: Buffer): void {
   reading.end += from;
 }
 
-const talkOf = ({ says, steps, queued, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
+const talkOf = ({ says, steps, queued, pending, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
   const doing = countSteps(steps);
-  return broken ? { ok: false, reason: "unreadable" } : { ok: true, says, ...(doing && { doing }), ...(queued.length > 0 && { queued: [...queued] }) };
+  if (broken) return { ok: false, reason: "unreadable" };
+  return {
+    ok: true,
+    says,
+    ...(doing && { doing }),
+    ...(queued.length > 0 && { queued: [...queued] }),
+    ...(pending.size > 0 && { pending: [...pending.values()] }),
+  };
 };
 
 export function parseTalk(text: string): Talk {
@@ -257,7 +282,8 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
           const { says } = reading;
           const past = after === undefined ? -1 : says.findIndex((say) => say.pos > after);
           const first = whole ? 0 : after === undefined ? Math.max(0, lastRequest(says)) : past === -1 ? says.length : past;
-          return { ...talk, says: says.slice(first), older: first > 0 || reading.start > 0 };
+          const { pending: _, ...rest } = talk;
+          return { ...rest, says: says.slice(first), older: first > 0 || reading.start > 0 };
         },
         whole ? 0 : after,
       ),

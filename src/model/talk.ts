@@ -11,6 +11,12 @@ export interface Say {
   steps?: Steps;
 }
 
+export interface Call {
+  id: string;
+  tool: string;
+  input: Record<string, unknown>;
+}
+
 export type NoTalk = { ok: false; reason: "missing" | "unreadable" };
 
 interface Said {
@@ -20,6 +26,7 @@ interface Said {
   queued?: readonly string[];
 }
 
-export type Talk = Said | NoTalk;
+/** `pending` holds calls that neither started nor ended: whether one waits for a permission, only the agent's screen tells. */
+export type Talk = (Said & { pending?: readonly Call[] }) | NoTalk;
 
 export type Thread = (Said & { older: boolean }) | NoTalk;
