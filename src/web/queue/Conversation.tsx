@@ -38,7 +38,7 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 
 const statusOf = (item: QueueItem): Key => {
   if (item.kind === "pull") return CHECKS[item.pull.checks];
-  if (item.sentAt !== undefined) return "alreadyAnswered";
+  if (item.sent?.state === "sent") return "alreadyAnswered";
   return item.why ? WHY[item.why] : STATE_KEY[item.state];
 };
 
@@ -54,7 +54,7 @@ export function Conversation({ ready, queue, forgotten, front, whoOf, nameOf, re
     ) : null;
   const who = whoOf(front);
   const session = front.kind === "session" ? front : undefined;
-  const sentAt = session?.sentAt;
+  const sentAt = session?.sent?.state === "sent" ? session.sent.at : undefined;
   const since = sinceWords(lang, sentAt === undefined ? front.since : new Date(sentAt).toISOString(), now);
   const question = session?.why !== undefined && session.talk?.ok ? session.talk.question : undefined;
   const helper = session?.waitingHelper;

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -977,13 +977,13 @@ describe("answering an agent", () => {
     { id: "s-ended", project: "yunque", endedAt: since, tmux: { pane: "%1", socket } },
   ];
 
-  async function start(send?: TerminalHost["send"]) {
+  async function start(send?: TerminalHost["send"], talks?: string) {
     const sent: unknown[] = [];
     const running = aldea(fakeTenaza({ sessions }), undefined, {
       ...fakeTerminals().host,
       windows: async () => [{ id: "@1", name: "w", command: "claude", path: "/p", tmux: { socket, panes: ["%1", "%2", "%3", "%4"] } }],
       send: send ?? (async (...args) => void sent.push(args)),
-    });
+    }, talks);
     const base = `http://127.0.0.1:${running.port}`;
     await nextMessage(await fetch(`${base}/api/village`));
     const answer = async (body: unknown, init: RequestInit = {}) => {
@@ -996,7 +996,7 @@ describe("answering an agent", () => {
 
   test("types the text in the pane Tenaza reports for that session, waiting or working", async () => {
     const { sent, answer } = await start();
-    expect(await answer({ agent: "s-here", text: " Dale,\nseguí \n" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await answer({ agent: "s-here", text: " Dale,\nseguí \n" })).toEqual({ status: 200, body: { ok: true, at: expect.any(Number) } });
     expect((await answer({ agent: "s-busy", text: "Y mirá esto" })).status).toBe(200);
     expect(sent).toEqual([["@1", "%1", "Dale,\nseguí"], ["@1", "%2", "Y mirá esto"]]);
   });
@@ -1009,6 +1009,39 @@ describe("answering an agent", () => {
     expect(before.items.slice(0, before.waiting).map((i) => i.id)).toContain("s-here");
     expect(after.waiting).toBe(before.waiting - 1);
     expect(after.items.slice(0, after.waiting).map((i) => i.id)).not.toContain("s-here");
+  });
+
+  test("an answer with no sign in 15 seconds is back first, and is never typed again by itself", async () => {
+    const { sent, answer, queue } = await start();
+    try {
+      const { at } = (await answer({ agent: "s-here", text: "Dale" })).body as { at: number };
+      setSystemTime(at + 15_000);
+      expect((await queue()).items[0]).toMatchObject({ id: "s-here", state: "waiting", sent: { at, state: "returned" } });
+      expect(sent).toHaveLength(1);
+      await answer({ agent: "s-here", text: "Dale" });
+      expect((await queue()).items.find((i) => i.id === "s-here")).toMatchObject({ state: "working", sent: { at: at + 15_000, state: "sent" } });
+      expect(sent).toHaveLength(2);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a message to a working agent is queued until its talk shows that it took it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "aldea-queued-"));
+    cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "-demo-yunque"));
+    const file = join(folder, "-demo-yunque", "s-busy.jsonl");
+    copyFileSync(join(import.meta.dir, "talks/fixtures/plain.jsonl"), file);
+    const { answer, queue } = await start(undefined, folder);
+    const arrival = async () => ((await queue()).items.find((i) => i.id === "s-busy") as SessionItem).sent?.state;
+    const write = (row: object) => appendFileSync(file, `${JSON.stringify(row)}\n`);
+    await answer({ agent: "s-busy", text: "Y mirá esto" });
+    expect(await arrival()).toBe("queued");
+    write({ type: "queue-operation", operation: "enqueue", content: "Y mirá esto" });
+    expect(await arrival()).toBe("queued");
+    write({ type: "queue-operation", operation: "remove", content: "Y mirá esto" });
+    write({ type: "attachment", attachment: { type: "queued_command", prompt: "Y mirá esto" } });
+    expect(await arrival()).toBe("taken");
   });
 
   test("sends nothing to a session outside aldea's tmux, or whose place is unknown, and says which", async () => {

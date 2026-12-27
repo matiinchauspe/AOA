@@ -1,5 +1,5 @@
 import type { Board } from "../model/board";
-import { buildQueue, type Queue, type QueueSources } from "../model/queue";
+import { buildQueue, type Queue, type QueueSources, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
@@ -71,15 +71,20 @@ export function startServer(options: ServerOptions) {
   const stop = new AbortController();
   const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
 
-  const sent = new Map<string, number>();
+  const sent = new Map<string, Sent>();
 
-  /** A working agent's file changes all the time and can be large, so it is read only when asked for. */
   async function queueOf(snapshot: Snapshot, later: string[], agent: string | null): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
     const sources: QueueSources = { board: snapshot.board, talks: new Map(), pulls: workshops.knownPulls(snapshot), windows, later, sent, now: Date.now() };
-    const { items } = buildQueue(sources);
-    const wanted = items.filter((item) => item.kind === "session" && (item.state === "waiting" || (agent !== null && (item.id === agent || item.helpers.includes(agent)))));
-    return buildQueue({ ...sources, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])) });
+    const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
+    // A working agent's file changes all the time and can be large, so it is read only for a reason.
+    const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
+    const queue = buildQueue({ ...sources, talks: new Map(wanted.map(({ id }) => [id, talks.read(id)])) });
+    for (const item of queue.items) {
+      const record = sent.get(item.id);
+      if (record && "place" in record && item.kind === "session" && item.sent?.state === "taken") record.taken = true;
+    }
+    return queue;
   }
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
@@ -241,18 +246,20 @@ export function startServer(options: ServerOptions) {
         if (item.why === "prompt") return Response.json({ error: "prompt" }, { status: 409 });
         const place = whereabouts(session, windows);
         if (place.runs !== "here") return Response.json({ error: place.runs }, { status: 409 });
+        const before = sent.get(item.id);
+        const talkEnd = talks.end(item.id);
         try {
           await terminals.send(place.window, place.pane, text);
         } catch (error) {
           if (error instanceof AgentGone) return Response.json({ error: "gone" }, { status: 409 });
           return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
         }
-        if (item.state === "waiting") {
-          const current = new Set(items.map(({ key }) => key));
-          for (const key of sent.keys()) if (!current.has(key)) sent.delete(key);
-          sent.set(item.key, Date.now());
-        }
-        return Response.json({ ok: true });
+        const at = Date.now();
+        for (const id of sent.keys()) if (!items.some((other) => other.id === id)) sent.delete(id);
+        if (item.state === "waiting") sent.set(item.id, { at, wait: item.since! });
+        else if (item.sent?.state === "sent") sent.set(item.id, { ...before!, at });
+        else sent.set(item.id, { at, place: talkEnd });
+        return Response.json({ ok: true, at });
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

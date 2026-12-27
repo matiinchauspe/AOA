@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "./board";
 import type { OpenPull } from "./pulls";
-import { buildQueue, FORGOTTEN_MS, questionIn, type PullSource, type SessionItem } from "./queue";
+import { buildQueue, FORGOTTEN_MS, questionIn, type PullSource, type Sent, type SessionItem } from "./queue";
 import type { Say, Talk } from "./talk";
 
 const NOW = Date.parse("2026-12-27T12:00:00.000Z");
@@ -129,19 +129,92 @@ describe("what is forgotten", () => {
 });
 
 describe("what he answered", () => {
-  const answered = (b: Board, ...sent: string[]) => buildQueue({ board: b, talks: new Map(), pulls: [], windows: [], later: [], sent: new Map(sent.map((key) => [key, NOW])), now: NOW });
+  const MOMENT = 1;
+  const after = (ms: number, b: Board, sent: Record<string, Sent>, talks: Record<string, Talk> = {}, later: string[] = []) =>
+    buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls: [], windows: [], later, sent: new Map(Object.entries(sent)), now: NOW + ms });
+  const states = ({ items }: ReturnType<typeof after>) => Object.fromEntries(items.map((i) => [i.id, (i as SessionItem).sent?.state]));
 
-  test("leaves the queue while the board still shows the same wait, and says it was answered", () => {
-    const { items, waiting } = answered(board(ended("a", 5), ended("b", 3)), `a@${ago(5)}`);
-    expect(waiting).toBe(1);
-    expect(items.map((i) => i.id)).toEqual(["b", "a"]);
-    expect(items[1]).toMatchObject({ sentAt: NOW, asks: false });
-    expect(items[1]).not.toHaveProperty("why");
+  describe("an agent that was waiting", () => {
+    const answered = { a: { at: NOW, wait: ago(5) } };
+
+    test("leaves the queue at once, though the board still shows the same wait", () => {
+      const { items, waiting } = after(0, board(ended("a", 5), ended("b", 3)), answered);
+      expect(waiting).toBe(1);
+      expect(items.map((i) => i.id)).toEqual(["b", "a"]);
+      expect(items[1]).toMatchObject({ state: "working", asks: false, sent: { at: NOW, state: "sent" } });
+      expect(items[1]).not.toHaveProperty("why");
+    });
+
+    test("took it once the board shows it moved on", () => {
+      const queue = after(2_000, board(session("a")), answered);
+      expect(queue.waiting).toBe(0);
+      expect(states(queue)).toEqual({ a: "taken" });
+    });
+
+    test("comes back first when nothing moved in 15 seconds, to the millisecond", () => {
+      const b = board(ended("a", 5), prompted("prompt", 9));
+      expect(states(after(15_000 - MOMENT, b, answered))).toMatchObject({ a: "sent" });
+      const { items, waiting } = after(15_000, b, answered);
+      expect(waiting).toBe(2);
+      expect(items.map((i) => i.id)).toEqual(["a", "prompt"]);
+      expect(items[0]).toMatchObject({ state: "waiting", why: "done", sent: { state: "returned" } });
+    });
+
+    test("comes back to the queue and its number, though its wait was a forgotten one", () => {
+      const days = 5 * 24 * 60;
+      const { items, waiting } = after(15_000, board(ended("a", days)), { a: { at: NOW, wait: ago(days) } });
+      expect(waiting).toBe(1);
+      expect(items[0]).not.toHaveProperty("forgotten");
+    });
+
+    test("can be left for later after it came back", () => {
+      const b = board(ended("a", 5), ended("b", 3));
+      const { key } = after(15_000, b, answered).items[0]!;
+      expect(after(15_000, b, answered, {}, [key]).items.map((i) => i.id)).toEqual(["b", "a"]);
+    });
+
+    test("took it even when the sign came late", () => {
+      expect(states(after(60_000, board(session("a")), answered))).toEqual({ a: "taken" });
+    });
+
+    test("waits again when it stops again, or when a prompt comes up beside the wait he answered", () => {
+      const again = after(2_000, board(ended("a", 1)), answered);
+      expect(again.waiting).toBe(1);
+      expect(states(again)).toEqual({ a: "taken" });
+      const beside = after(2_000, board(prompted("a", 1, { turnWait: { since: ago(5) } })), answered);
+      expect(beside.items[0]).toMatchObject({ state: "waiting", why: "prompt", sent: { state: "sent" } });
+    });
   });
 
-  test("comes back when the agent stops again", () => {
-    expect(answered(board(ended("a", 1)), `a@${ago(5)}`).waiting).toBe(1);
-    expect(answered(board(prompted("a", 1, { turnWait: { since: ago(5) } })), `a@${ago(5)}`).waiting).toBe(1);
+  describe("an agent that was working", () => {
+    const messaged = { a: { at: NOW, place: 100 } };
+    const HOUR = 60 * 60_000;
+    const talk = (says: [number, Say["who"]][], queued: string[] = []): Record<string, Talk> => ({
+      a: { ok: true, says: says.map(([pos, who]) => ({ pos, who, text: "x" })), ...(queued.length > 0 && { queued }) },
+    });
+    const working = board(session("a", { lastEventTs: new Date(NOW + HOUR).toISOString() }));
+
+    test("has it queued with no limit, and never comes back for it", () => {
+      const queue = after(HOUR, working, messaged, talk([[50, "you"], [120, "agent"]], ["x"]));
+      expect(states(queue)).toEqual({ a: "queued" });
+      expect(queue.waiting).toBe(0);
+      expect(states(after(HOUR, working, messaged))).toEqual({ a: "queued" });
+    });
+
+    test("took it once his message is in the talk and none is left in its queue", () => {
+      expect(states(after(HOUR, working, messaged, talk([[50, "you"], [100, "you"]])))).toEqual({ a: "taken" });
+      expect(states(after(HOUR, working, messaged, talk([[100, "you"]], ["the second"])))).toEqual({ a: "queued" });
+    });
+
+    test("once seen taken stays so, with no need to read the talk again", () => {
+      expect(states(after(HOUR, working, { a: { at: NOW, place: 100, taken: true } }))).toEqual({ a: "taken" });
+    });
+
+    test("that stopped with nothing queued and nothing said had it taken back: nothing is claimed", () => {
+      const stopped = board(session("a", { turnWait: { since: new Date(NOW + 1_000).toISOString() } }));
+      expect(states(after(2_000, stopped, messaged, talk([[50, "you"]])))).toEqual({ a: undefined });
+      expect(states(after(2_000, stopped, messaged, talk([[50, "you"]], ["x"])))).toEqual({ a: "queued" });
+    });
   });
 });
 

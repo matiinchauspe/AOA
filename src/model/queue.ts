@@ -20,13 +20,18 @@ export interface SessionItem extends Waiter {
   kind: "session";
   /** `prompt` is a permission or a question with options on the agent's screen. */
   why?: "prompt" | "question" | "done";
-  /** Tenaza keeps showing the wait for a while after he answers it. */
-  sentAt?: number;
+  sent?: { at: number; state: Arrival };
   runs: Whereabouts["runs"];
   helpers: string[];
   waitingHelper?: string;
   talk?: ItemTalk;
 }
+
+/** `queued` is Claude Code's own queue, where a message to a working agent waits for it. */
+export type Arrival = "sent" | "taken" | "returned" | "queued";
+
+/** `wait` is when the wait he answered began; `place`, where the talk of a working agent ended when he wrote. */
+export type Sent = { at: number } & ({ wait: string } | { place: number; taken?: true });
 
 export interface PullItem extends Waiter {
   kind: "pull";
@@ -56,11 +61,12 @@ export interface QueueSources {
   pulls: readonly PullSource[];
   windows: readonly TerminalWindow[];
   later: readonly string[];
-  sent: ReadonlyMap<SessionItem["key"], number>;
+  sent: ReadonlyMap<SessionItem["id"], Sent>;
   now: number;
 }
 
 export const FORGOTTEN_MS = 3 * 24 * 60 * 60_000;
+const ARRIVAL_MS = 15_000;
 
 const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/;
 const ASKS = /\?[\s*_`)"'”»]*$/;
@@ -97,38 +103,61 @@ function ownerOf(session: BoardSession, live: ReadonlyMap<string, BoardSession>)
   return owner;
 }
 
+const isReturned = (item: QueueItem) => item.kind === "session" && item.sent?.state === "returned";
+
 const forgottenAt = (moved: number | undefined, now: number) => moved !== undefined && now - moved >= FORGOTTEN_MS && { forgotten: true as const };
 
+interface Wait {
+  id: string;
+  since: string;
+  prompt: boolean;
+}
+
+function arrivalOf(sent: Sent, waits: readonly Wait[], talk: Talk | undefined, now: number): Arrival | undefined {
+  if ("wait" in sent) {
+    if (!waits.some(({ since }) => since === sent.wait)) return "taken";
+    return now - sent.at < ARRIVAL_MS ? "sent" : "returned";
+  }
+  if (sent.taken) return "taken";
+  const queued = talk?.ok === true && talk.queued !== undefined;
+  if (queued) return "queued";
+  if (talk?.ok && talk.says.some(({ who, pos }) => who === "you" && pos >= sent.place)) return "taken";
+  // An agent empties its queue before it stops, so he took the message back in the terminal.
+  return waits.some(({ since }) => Date.parse(since) > sent.at) ? undefined : "queued";
+}
+
 function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board, talks, windows, sent, now }: QueueSources): SessionItem {
-  const waits = [session, ...helpers]
-    .flatMap(({ id, turnWait, nativeWait }) => [
-      ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
-      ...(turnWait ? [{ id, since: turnWait.since, prompt: false }] : []),
-    ])
+  const known = talks.get(session.id);
+  const record = sent.get(session.id);
+  const all = [session, ...helpers].flatMap(({ id, turnWait, nativeWait }): Wait[] => [
+    ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
+    ...(turnWait ? [{ id, since: turnWait.since, prompt: false }] : []),
+  ]);
+  const arrival = record && arrivalOf(record, all, known, now);
+  // Tenaza keeps showing the wait for a while after he answers it.
+  const waits = all
+    .filter(({ since }) => !(arrival === "sent" && "wait" in record! && since === record.wait))
     .sort((a, b) => Number(b.prompt) - Number(a.prompt) || startOf(a.since) - startOf(b.since));
   const wait = waits[0];
   const stallMs = board.policy === undefined ? Number.POSITIVE_INFINITY : board.policy.stallMinutes * 60_000;
-  const known = talks.get(session.id);
   const talk = known && itemTalk(known);
   const asked = talk?.ok === true && talk.question !== undefined;
   const since = wait?.since ?? session.lastEventTs ?? session.startedAt;
-  const key = `${session.id}@${since ?? ""}`;
-  const sentAt = wait && sent.get(key);
-  const waiting = wait !== undefined && sentAt === undefined;
+  const waiting = wait !== undefined;
   const why = waiting ? (wait.prompt ? "prompt" : asked ? "question" : "done") : undefined;
-  const lastEventTs = sentAt === undefined ? session.lastEventTs : new Date(sentAt).toISOString();
-  const moved = waits.map((w) => Date.parse(w.since ?? "")).filter((at) => !Number.isNaN(at));
+  const lastEventTs = arrival === "sent" ? new Date(record!.at).toISOString() : session.lastEventTs;
+  const moved = waits.map((w) => Date.parse(w.since)).filter((at) => !Number.isNaN(at));
   return {
     kind: "session",
     id: session.id,
-    key,
+    key: `${session.id}@${since ?? ""}`,
     project: session.project,
     state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as SessionItem["state"],
-    ...(waiting && moved.length > 0 && forgottenAt(Math.max(...moved), now)),
+    ...(waiting && moved.length > 0 && arrival !== "returned" && forgottenAt(Math.max(...moved), now)),
     ...(why && { why }),
     asks: why === "prompt" || why === "question",
     ...(since !== undefined && { since }),
-    ...(sentAt !== undefined && { sentAt }),
+    ...(record && arrival && { sent: { at: record.at, state: arrival } }),
     runs: whereabouts(session, windows).runs,
     helpers: helpers.map((h) => h.id),
     ...(waiting && wait.id !== session.id && { waitingHelper: wait.id }),
@@ -163,6 +192,7 @@ export function buildQueue(sources: QueueSources): Queue {
     .sort(
       (a, b) =>
         sources.later.indexOf(a.key) - sources.later.indexOf(b.key) ||
+        Number(isReturned(b)) - Number(isReturned(a)) ||
         Number(b.asks) - Number(a.asks) ||
         (startOf(a.since) === startOf(b.since) ? 0 : startOf(a.since) - startOf(b.since)),
     );

@@ -44,6 +44,20 @@ describe("parseTalk", () => {
     });
   });
 
+  test("a message written while the agent works is queued until taken, in the middle of its turn or at the end", () => {
+    const lines = readFileSync(join(FIXTURES, "queued.jsonl"), "utf8").trimEnd().split("\n");
+    const upTo = (line: number) => {
+      const talk = parseTalk(`${lines.slice(0, line).join("\n")}\n`);
+      return talk.ok && { his: talk.says.filter((say) => say.who === "you").map((say) => say.text), queued: talk.queued };
+    };
+    const at = (words: string) => lines.findIndex((line) => line.includes(words)) + 1;
+    expect(upTo(at("Lint it too"))).toEqual({ his: ["Run the checks"], queued: ["Lint it too"] });
+    expect(upTo(at("queued_command"))).toEqual({ his: ["Run the checks", "Lint it too"], queued: undefined });
+    expect(upTo(at("Never mind"))).toMatchObject({ queued: ["Then push\nthe branch", "Never mind this one"] });
+    expect(upTo(at("popAll"))).toMatchObject({ queued: ["Then push\nthe branch"] });
+    expect(upTo(lines.length)).toEqual({ his: ["Run the checks", "Lint it too", "Then push\nthe branch"], queued: ["And open the pull request"] });
+  });
+
   test("a file broken after its last readable message is unreadable: an older message must not pass for the closing one", () => {
     expect(fixture("malformed")).toEqual({ ok: false, reason: "unreadable" });
   });
@@ -81,6 +95,16 @@ describe("createTalks", () => {
 
   test("finds a session's talk in whichever directory of the folder holds it", () => {
     expect(createTalks(folder(["s1", "question"])).read("s1")).toMatchObject({ ok: true });
+  });
+
+  test("its end is a place no message said so far has, and every later one does", () => {
+    const root = folder(["s1", "question"]);
+    const talks = createTalks(root);
+    const end = talks.end("s1");
+    appendFileSync(join(root, "-demo-aldea", "s1.jsonl"), '{"type":"user","message":{"content":"And then?"}}\n');
+    const talk = talks.read("s1");
+    expect(talk.ok && talk.says.filter((say) => say.pos >= end).map((say) => say.text)).toEqual(["And then?"]);
+    expect([talks.end("nobody"), createTalks("/nowhere/at/all").end("s1"), createTalks(undefined).end("s1")]).toEqual([0, 0, 0]);
   });
 
   test("a session with no file, a folder that is not there, and no folder at all are missing talks", () => {

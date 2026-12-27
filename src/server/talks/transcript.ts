@@ -76,16 +76,32 @@ function countSteps(steps: readonly Step[]): Steps | undefined {
   return counts;
 }
 
-/** What is known of one transcript: its bytes from `start` to `end`, both at the edge of a line. */
 interface Reading {
   start: number;
   end: number;
   says: Say[];
   steps: Step[];
+  queued: string[];
   broken: boolean;
 }
 
-const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], broken: false });
+const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], broken: false });
+
+/** Claude Code hands over what a person typed before its own notices, so those need no place in the list. */
+function takeQueued({ queued }: Reading, { operation, content }: Record<string, unknown>): void {
+  if (operation === "dequeue") queued.shift();
+  const text = typeof content === "string" ? typed(content) : undefined;
+  if (text === undefined) return;
+  if (operation === "enqueue") queued.push(text);
+  else if (queued.includes(text)) queued.splice(queued.indexOf(text), 1);
+}
+
+function takeSay(reading: Reading, pos: number, who: Say["who"], text: string, at: unknown): void {
+  reading.broken = false;
+  const steps = countSteps(reading.steps);
+  reading.steps = [];
+  reading.says.push({ pos, who, text, ...(typeof at === "string" && { at }), ...(steps && { steps }) });
+}
 
 function takeLine(reading: Reading, line: string, pos: number): void {
   if (line.trim() === "") return;
@@ -94,7 +110,16 @@ function takeLine(reading: Reading, line: string, pos: number): void {
     reading.broken = true;
     return;
   }
-  if ((row.type !== "user" && row.type !== "assistant") || row.isMeta || row.isSidechain || row.isCompactSummary) return;
+  if (row.isMeta || row.isSidechain || row.isCompactSummary) return;
+  if (row.type === "queue-operation") return takeQueued(reading, row);
+  if (row.type === "attachment") {
+    const { type, prompt } = (row.attachment ?? {}) as Record<string, unknown>;
+    // What the agent takes in the middle of a turn is written only here, never as a user's message.
+    const text = type === "queued_command" ? typed(textOf(prompt) ?? "") : undefined;
+    if (text !== undefined) takeSay(reading, pos, "you", text, row.timestamp);
+    return;
+  }
+  if (row.type !== "user" && row.type !== "assistant") return;
   const content = (row.message as { content?: unknown } | undefined)?.content;
   const text = textOf(content);
   if (text === undefined) {
@@ -102,12 +127,7 @@ function takeLine(reading: Reading, line: string, pos: number): void {
     return;
   }
   const said = row.type === "user" ? typed(text) : text.trim() || undefined;
-  if (said !== undefined) {
-    reading.broken = false;
-    const steps = countSteps(reading.steps);
-    reading.steps = [];
-    reading.says.push({ pos, who: row.type === "user" ? "you" : "agent", text: said, ...(typeof row.timestamp === "string" && { at: row.timestamp }), ...(steps && { steps }) });
-  }
+  if (said !== undefined) takeSay(reading, pos, row.type === "user" ? "you" : "agent", said, row.timestamp);
   if (!Array.isArray(content)) return;
   for (const part of content) {
     if (part?.type === "tool_use") reading.steps.push(stepOf(part));
@@ -116,7 +136,7 @@ function takeLine(reading: Reading, line: string, pos: number): void {
   }
 }
 
-/** Takes the complete lines only: the last one may still be being written. */
+/** The last line may still be being written, so it waits for its newline. */
 function take(reading: Reading, bytes: Buffer): void {
   let from = 0;
   for (let to = bytes.indexOf(10); to !== -1; to = bytes.indexOf(10, from)) {
@@ -126,9 +146,9 @@ function take(reading: Reading, bytes: Buffer): void {
   reading.end += from;
 }
 
-const talkOf = ({ says, steps, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
+const talkOf = ({ says, steps, queued, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
   const doing = countSteps(steps);
-  return broken ? { ok: false, reason: "unreadable" } : { ok: true, says, ...(doing && { doing }) };
+  return broken ? { ok: false, reason: "unreadable" } : { ok: true, says, ...(doing && { doing }), ...(queued.length > 0 && { queued: [...queued] }) };
 };
 
 export function parseTalk(text: string): Talk {
@@ -142,7 +162,7 @@ function readBytes(fd: number, from: number, to: number): Buffer {
   return buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, from));
 }
 
-/** Starts at the first line that begins at `at` or after it. */
+/** Reads from one byte before `at`, so a line that begins exactly there is not skipped. */
 function readFrom(fd: number, at: number, size: number): Reading {
   if (at <= 0) {
     const reading = readingFrom(0);
@@ -159,16 +179,15 @@ function readFrom(fd: number, at: number, size: number): Reading {
 const lastRequest = (says: readonly Say[]) => says.findLastIndex((say) => say.who === "you");
 
 export interface Stretch {
-  /** Only the messages after this place. */
   after?: number;
   whole?: boolean;
 }
 
 export interface Talks {
-  /** The end of the talk, back to his last request at least. */
   read(session: string): Talk;
-  /** From his last request, unless the stretch says otherwise. */
   thread(session: string, stretch?: Stretch): Thread;
+  /** Any message said from now on has this place or a later one. */
+  end(session: string): number;
 }
 
 export function createTalks(folder: string | undefined, firstRead = FIRST_READ): Talks {
@@ -176,7 +195,7 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
   const kept = new Map<string, Reading>();
 
   function find(session: string): string | undefined {
-    if (folder === undefined || !/^[\w-]+$/.test(session)) return undefined;
+    if (folder === undefined || !existsSync(folder) || !/^[\w-]+$/.test(session)) return undefined;
     const known = files.get(session);
     if (known !== undefined) return known;
     for (const dir of readdirSync(folder)) {
@@ -189,7 +208,7 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
     return undefined;
   }
 
-  /** A transcript only grows, so what was read stays read; `back` is the place it has to reach. */
+  /** A transcript only grows, so what was read stays read. */
   function reach(session: string, file: string, back: number | undefined): Reading {
     const { size } = statSync(file);
     let reading = kept.get(session);
@@ -224,6 +243,10 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
   }
 
   return {
+    end(session) {
+      const file = find(session);
+      return (file !== undefined && statSync(file, { throwIfNoEntry: false })?.size) || 0;
+    },
     read: (session) => tryRead(session, talkOf),
     thread: (session, { after, whole = false } = {}) =>
       tryRead(

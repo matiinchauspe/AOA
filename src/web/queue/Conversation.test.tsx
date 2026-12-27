@@ -382,7 +382,7 @@ describe("answering", () => {
     await render(<Rail />);
     await act(async () => queue.show("a"));
     await type("Dale");
-    answer = { items: [item("a", { state: "working", why: undefined, sentAt: 1 })], waiting: 0 };
+    answer = { items: [item("a", { state: "working", why: undefined, sent: { at: 1, state: "sent" } })], waiting: 0 };
     await press("Enter", { target: box()! });
     expect(host.textContent).toContain(t("en", "queueEmpty"));
   });
@@ -499,7 +499,7 @@ describe("answering", () => {
   });
 
   test("an answered agent looked at again says so", async () => {
-    answer = { items: [item("a", { state: "working", why: undefined, sentAt: 0 })], waiting: 0 };
+    answer = { items: [item("a", { state: "working", why: undefined, sent: { at: 0, state: "sent" } })], waiting: 0 };
     await render(<Rail />);
     await act(async () => queue.show("a"));
     expect(host.querySelector(".queue-head p")!.textContent).toBe(`${t("en", "alreadyAnswered")} · ${t("en", "agoNow")}`);
