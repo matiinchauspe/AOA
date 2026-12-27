@@ -49,7 +49,6 @@ export class HostTooOld extends Error {}
 /** Only a shell is left in the pane, and it would run a message as commands. */
 export class AgentGone extends Error {}
 
-/** tmux is the only adapter in v1; Orca plugs in here later. */
 export interface TerminalHost {
   /** Absent means the host cannot tell, and is taken as there. */
   available?(): Promise<boolean>;
