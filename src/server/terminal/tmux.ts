@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
+import { AgentGone, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
 import { BAR_FORMAT, MOUSE_FORMAT, mouseBytes, parseInput, type Input } from "./input";
 
 type Result = { ok: boolean; out: string };
@@ -51,6 +51,13 @@ function resolved(dir: string): string | undefined {
 
 /** A bare ";" stays unquoted: tmux reads it as the command separator. */
 const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
+
+const SHELL_NAMES = "^((ba|da|a|z|k|mk|c|tc|fi)?sh|nu|elvish|pwsh)$";
+const ONLY_A_SHELL = "aldea-only-a-shell";
+
+/** Names the pane because tmux, asked about one that is gone, answers for the window's active one. */
+const shellIn = (pane: string) =>
+  `#{&&:#{==:#{pane_id},${pane}},#{||:#{m/r:${SHELL_NAMES},#{pane_current_command}},#{==:#{pane_current_command},#{b:default-shell}}}}`;
 
 /**
  * tmux replies once per command it runs, a count the line cannot tell (`if-shell` adds replies, an
@@ -202,6 +209,23 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   let opening: Promise<unknown> = Promise.resolve();
   let sent = 0;
 
+  /** Everything aldea sends an agent by itself goes through here; what the human types in the terminal does not. */
+  async function toAgent(windowId: string, pane: string, commands: (at: string) => string[][], load?: { buffer: string; text: string }) {
+    const at = `${exact}:${windowId}.${pane}`;
+    // In a mode, tmux drops the paste's brackets and keeps the keys for itself.
+    const deliver = [["copy-mode", "-q", "-t", at], ...commands(at)].map((args) => args.map(quote).join(" ")).join(" ; ");
+    const { ok, out } = await run(
+      [
+        ...(load ? ["load-buffer", "-b", load.buffer, "-", ";"] : []),
+        // tmux runs the check and what follows it in one go. Loading waits for the text, so it comes before.
+        ...["if-shell", "-F", "-t", at, shellIn(pane), `display-message -p ${ONLY_A_SHELL}`, deliver],
+      ],
+      load?.text,
+    );
+    if (out === ONLY_A_SHELL) throw new AgentGone(`only a shell runs in ${pane}`);
+    if (!ok) throw new Error(`no pane ${pane} in ${windowId}`);
+  }
+
   return {
     available: async () => Bun.which("tmux") !== null,
     windows,
@@ -215,23 +239,15 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
     },
 
     async send(windowId, pane, text) {
-      const at = `${exact}:${windowId}.${pane}`;
       const buffer = `aldea-send-${process.pid}-${++sent}`;
       // Not every tmux takes these out of a paste, and one of them could end it early and press keys.
       const plain = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
-      const { ok } = await run(
-        [
-          ...["load-buffer", "-b", buffer, "-", ";"],
-          // In a mode, tmux drops the paste's brackets and keeps the Enter for itself.
-          ...["copy-mode", "-q", "-t", at, ";"],
-          ...["paste-buffer", "-p", "-d", "-b", buffer, "-t", at, ";"],
-          ...["send-keys", "-t", at, "Enter"],
-        ],
-        plain,
-      );
-      if (ok) return;
-      await run(["delete-buffer", "-b", buffer]);
-      throw new Error(`no pane ${pane} in ${windowId}`);
+      try {
+        await toAgent(windowId, pane, (at) => [["paste-buffer", "-p", "-d", "-b", buffer, "-t", at], ["send-keys", "-t", at, "Enter"]], { buffer, text: plain });
+      } catch (error) {
+        await run(["delete-buffer", "-b", buffer]);
+        throw error;
+      }
     },
 
     async attach(windowId: string, events: ViewerEvents, asked?: string): Promise<TerminalViewer> {

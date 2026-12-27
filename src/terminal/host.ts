@@ -46,6 +46,9 @@ export interface OpenWindow {
 /** The host's running version can lose every window it holds while a terminal is open. */
 export class HostTooOld extends Error {}
 
+/** Only a shell is left in the pane, and it would run a message as commands. */
+export class AgentGone extends Error {}
+
 /** tmux is the only adapter in v1; Orca plugs in here later. */
 export interface TerminalHost {
   /** Absent means the host cannot tell, and is taken as there. */
@@ -60,8 +63,8 @@ export interface TerminalHost {
    */
   attach(windowId: string, events: ViewerEvents, pane?: string): Promise<TerminalViewer>;
   /**
-   * Hands `text` to the program in `pane` as one pasted message and presses Enter, with no terminal open. Rejects when
-   * the pane is not in that window. Resolving says it was typed, not that the program took it.
+   * Pastes `text` as one message and presses Enter. Rejects when the pane is not in that window, and with `AgentGone`;
+   * resolving does not mean the program took it.
    */
   send(windowId: string, pane: string, text: string): Promise<void>;
 }

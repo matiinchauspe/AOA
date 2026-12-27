@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KEYS } from "../../terminal/keys";
-import { HostTooOld, type TerminalHost, type TerminalViewer, type TerminalWindow } from "../../terminal/host";
+import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer, type TerminalWindow } from "../../terminal/host";
 import { controlClient, createTmuxHost, safeVersion } from "./tmux";
 
 // Its own tmux server: the human's default server and sessions are never touched.
@@ -480,12 +480,14 @@ describe("sending a message to an agent", () => {
   const folder = mkdtempSync(join(tmpdir(), "aldea-send-"));
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-  /** A program that asks for bracketed paste, as an agent does, and keeps the exact bytes it is given. */
+  const running = (pane: string) => tmux("display-message", "-p", "-t", pane, "#{pane_current_command}");
+
+  /** `?2004h` asks for bracketed paste, as a real agent does. */
   async function agent(name: string) {
     const file = join(folder, name);
     const window = await host.open({ name, cwd: "/tmp", command: `sh -c 'stty raw -echo; printf "\\033[?2004h"; echo ready; exec cat > ${file}'` });
     const [pane] = window.tmux!.panes as [string];
-    await until(() => tmux("capture-pane", "-p", "-t", pane).includes("ready") && existsSync(file), "the agent to start");
+    await until(() => tmux("capture-pane", "-p", "-t", pane).includes("ready") && running(pane) === "cat", "the agent to start");
     return { window, pane, got: () => readFileSync(file, "utf8") };
   }
   const asOne = (text: string) => `\x1b[200~${text.replaceAll("\n", "\r")}\x1b[201~\r`;
@@ -546,6 +548,57 @@ describe("sending a message to an agent", () => {
     expect(tmux("list-buffers")).toBe("");
     await Bun.sleep(200);
     expect(got() + elsewhere.got()).toBe("");
+  });
+
+  /** The shell reads its input in order, so once it ran `then`, it would have run anything sent before. */
+  async function refusesShell(window: TerminalWindow, then: string) {
+    const [pane] = window.tmux!.panes as [string];
+    const trace = join(folder, `${then}-trace`);
+    await expect(host.send(window.id, pane, `touch ${trace}`)).rejects.toThrow(AgentGone);
+    expect(tmux("list-buffers")).toBe("");
+    const ran = join(folder, then);
+    tmux("send-keys", "-t", pane, `touch ${ran}`, "Enter");
+    await until(() => existsSync(ran), "the shell to run what is typed");
+    expect(existsSync(trace)).toBe(false);
+  }
+
+  test("a shell gets neither the text nor Enter, and no text stays behind", async () => {
+    await refusesShell(await host.open({ name: "bare", cwd: "/tmp", command: "exec sh" }), "bare");
+  });
+
+  test("a default shell with a name of its own is refused too", async () => {
+    const odd = join(folder, "parrot");
+    symlinkSync("/bin/sh", odd);
+    const before = tmux("show-options", "-gv", "default-shell");
+    tmux("set-option", "-g", "default-shell", odd);
+    try {
+      await refusesShell(await host.open({ name: "odd", cwd: "/tmp" }), "odd");
+    } finally {
+      tmux("set-option", "-g", "default-shell", before);
+    }
+  });
+
+  test("an agent started by hand from a shell is reached while it lives, and its shell is refused once it ends", async () => {
+    const window = await host.open({ name: "by-hand", cwd: "/tmp", command: "exec sh" });
+    const [pane] = window.tmux!.panes as [string];
+    const file = join(folder, "by-hand-got");
+    tmux("send-keys", "-t", pane, `cat > ${file}`, "Enter");
+    await until(() => running(pane) === "cat", "the agent to start");
+    await host.send(window.id, pane, "seguí");
+    await until(() => readFileSync(file, "utf8") === "seguí\n", "the message");
+    tmux("send-keys", "-t", pane, "C-c");
+    await until(() => running(pane) !== "cat", "the agent to end");
+    await refusesShell(window, "by-hand");
+  });
+
+  test("a pane that is gone is not taken for the shell beside it", async () => {
+    const window = await host.open({ name: "beside-shell", cwd: "/tmp", command: "exec sh" });
+    const gone = tmux("split-window", "-d", "-t", window.id, "-P", "-F", "#{pane_id}", "sleep 299");
+    tmux("kill-pane", "-t", gone);
+    const refusal = await host.send(window.id, gone, "nadie").catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal).not.toBeInstanceOf(AgentGone);
+    expect(tmux("list-buffers")).toBe("");
   });
 });
 
