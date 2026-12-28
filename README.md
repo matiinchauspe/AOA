@@ -167,6 +167,8 @@ with no model behind him, and when they are not clear he asks what to do with th
 | "Approve them" | Lists the permissions that wait. Deciding each one is yours |
 | "Take me to bakery" | Opens that project's channel |
 
+From a project's channel, "What is waiting on me?" and "Approve them" cover only that project.
+
 A message to an agent, or a new agent, waits five seconds, with buttons to stop it or send it now.
 When an agent you wrote to or opened through him is back, he says so. His chat lives in the page:
 reloading starts it over.
