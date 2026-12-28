@@ -1,3 +1,4 @@
+import type { TicketItem } from "./backlog";
 import { projectRows, type Channel, type HomedQueue } from "./channels";
 import { isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
 import { ideaIn } from "./idea";
@@ -6,6 +7,7 @@ import { workIn, type Work } from "./work";
 
 export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
   names: Readonly<Record<QueueItem["id"], string>>;
+  tickets?: readonly TicketItem[];
 };
 
 export interface Brief {
@@ -14,6 +16,8 @@ export interface Brief {
   waiting: number;
   working: number;
   first: QueueItem["id"][];
+  /** The whole ticket, since his line outlives it in the tickets. */
+  start?: TicketItem;
 }
 
 export interface Addressee {
@@ -103,11 +107,18 @@ function named(words: string, projects: readonly string[]): { names: string[]; r
 
 const projectsOf = ({ items, homes, projects }: Village) => projectRows(items, homes, projects).map(({ project }) => project);
 
-export function foremanBrief({ items, homes }: Pick<Village, "items" | "homes">, project?: string): Brief {
+const canStart = ({ state, afk }: TicketItem) => state === "ready" && afk === true;
+
+function toStart(tickets: readonly TicketItem[], project: string | undefined): TicketItem | undefined {
+  return tickets.filter((ticket) => canStart(ticket) && (project === undefined || ticket.home === project)).toSorted((a, b) => b.unblocks - a.unblocks)[0];
+}
+
+export function foremanBrief({ items, homes, tickets = [] }: Pick<Village, "items" | "homes" | "tickets">, project?: string): Brief {
   const mine = items.filter(({ id }) => project === undefined || homes[id]?.project === project);
   const queue = mine.filter(isQueued);
   const working = mine.filter(({ kind, state }) => kind === "session" && state === "working").length;
-  return { does: "brief", ...(project !== undefined && { project }), waiting: queue.length, working, first: queue.slice(0, FIRST).map(({ id }) => id) };
+  const start = toStart(tickets, project);
+  return { does: "brief", ...(project !== undefined && { project }), waiting: queue.length, working, first: queue.slice(0, FIRST).map(({ id }) => id), ...(start && { start }) };
 }
 
 /** An agent's prompt that aldea cannot read may be a permission, so it counts as one. */

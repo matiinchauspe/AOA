@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { anyoneToTell, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import type { TicketItem } from "./backlog";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -52,6 +53,41 @@ describe("the brief", () => {
   test("of a project counts only what is that project's", () => {
     expect(foremanBrief(VILLAGE, "aldea")).toEqual({ does: "brief", project: "aldea", waiting: 2, working: 1, first: ["held", "options"] });
     expect(foremanBrief(VILLAGE, "diseño")).toEqual({ does: "brief", project: "diseño", waiting: 0, working: 0, first: [] });
+  });
+});
+
+const ticket = (id: string, more: Partial<TicketItem> = {}): TicketItem => {
+  const home = more.home ?? "aldea";
+  return { kind: "ticket", id: `ticket:${home}/${id}`, state: "ready", project: home, home, ticket: id, title: id, source: "artifacts", afk: true, unblocks: 0, waitsFor: [], ...more };
+};
+
+describe("the ticket he would start", () => {
+  const one = ticket("v8/01", { unblocks: 1 });
+  const two = ticket("web/02", { unblocks: 2, home: "forja" });
+  const starts = (tickets: TicketItem[], project?: string) => foremanBrief({ ...VILLAGE, tickets }, project).start?.ticket;
+
+  test("is the ready one that unblocks the most", () => {
+    expect(starts([one, two])).toBe("web/02");
+  });
+
+  test("is one an agent can do alone", () => {
+    expect(starts([ticket("v8/09", { unblocks: 5, afk: false }), ticket("LIN-9", { unblocks: 5, afk: undefined }), one])).toBe("v8/01");
+  });
+
+  test("is not one that waits for another", () => {
+    expect(starts([ticket("v8/09", { unblocks: 5, state: "blocked" }), one])).toBe("v8/01");
+  });
+
+  test("is none when none is ready", () => {
+    expect(starts([ticket("v8/09", { state: "blocked" })])).toBeUndefined();
+    expect(starts([])).toBeUndefined();
+  });
+
+  test("of a project is one of that project's", () => {
+    expect(starts([one, two], "aldea")).toBe("v8/01");
+    expect(starts([one, two], "diseño")).toBeUndefined();
+    const heard = foremanHears("¿Cómo viene aldea?", undefined, { ...VILLAGE, tickets: [one, two] });
+    expect(heard).toMatchObject({ does: "brief", project: "aldea", start: { ticket: "v8/01" } });
   });
 });
 
