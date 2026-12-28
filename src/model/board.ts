@@ -34,7 +34,7 @@ export interface Policy {
   contextThresholdTokens: number;
 }
 
-/** An action one of his Tenaza rules stopped. Tenaza goes on listing it after `until`, when its agent no longer waits. */
+/** Tenaza goes on listing a hold after `until`, when its agent no longer waits. */
 export interface Hold {
   id: string;
   sessionId: string;
