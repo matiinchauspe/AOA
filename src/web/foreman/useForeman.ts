@@ -273,6 +273,7 @@ export function useForeman(around: Around) {
     ready,
     messages,
     tickets,
+    day: backlog?.day,
     readTickets,
     fresh: messages.filter(({ who, id }) => who === "foreman" && id > read.current).length,
     draft,

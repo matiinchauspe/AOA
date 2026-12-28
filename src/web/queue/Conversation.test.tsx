@@ -6,7 +6,7 @@ import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
 import type { IdeaItem, PullItem, Queue, QueueItem, RunItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { HomedQueue } from "../../model/channels";
-import type { Backlog, TicketItem } from "../../model/backlog";
+import type { Backlog, DayEntry, TicketItem } from "../../model/backlog";
 import type { Say, TalkPage } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -2947,6 +2947,50 @@ describe("the foreman", () => {
       await act(async () => queue.next());
       await act(async () => queue.closeThread());
       expect(reads()).toBe(before + 1);
+    });
+  });
+
+  describe("the last 24 hours", () => {
+    const hoursAgo = (hours: number) => -hours * 3_600_000;
+    const done = (number: string, more: Partial<DayEntry> = {}): DayEntry => ({ id: `ticket:horno/pan/${number}`, home: "horno", ticket: `pan/${number}`, title: `Bread ${number}`, closed: true, at: hoursAgo(2), runs: 1, ...more });
+    const line = () => texts(".day > button > span:not([aria-hidden])");
+    const rows = () => [...host.querySelectorAll(".day li")].map((row) => [...row.children].map(({ textContent }) => textContent));
+    const inGeneral = async (day: DayEntry[], lang: Lang = "en") => {
+      everyTicket = () => Response.json({ items: [], unavailable: [], day });
+      await render(<Rail lang={lang} />);
+      await act(async () => queue.openChannel(undefined));
+    };
+
+    for (const lang of ["en", "es"] as const)
+      test(`one folded line over general says how many closed and moved, and opens on each, in ${lang}`, async () => {
+        await inGeneral([done("01", { runs: 2 }), done("02", { title: "", runs: 0 }), done("03", { closed: false, home: "forja", at: hoursAgo(5) })], lang);
+        expect(line()).toEqual([`${t(lang, "dayClosedMany", { n: 2 })}, ${t(lang, "dayMovedOne")}`]);
+        expect(rows()).toEqual([]);
+        await clickOn(t(lang, "day"));
+        const ago = (n: number) => t(lang, "agoHours", { n });
+        expect(rows()).toEqual([
+          ["✓", "horno", "Bread 01", `${t(lang, "dayRunsMany", { n: 2 })} · ${ago(2)}`],
+          ["✓", "horno", "pan/02", ago(2)],
+          ["…", "forja", "Bread 03", `${t(lang, "dayRunsOne")} · ${ago(5)}`],
+        ]);
+      });
+
+    test("it names only what there was", async () => {
+      await inGeneral([done("01")]);
+      expect(line()).toEqual([t("en", "dayClosedOne")]);
+      everyTicket = () => Response.json({ items: [], unavailable: [], day: [done("01", { closed: false }), done("02", { closed: false })] });
+      await beat();
+      expect(line()).toEqual([t("en", "dayMovedMany", { n: 2 })]);
+    });
+
+    test("with nothing to tell there is no line, nor in a project's channel", async () => {
+      await inGeneral([]);
+      expect(host.querySelector(".day")).toBeNull();
+      everyTicket = () => Response.json({ items: [], unavailable: [], day: [done("01")] });
+      await beat();
+      expect(host.querySelector(".day")).not.toBeNull();
+      await act(async () => queue.openChannel("forja"));
+      expect(host.querySelector(".day")).toBeNull();
     });
   });
 

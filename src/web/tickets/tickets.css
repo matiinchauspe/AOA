@@ -8,6 +8,10 @@
 .tickets li > .queue-dot { margin: 0; }
 .tickets li > .btn { font-size: 12.5px; padding: 4px 10px; }
 .tickets li > .wp-unavailable { grid-column: 1 / -1; }
+.tickets.day li { grid-template-columns: 14px 90px minmax(0, 1fr) auto; align-items: baseline; }
+.day .tickets-open { padding: 2px 14px 10px; }
+.day li > [title], .day .thread-flag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day small { color: var(--mute); }
 .ticket-open { min-width: 0; text-align: left; background: none; border: 0; padding: 3px 0; color: var(--text); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .ticket-open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ticket-open[aria-current] { color: var(--gold); }

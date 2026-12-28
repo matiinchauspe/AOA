@@ -12,6 +12,7 @@ import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
 import { ageOf, shortNameOf, subjectOf } from "../queue/words";
+import { DayLine } from "../tickets/DayLine";
 import { TicketLine } from "../tickets/TicketLine";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { ChannelList } from "./ChannelList";
@@ -119,6 +120,7 @@ export function Channels(props: Props) {
           <p>{channel === undefined ? t(lang, "channelGeneral") : t(lang, "channelOf", { project: channel })}</p>
         </header>
         {channel !== undefined && backlog && <TicketLine key={channel} project={channel} backlog={backlog} current={front?.id} lang={lang} onShow={onShow} onCreate={props.onCreate} />}
+        {channel === undefined && foreman.day && <DayLine day={foreman.day} colorOf={props.colorOf} now={now} lang={lang} />}
         <div className="channel-stream" {...stream}>
           {ready && lines.length === 0 && <p className="channel-empty">{t(lang, "channelEmpty")}</p>}
           {lines.map(({ line }) => line)}
