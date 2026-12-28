@@ -6,7 +6,7 @@ import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
 import type { PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
 import type { HomedQueue } from "../../model/threads";
-import type { Say, Thread } from "../../model/talk";
+import type { Say, TalkPage } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
 import type { Reply } from "./useReply";
@@ -53,7 +53,7 @@ const run = (more: Partial<RunItem> = {}): RunItem => ({
 
 const say = (pos: number, who: Say["who"], text: string, steps?: Say["steps"]): Say => ({ pos, who, text, ...(steps && { steps }) });
 
-function talkAnswer(params: URLSearchParams): Thread {
+function talkAnswer(params: URLSearchParams): TalkPage {
   const talk = talks[params.get("agent")!] ?? { ok: true, says: [], older: false };
   if (!talk.ok) return talk;
   const after = params.get("after");
@@ -67,7 +67,7 @@ let root: Root;
 let host: HTMLElement;
 let answer: Queue & Partial<HomedQueue>;
 let asked: string[];
-let talks: Record<string, Thread>;
+let talks: Record<string, TalkPage>;
 let beats: (() => void)[];
 let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
@@ -315,7 +315,7 @@ const click = (words: Parameters<typeof t>[1]) =>
     [...host.querySelectorAll("button")].find((button) => button.textContent === t("en", words))!.click();
   });
 const look = () => act(() => Bun.sleep(750));
-const talked = (): Extract<Thread, { ok: true }> => ({
+const talked = (): Extract<TalkPage, { ok: true }> => ({
   ok: true,
   older: false,
   says: [

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { NoTalk, Thread } from "../../model/talk";
-import { joined, type ReadThread } from "./thread";
+import type { NoTalk, TalkPage } from "../../model/talk";
+import { joined, type ReadPage } from "./thread";
 
 /** An answer holds only what is new, and the server reads only the bytes added since. */
 const POLL_MS = 2_000;
 
 export interface HeldTalk {
-  thread?: ReadThread;
+  thread?: ReadPage;
   /** Why the last read failed; what was read before it stays. */
   failed?: NoTalk["reason"];
 }
@@ -24,7 +24,7 @@ export function useTalk(agent: string) {
       try {
         const response = await fetch(`/api/talk?${query}`);
         if (!response.ok) return false;
-        const next = (await response.json()) as Thread;
+        const next = (await response.json()) as TalkPage;
         if (next.ok) last.current = next.says.at(-1)?.pos ?? last.current;
         setHeld(({ thread }) => (next.ok ? { thread: thread ? joined(thread, next) : next } : { ...(thread && { thread }), failed: next.reason }));
         return next.ok;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Thread } from "../../model/talk";
+import type { TalkPage } from "../../model/talk";
 import { createTalks, parseTalk } from "./transcript";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
@@ -194,7 +194,7 @@ describe("createTalks", () => {
 
   const file = (root: string) => join(root, "-demo-aldea", "s1.jsonl");
   const line = (type: "user" | "assistant", text: string) => `${JSON.stringify({ type, message: { content: type === "user" ? text : [{ type: "text", text }] } })}\n`;
-  const texts = (thread: Thread) => (thread.ok ? thread.says.map((say) => say.text) : thread.reason);
+  const texts = (thread: TalkPage) => (thread.ok ? thread.says.map((say) => say.text) : thread.reason);
   function long() {
     const root = folder(["s1", "plain"]);
     for (let i = 1; i <= 40; i++) appendFileSync(file(root), line("user", `request ${i}`) + line("assistant", `${"x".repeat(400)} ${i}`) + line("assistant", `done ${i}`));

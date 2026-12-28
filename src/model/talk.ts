@@ -30,4 +30,4 @@ interface Said {
 /** Whether a pending call waits for a permission, only the agent's screen tells. */
 export type Talk = (Said & { pending?: readonly Call[] }) | NoTalk;
 
-export type Thread = (Said & { older: boolean }) | NoTalk;
+export type TalkPage = (Said & { older: boolean }) | NoTalk;

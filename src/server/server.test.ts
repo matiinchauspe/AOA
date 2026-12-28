@@ -6,7 +6,7 @@ import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
 import type { HomedQueue } from "../model/threads";
 import type { Queue, SessionItem } from "../model/queue";
-import type { Thread } from "../model/talk";
+import type { TalkPage } from "../model/talk";
 import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
@@ -1460,7 +1460,7 @@ describe("an agent's whole talk", () => {
     return `http://127.0.0.1:${server.port}/api/talk`;
   }
   const texts = async (url: string) => {
-    const thread = (await (await fetch(url)).json()) as Thread;
+    const thread = (await (await fetch(url)).json()) as TalkPage;
     return thread.ok ? thread.says.map((say) => say.text) : thread.reason;
   };
 
@@ -1468,7 +1468,7 @@ describe("an agent's whole talk", () => {
     const url = `${await talkUrl()}?agent=s-busy`;
     expect(await texts(url)).toEqual(["Now document it", "Documented in the README."]);
     expect((await texts(`${url}&whole`))[0]).toBe("Read the port from the environment");
-    const { says } = (await (await fetch(url)).json()) as Extract<Thread, { ok: true }>;
+    const { says } = (await (await fetch(url)).json()) as Extract<TalkPage, { ok: true }>;
     expect(await texts(`${url}&after=${says[0]!.pos}`)).toEqual(["Documented in the README."]);
     expect(await texts(`${url}&after=${says[1]!.pos}`)).toEqual([]);
   });

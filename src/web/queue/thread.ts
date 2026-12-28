@@ -1,9 +1,9 @@
-import type { Say, Thread } from "../../model/talk";
+import type { Say, TalkPage } from "../../model/talk";
 
-export type ReadThread = Extract<Thread, { ok: true }>;
+export type ReadPage = Extract<TalkPage, { ok: true }>;
 
 /** Answers can come back out of order, so adding each one at the end would misplace it. */
-export function joined(held: ReadThread, next: ReadThread): ReadThread {
+export function joined(held: ReadPage, next: ReadPage): ReadPage {
   const first = next.says[0];
   const last = next.says.at(-1);
   if (first === undefined || last === undefined) return { ...next, says: held.says, older: held.older };

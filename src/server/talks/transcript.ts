@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Call, NoTalk, Say, Steps, Talk, Thread } from "../../model/talk";
+import type { Call, NoTalk, Say, Steps, Talk, TalkPage } from "../../model/talk";
 
 /** Claude Code's transcript format is not a public contract, so nothing outside this file may know its shape. */
 
@@ -228,7 +228,7 @@ export interface Stretch {
 
 export interface Talks {
   read(session: string): Talk;
-  thread(session: string, stretch?: Stretch): Thread;
+  thread(session: string, stretch?: Stretch): TalkPage;
   /** Any message said from now on has this place or a later one. */
   end(session: string): number;
   /** How many calls named each path. */
