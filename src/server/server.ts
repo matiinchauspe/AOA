@@ -3,8 +3,11 @@ import { buildQueue, type PromptAnswer, type Queue, type QueueSources, type Scre
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { AgentGone, HostTooOld, type AgentKey, type TerminalHost, type TerminalViewer } from "../terminal/host";
+import { firstSay } from "../model/starts";
+import { projectRows } from "../model/channels";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { homed } from "./homes";
+import { createStarts } from "./starts";
 import { createShells, type ShellOptions } from "./shell";
 import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
@@ -81,6 +84,8 @@ export function startServer(options: ServerOptions) {
   const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: publish });
 
   const sent = new Map<string, Sent>();
+  const starts = createStarts();
+  const orders = new Map<string, Promise<{ status: number; body: object }>>();
 
   async function withScreens(sources: QueueSources, only?: string): Promise<QueueSources> {
     const talksRead = new Map(sources.talks);
@@ -104,9 +109,11 @@ export function startServer(options: ServerOptions) {
   }
 
   async function queueOf(snapshot: Snapshot, agent: string | null, everyTalk: boolean): Promise<Queue> {
+    const settle = starts.pending();
     const windows = (await options.terminals?.windows()) ?? [];
+    const board = settle(snapshot.board, windows);
     const pulls = workshops.knownPulls(snapshot);
-    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, runs: workshops.runs.list(snapshot, world.endedRuns()), windows, sent, now: Date.now() });
+    const sources = await withScreens({ board, talks: new Map(), pulls, runs: workshops.runs.list(snapshot, world.endedRuns()), windows, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
     // A working agent's file changes all the time and can be large, so it is read only while someone looks at it.
     const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (everyTalk || item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
@@ -114,8 +121,26 @@ export function startServer(options: ServerOptions) {
     for (const item of queue.items) {
       const record = sent.get(item.id);
       if (record && "place" in record && item.kind === "session" && item.sent?.state === "taken") record.taken = true;
+      if (item.kind === "session" && starts.began(item.id)) item.wrote = true;
     }
-    return queue;
+    return { ...queue, items: [...queue.items, ...starts.items()] };
+  }
+
+  const homedOf = (queue: Queue) => homed(queue, starts.became(), options.workshop?.workspace, talks.touched);
+
+  async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean): Promise<{ status: number; body: object }> {
+    const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
+    if (project !== undefined && !projectRows(items, homes, projects).some((row) => row.project === project)) return { status: 404, body: { error: "No such project" } };
+    const label = snapshot.village.workshops.find((w) => w.project === project || w.name === project)?.project ?? project;
+    const where = label === undefined ? undefined : { project: label, folder: workshops.folder(snapshot.sheet.get(label), label) };
+    return serial(async () => {
+      const created = await apprentices!.work({ text, think, ...(where && { where }) }, world.liveIds());
+      if (!created.ok) return { status: created.status, body: { error: created.error } };
+      const { spawn, window } = created;
+      if (where) world.addSpawn(spawn);
+      starts.add({ thread, at: Date.now(), text, dir: spawn.dir, tmux: window.tmux, before: spawn.before, ...(label !== undefined && { project: label }) });
+      return { status: 200, body: { thread } };
+    });
   }
 
   const refuse = (error: string, status = 409) => Response.json({ error }, { status });
@@ -237,7 +262,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/work" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -304,6 +329,20 @@ export function startServer(options: ServerOptions) {
         if (!created.ok) return Response.json({ error: created.error }, { status: created.status });
         return Response.json({ window: created.window, ...(chosen !== undefined && { ticket: chosen }) });
       },
+      "/api/work": async (request) => {
+        if (!apprentices) return new Response("Not found", { status: 404 });
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return refuse("tenaza", 503);
+        const { order, project, text, think = false } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+        if (typeof order !== "string" || !/^[\w-]{1,64}$/.test(order) || typeof text !== "string" || text.trim() === "" || (project !== undefined && typeof project !== "string") || typeof think !== "boolean")
+          return refuse("Expected an order, a text and, if it has one, a project", 400);
+        const opening = orders.get(order) ?? startWork(snapshot, `new:${order}`, project, text.trim(), think);
+        orders.set(order, opening);
+        const { status, body } = await opening;
+        return Response.json(body, { status });
+      },
       "/api/shell": async (request) => {
         if (!shells) return new Response("Not found", { status: 404 });
         if (request.method !== "GET" && request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -338,13 +377,15 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
-        return Response.json(homed(await queueOf(snapshot, params.get("agent"), params.has("talks")), options.workshop?.workspace, talks.touched));
+        return Response.json(homedOf(await queueOf(snapshot, params.get("agent"), params.has("talks"))));
       },
       "/api/talk": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
+        const start = starts.find(params.get("agent") ?? "");
+        if (start) return Response.json({ ok: true, older: false, says: [firstSay(start)] });
         const agent = snapshot.board.sessions.find(({ id }) => id === params.get("agent"));
         if (!agent) return new Response("No such agent", { status: 404 });
         const after = params.get("after") ?? undefined;

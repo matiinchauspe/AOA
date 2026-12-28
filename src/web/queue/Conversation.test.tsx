@@ -1695,7 +1695,7 @@ describe("the channels", () => {
 
 describe("the foreman", () => {
   const homes = { a: { project: "forja" }, b: { project: "aldea" }, c: { project: "forja" }, d: { project: "aldea" } };
-  const HOMED: HomedQueue = { items: [item("a"), item("b"), item("c"), item("d")], waiting: 4, projects: ["aldea", "forja"], homes };
+  const HOMED: HomedQueue = { items: [item("a"), item("b"), item("c"), item("d")], waiting: 4, projects: ["aldea", "forja"], homes, became: {} };
   const texts = (selector: string) => [...host.querySelectorAll(selector)].map((element) => element.textContent);
   const cards = () => texts(".card-head > b");
   const bodies = () => [...host.querySelectorAll(".said > div")].map((said) => said.querySelector(".talk-text, .said-yours")!.textContent);

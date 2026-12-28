@@ -1,9 +1,12 @@
 import type { Home } from "./home";
+import type { Outcome } from "./starts";
 import { isQueued, type Queue, type QueueItem, type SessionItem } from "./queue";
 
 export interface HomedQueue extends Queue {
   projects: string[];
   homes: Record<QueueItem["id"], Home>;
+  /** What came of each thread that opened before its agent had a session. */
+  became: Record<QueueItem["id"], Outcome>;
 }
 
 /** A project's name. Without one it is `# general`. */

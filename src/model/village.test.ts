@@ -331,6 +331,18 @@ describe("an apprentice aldea started", () => {
     expect(crowded.apprentices.map((a) => a.place)).toEqual(["workshop", "workshop"]);
   });
 
+  test("with its pane known, each waits at its own workshop, however many are new in the directory", () => {
+    const at = (n: number) => ({ socket: "/s", panes: [`%${n}`] });
+    const inPane = (id: string, n: number, project = ROOT) => ({ ...session(id, project), tmux: { socket: "/s", pane: `%${n}` } });
+    const spawns = [
+      { dir: ROOT, project: "reservee", before: [], tmux: at(1) },
+      { dir: ROOT, project: "tenaza", before: [], tmux: at(2) },
+    ];
+    const both = buildVillage({ sessions: [inPane("b", 2), inPane("a", 1), inPane("stranger", 9)] }, sources(`${sheet}\n[tenaza]\n`, { spawns, outside: new Set() }));
+    expect(Object.fromEntries(both.apprentices.map((a) => [a.id, a.project]))).toEqual({ a: "reservee", b: "tenaza", stranger: ROOT });
+    expect(waitingSpawns([inPane("b", 2, "reservee")], spawns)).toEqual(spawns);
+  });
+
   test("a window that has not produced a session yet shows nothing", () => {
     expect(village([]).apprentices).toEqual([]);
   });

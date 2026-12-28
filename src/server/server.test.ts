@@ -11,7 +11,7 @@ import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
-import { AgentGone, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
+import { AgentGone, CommandTooLong, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
 import { HOST_TOO_OLD, paneMessage, resizeMessage, scrollMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
@@ -650,6 +650,157 @@ describe("train agent", () => {
     expect(await (await fetch(`${noTmux.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
     const bare = aldea(fakeTenaza());
     expect(await (await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
+  });
+});
+
+describe("work he asks for in his own words", () => {
+  const TEXT = `arreglá "los títulos" $HOME`;
+  const pane = (n: number) => ({ socket: "/s", pane: `%${n}` });
+
+  async function asking({ refuse, workspace = "init" }: { refuse?: Error; workspace?: "init" | "none" } = {}) {
+    const root = realpathSync(tempHome());
+    for (const name of ["telar", "horno"]) mkdirSync(join(root, "repos", name), { recursive: true });
+    mkdirSync(join(root, ".yun", "artifacts", "telar", "v1"), { recursive: true });
+    writeFileSync(join(root, ".yun", "artifacts", "telar", "v1", "01-t.md"), "# 01 — T\n\n**Status:** open\n");
+    const opened: OpenWindow[] = [];
+    const closed = new Set<string>();
+    const windowOf = (n: number) => ({ id: `@${n}`, name: "w", command: "claude", path: root, tmux: { socket: "/s", panes: [`%${n}`] } });
+    const terminals: TerminalHost = {
+      ...fakeTerminals().host,
+      windows: async () => opened.map((_, i) => windowOf(i + 1)).filter(({ id }) => !closed.has(id)),
+      open: async (window) => {
+        if (refuse) throw refuse;
+        opened.push(window);
+        return windowOf(opened.length);
+      },
+    };
+    let push = (_: Board["sessions"]) => {};
+    const tenaza = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              push = (sessions) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, sessions })}\n\n`));
+              push([]);
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    });
+    cleanup.push(() => void tenaza.stop(true));
+    const running = startServer({
+      port: 0,
+      tenazaUrl: `http://127.0.0.1:${tenaza.port}`,
+      page: new Response("page"),
+      retryMs: 20,
+      terminals,
+      world: { home: tempHome() },
+      workshop: { workspace: root },
+      apprentice: { workspace: workspace === "none" ? undefined : root, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    let orders = 0;
+    const ask = async (body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const response = await fetch(`${base}/api/work`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ order: `o${++orders}`, text: TEXT, ...body }) });
+      return { status: response.status, body: (await response.json().catch(() => ({}))) as { thread?: string; error?: string } };
+    };
+    const queue = async () => (await (await fetch(`${base}/api/queue`)).json()) as HomedQueue;
+    const live = async (sessions: Board["sessions"]) => {
+      push(sessions);
+      for (let i = 0; i < 100 && !sessions.every(({ id }) => seen.items.some((item) => item.id === id)); i++) {
+        await Bun.sleep(10);
+        seen = await queue();
+      }
+      return seen;
+    };
+    let seen = await queue();
+    return { root, opened, closed, ask, queue, live, base };
+  }
+
+  test("opens an agent with his words in a project whose workshop does not stand, and takes none of its tickets", async () => {
+    const { root, opened, ask } = await asking();
+    expect(await ask({ project: "telar" })).toMatchObject({ status: 200, body: { thread: "new:o1" } });
+    expect(opened).toHaveLength(1);
+    const { cwd, command } = opened[0]!;
+    expect(cwd).toBe(root);
+    expect(command).toHaveLength(2);
+    expect(command![1]).toStartWith("Your first shell command must be exactly: tenaza label project=telar. In the harness this is project telar,");
+    expect(command![1]).toEndWith(`\n\n${TEXT}`);
+    expect(command![1]).not.toContain("v1/01");
+  });
+
+  test("with no project, opens at the workspace's root with no label", async () => {
+    const { root, opened, ask, queue } = await asking();
+    expect((await ask({ think: true })).status).toBe(200);
+    expect(opened[0]!.cwd).toBe(root);
+    expect(opened[0]!.command![1]).not.toContain("project=");
+    expect((await queue()).homes["new:o1"]).toEqual({});
+  });
+
+  test("refuses a project the channels do not have, a foreign origin, and an order with nothing to do", async () => {
+    const { opened, ask, base } = await asking();
+    for (const project of ["nowhere", "../telar", "telar; rm -rf ~", ""]) expect((await ask({ project })).status).toBe(404);
+    expect((await ask({ project: "telar" }, { origin: "http://evil.example" })).status).toBe(403);
+    for (const wrong of [{ text: "  " }, { text: 7 }, { project: 7 }, { order: undefined }, { order: "a b" }, { think: "yes" }]) expect((await ask({ project: "telar", ...wrong })).status).toBe(400);
+    expect((await fetch(`${base}/api/work`)).status).toBe(405);
+    expect(opened).toEqual([]);
+  });
+
+  test("one order opens one agent, however many times it comes", async () => {
+    const { opened, ask } = await asking();
+    const [first, second] = await Promise.all([ask({ project: "telar", order: "same" }), ask({ project: "telar", order: "same" })]);
+    expect(first).toEqual(second);
+    expect(opened).toHaveLength(1);
+  });
+
+  test("says why it could not open, and leaves no thread", async () => {
+    const long = await asking({ refuse: new CommandTooLong("command too long") });
+    expect(await long.ask({ project: "telar" })).toEqual({ status: 413, body: { error: "long" } });
+    expect((await long.queue()).items).toEqual([]);
+    expect(await (await asking({ workspace: "none" })).ask({ project: "telar" })).toEqual({ status: 503, body: { error: "workspace" } });
+  });
+
+  test("its thread is there at once, with his words, and is starting", async () => {
+    const { ask, queue, base } = await asking();
+    await ask({ project: "telar" });
+    const { items, homes } = await queue();
+    expect(items).toMatchObject([{ kind: "session", id: "new:o1", starting: true, wrote: true, state: "working", talk: { ok: true, count: 1, request: { who: "you", text: TEXT } } }]);
+    expect(homes["new:o1"]).toEqual({ project: "telar" });
+    expect(await (await fetch(`${base}/api/talk?agent=new:o1`)).json()).toMatchObject({ ok: true, older: false, says: [{ who: "you", text: TEXT }] });
+  });
+
+  test("each of two started in a row becomes its own pane's session, whichever Tenaza reports first", async () => {
+    const { root, ask, live } = await asking();
+    await ask({ project: "telar", text: "uno" });
+    await ask({ project: "telar", text: "dos" });
+    const half = await live([{ id: "second", project: root, tmux: pane(2) }]);
+    expect(half.became).toEqual({ "new:o2": { session: "second" } });
+    expect(half.items.map(({ id }) => id).sort()).toEqual(["new:o1", "second"]);
+    // It has not labelled itself yet, and is already in its channel.
+    expect(half.homes["second"]).toEqual({ project: "telar" });
+    const whole = await live([
+      { id: "helper", project: "telar", parentId: "first", tmux: pane(1) },
+      { id: "second", project: "telar", tmux: pane(2) },
+      { id: "first", project: "telar", tmux: pane(1) },
+      { id: "stranger", project: root, tmux: pane(9) },
+    ]);
+    expect(whole.became).toEqual({ "new:o1": { session: "first" }, "new:o2": { session: "second" } });
+    expect(whole.items.find(({ id }) => id === "first")).toMatchObject({ wrote: true });
+    expect(whole.items.find(({ id }) => id === "stranger")).not.toHaveProperty("wrote");
+  });
+
+  test("one whose window closed before it had a session says so, and its thread goes", async () => {
+    const { ask, closed, queue } = await asking();
+    await ask({ project: "telar" });
+    closed.add("@1");
+    const { items, became } = await queue();
+    expect(items).toEqual([]);
+    expect(became).toEqual({ "new:o1": { closed: true } });
   });
 });
 

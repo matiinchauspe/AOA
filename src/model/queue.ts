@@ -29,6 +29,7 @@ export interface SessionItem extends Waiter {
   sent?: { at: number; state: Arrival };
   runs: Whereabouts["runs"];
   helpers: string[];
+  starting?: true;
   waitingHelper?: string;
   talk?: ItemTalk;
 }

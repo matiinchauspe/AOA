@@ -77,7 +77,7 @@ export function createApprentices(terminals: TerminalHost, options: ApprenticeOp
   async function open(workspace: string, project: string, ticket: string | undefined, command: OpenWindow["command"], liveIds: string[]): Promise<CreateResult> {
     try {
       const window = await terminals.open({ name: ticket ?? project, cwd: workspace, command });
-      return { ok: true, window, spawn: { dir: workspace, project, ...(ticket !== undefined && { ticket }), before: liveIds } };
+      return { ok: true, window, spawn: { dir: workspace, project, ...(ticket !== undefined && { ticket }), before: liveIds, ...(window.tmux && { tmux: window.tmux }) } };
     } catch (error) {
       if (error instanceof CommandTooLong) return { ok: false, status: 413, error: "long" };
       return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };

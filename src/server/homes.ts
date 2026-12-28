@@ -6,7 +6,7 @@ import { HARNESS, REPOS } from "../model/shell";
 import type { HomedQueue } from "../model/channels";
 import { foldersIn } from "./artifacts";
 
-export function homed(queue: Queue, workspace: string | undefined, touched: (session: string) => Touched): HomedQueue {
+export function homed(queue: Queue, became: HomedQueue["became"], workspace: string | undefined, touched: (session: string) => Touched): HomedQueue {
   const workspaces = workspace === undefined || !existsSync(workspace) ? [] : [...new Set([workspace, realpathSync(workspace)])];
   const projects = workspaces.length === 0 ? [] : [...foldersIn(join(workspaces[0]!, REPOS)).filter((name) => !name.startsWith(".") && name !== HARNESS), HARNESS];
   const facts: HomeFacts = { projects, workspaces, isRepo: (path) => existsSync(join(path, ".git")) };
@@ -16,5 +16,5 @@ export function homed(queue: Queue, workspace: string | undefined, touched: (ses
     if (kind !== "session" && workspaces.includes(project)) homes[id] = { project: HARNESS };
     else homes[id] = homeOf(project, facts, kind === "session" && needsDeducing(project, facts) ? touched(id) : undefined);
   }
-  return { ...queue, projects, homes };
+  return { ...queue, projects, homes, became };
 }
