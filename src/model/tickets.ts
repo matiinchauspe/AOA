@@ -99,7 +99,23 @@ export function parseArtifacts(files: ArtifactFile[]): { tickets: FileTicket[]; 
   return { tickets, charted };
 }
 
-export const ticketId = ({ feature, namespace, number }: FileTicket) => `${feature}/${namespace === "decision" ? "D" : ""}${number}`;
+export const ticketId = ({ feature, namespace, number }: Pick<FileTicket, "feature" | "namespace" | "number">) => `${feature}/${namespace === "decision" ? "D" : ""}${number}`;
+
+export const isClosed = ({ status }: FileTicket) => TERMINAL.has(status);
+
+export interface FileBlocker {
+  id: string;
+  /** Undefined when no such ticket exists, which blocks too: nothing says the work before this one is done. */
+  ticket?: FileTicket;
+}
+
+export function blockersOf({ feature, namespace, blockedBy }: FileTicket, tickets: readonly FileTicket[]): FileBlocker[] {
+  return blockedBy.flatMap((number) => {
+    const ticket = tickets.find((t) => t.feature === feature && t.namespace === namespace && Number(t.number) === Number(number));
+    if (ticket && isClosed(ticket)) return [];
+    return [ticket ? { id: ticketId(ticket), ticket } : { id: ticketId({ feature, namespace, number }) }];
+  });
+}
 
 export function openTickets(tickets: FileTicket[]): Ticket[] {
   return tickets
@@ -127,11 +143,7 @@ export function nextTakeable(tickets: FileTicket[], charted: ReadonlySet<string>
   const sorted = [...tickets].sort((a, b) => a.feature.localeCompare(b.feature) || a.number.localeCompare(b.number));
   for (const ticket of sorted) {
     if (ticket.namespace !== "decision" || ticket.status !== "open" || !charted.has(ticket.feature)) continue;
-    const blocked = ticket.blockedBy.some((n) => {
-      const blocker = tickets.find((t) => t.feature === ticket.feature && t.namespace === "decision" && t.number === n);
-      return blocker === undefined || !TERMINAL.has(blocker.status);
-    });
-    if (!blocked) return { feature: ticket.feature, number: ticket.number, title: ticket.title };
+    if (blockersOf(ticket, tickets).length === 0) return { feature: ticket.feature, number: ticket.number, title: ticket.title };
   }
   return undefined;
 }
