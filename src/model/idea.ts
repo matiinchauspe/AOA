@@ -11,8 +11,8 @@ const LEAD = `(?:(?:${ASKS}|y|ah|a ver|che|hola|buenas|bueno|dale|ok|listo|si|ca
 const KIND = "(?:(?:buena|gran|nueva|linda|loca|great|good|new|crazy|cool|big|small|little) )?";
 const AN_IDEA = `(?:(?:una|otra|esta|la|mi|an|another|this|the|my|a) )?${KIND}idea(?: (?:nueva|mas|loca))?`;
 const HAVE = "(?:tengo|tenemos|hay|traigo|te cuento|te tiro|te dejo|se me ocurre|se me ocurrio|i have|ive|ive got|i got|i had|ive had|i just had|heres|here is|theres|there is) (?:una |otra |an |another |a )";
-const KEEP = "guarda|guardame|guardar|agrega|agregame|agregar|suma|sumame|agenda|agendame|save|keep|add";
-const NOTE = "anota|anotame|anotala|anotalo|anotar|anotes|anotamela|anotamelo|apunta|apuntame|apuntala|apuntalo|apuntar|apuntes|note down|note|jot down|write down";
+const KEEP = "guarda|guardas|guardame|guardar|agrega|agregas|agregame|agregar|suma|sumas|sumame|agenda|agendame|save|keep|add";
+const NOTE = "anota|anotas|anotame|anotala|anotalo|anotar|anotes|anotamela|anotamelo|apunta|apuntas|apuntame|apuntala|apuntalo|apuntar|apuntes|note down|note|jot down|write down";
 const OPENERS = [
   { words: `${HAVE}${KIND}idea(?: (?:nueva|mas|loca))?` },
   { words: `(?:${KEEP}) ${AN_IDEA}`, note: true },

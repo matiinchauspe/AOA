@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anyoneToTell, foremanBrief, foremanHears, foremanPasses, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import { anyoneToTell, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -401,12 +401,79 @@ describe("an agent he asks for by that name", () => {
   });
 });
 
+describe("an idea", () => {
+  test.each([
+    ["Tengo una idea para forja: avisar por mail", "avisar por mail"],
+    ["Tengo una idea para forja, avisar por mail", "avisar por mail"],
+    ["Tengo una idea para el proyecto forja: avisar por mail", "avisar por mail"],
+    ["Para forja, anotá que hay que avisar por mail", "hay que avisar por mail"],
+    ["Mirá, se me ocurrió una idea para forja. Avisar por mail", "Avisar por mail"],
+    ["Anotá para forja: avisar por mail", "avisar por mail"],
+    ["¿Me anotás una idea para forja: avisar por mail?", "avisar por mail"],
+    ["Tengo una idea para forja: ¿y si avisa por mail?", "¿y si avisa por mail?"],
+    ["Tengo una idea para forja:\navisar por mail\n- a él\n- a mí", "avisar por mail\n- a él\n- a mí"],
+    ["Tengo una idea para forja: `rm -rf $HOME` y \"comillas\"", "`rm -rf $HOME` y \"comillas\""],
+    ["I have an idea for forja: tell him by mail", "tell him by mail"],
+    ["Write down for forja that he wants mail", "he wants mail"],
+  ])("%s", (said, text) => {
+    expect(hears(said)).toEqual({ does: "idea", text, project: "forja" });
+    expect(hears(said, "aldea")).toEqual({ does: "idea", text, project: "forja" });
+  });
+
+  test.each([
+    ["idea: avisar por mail", "avisar por mail"],
+    ["Una idea: avisar por mail", "avisar por mail"],
+    ["Tengo una idea: una app nueva", "una app nueva"],
+    ["Anotá que falta el menú", "falta el menú"],
+  ])("with no project is of the channel he says it in: %s", (said, text) => {
+    expect(hears(said, "aldea")).toEqual({ does: "idea", text, project: "aldea" });
+    expect(hears(said)).toMatchObject({ does: "where", text, idea: true, projects: expect.arrayContaining(["aldea", "forja", "diseño"]) });
+  });
+
+  test("a project named inside it counts and stays in its words", () => {
+    expect(hears("Tengo una idea: que forja avise por mail", "aldea")).toEqual({ does: "idea", text: "que forja avise por mail", project: "forja" });
+  });
+
+  test("with several projects inside he asks between them", () => {
+    expect(hears("Tengo una idea: que forja y aldea avisen por mail")).toEqual({ does: "where", text: "que forja y aldea avisen por mail", think: false, projects: ["aldea", "forja"], idea: true });
+  });
+
+  test.each(["Tengo una idea", "Mirá, tengo una idea", "Tengo otra idea.", "I have an idea"])("alone he asks for it: %s", (said) => {
+    expect(hears(said)).toEqual({ does: "tellIdea" });
+    expect(hears(said, "aldea")).toEqual({ does: "tellIdea", project: "aldea" });
+  });
+
+  test("alone, with its project, he keeps the project", () => {
+    expect(hears("Anotá una idea para aldea")).toEqual({ does: "tellIdea", project: "aldea" });
+    expect(hears("Tengo una idea para forja", "aldea")).toEqual({ does: "tellIdea", project: "forja" });
+  });
+
+  test("something big that occurred to him is still work", () => {
+    expect(hears("Se me ocurrió algo grande para aldea: un modo sin conexión")).toMatchObject({ does: "work", think: true, project: "aldea" });
+  });
+
+  describe("once he asked for it", () => {
+    const told = (said: string, project?: string) => foremanIsTold(said, project, VILLAGE);
+
+    test.each(["¿Qué me espera?", "arreglá el menú", "que `$HOME` diga \"casa\""])("it is what he says next, whatever it says: %s", (said) => {
+      expect(told(said, "aldea")).toEqual({ does: "idea", text: said, project: "aldea" });
+      expect(told(said)).toMatchObject({ does: "where", text: said, idea: true });
+    });
+
+    test("it loses its opener, and its project wins over the one he had said", () => {
+      expect(told("Tengo una idea para forja: avisar por mail", "aldea")).toEqual({ does: "idea", text: "avisar por mail", project: "forja" });
+      expect(told("idea: avisar por mail", "aldea")).toEqual({ does: "idea", text: "avisar por mail", project: "aldea" });
+    });
+
+    test("he asks again when it still says nothing", () => {
+      expect(told("Tengo una idea", "aldea")).toEqual({ does: "tellIdea", project: "aldea" });
+    });
+  });
+});
+
 describe("anything else is not clear", () => {
   test.each([
-    "Tengo una idea",
-    "Tengo una idea: una app nueva",
-    "Mirá, tengo una idea",
-    "Anotá una idea para aldea",
+    "¿Hay una idea en aldea?",
     "dale",
     "No apruebes nada",
     "No arregles los títulos",
@@ -427,7 +494,7 @@ describe("anything else is not clear", () => {
   ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "unclear", project: "aldea" }));
 
   test("and in no channel it has no project", () => {
-    expect(hears("Tengo una idea")).toEqual({ does: "unclear" });
+    expect(hears("dale")).toEqual({ does: "unclear" });
   });
 });
 
