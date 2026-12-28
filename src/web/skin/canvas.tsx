@@ -91,6 +91,8 @@ interface Props {
   onSelectForge?(): void;
   /** `seq` changes on every jump, so asking for the same target twice still re-centres. */
   focus?: { id: string; seq: number } | { project: string; seq: number };
+  /** Nothing is drawn while another view hides the map. */
+  covered?: boolean;
 }
 
 interface Live {
@@ -111,6 +113,7 @@ interface Live {
   selected: string | undefined;
   selectedApprentice: string | undefined;
   forgeOpen: boolean;
+  covered: boolean;
   roofsOff: boolean;
   hour: number | undefined;
   weather: Weather | undefined;
@@ -182,7 +185,7 @@ function settleApprentices(state: Live, village: Village, now: number): boolean 
   return village.apprentices.some((a) => states.get(a.id) !== state.states.get(a.id)) || [...state.walking.walks].some(([id, walk]) => walks.get(id) !== walk);
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, marked, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, marked, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus, covered = false }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -201,6 +204,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     selected: undefined,
     selectedApprentice: undefined,
     forgeOpen: false,
+    covered,
     roofsOff: false,
     hour: undefined,
     weather: undefined,
@@ -233,6 +237,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
   const stir = useRef<() => void>(() => {});
   const entryTip = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ target: Hovered; x: number; y: number }>();
+
+  useEffect(() => {
+    live.current.covered = covered;
+    if (!covered) request.current();
+  }, [covered]);
 
   // People walk and the camera flies under a still pointer, so a frame can change what it rests on.
   const track = useRef(() => {});
@@ -434,7 +443,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       }
     };
     const ask = () => {
-      if (state.frame === 0) state.frame = requestAnimationFrame(render);
+      if (state.frame === 0 && !state.covered) state.frame = requestAnimationFrame(render);
     };
     const schedule = () => {
       state.hurried = true;
