@@ -7,7 +7,7 @@ The whole map of your agent sessions: one workshop per project, its agents as vi
 _Avoid_: map, world
 
 **Rail**:
-The resizable side column that overlays the village and holds the workshop panel, the Forge panel, the conversation and the terminal panel.
+The resizable side column that overlays the village and holds the workshop panel, the Forge panel, the open thread or the terminal panel, one at a time.
 _Avoid_: sidebar, drawer
 
 ## Drawing
@@ -103,12 +103,16 @@ What became of an answer to an agent. A waiting agent takes it, or it is returne
 _Avoid_: delivery, receipt
 
 **Conversation**:
-Everything the human and an agent said to each other, shown in the rail in place of its terminal, or in the full view, and opened at its end: everything since the human's last request, then the permission, the question with options or the hold that waits. It grows while the agent works. Any live agent has one, waiting or not.
+Everything the human and an agent said to each other, opened with its thread, at its end: everything since the human's last request, then the permission, the question with options or the hold that waits. It grows while the agent works. Any live agent has one, waiting or not.
 _Avoid_: chat, transcript, thread
 
 **Thread**:
-One entry of the full view, which covers the village and groups its threads by state, for one project or all. Every live session is one, waiting or not; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
+A session, a pull request or a run that the human can open, in the rail or beside its channel, to read it and answer it. Every live session is one, waiting or not; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
 _Avoid_: conversation
+
+**Channel**:
+A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the queue, the sessions the human answered from aldea since its server started, and the threads with no project. Every synced repo has a channel, and so does `yunque`, with or without a workshop.
+_Avoid_: full view
 
 **Steps**:
 What an agent did between two messages, folded in the conversation into one line of counts: files edited, commands run, files read.
