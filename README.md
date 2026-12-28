@@ -58,7 +58,7 @@ Its internal name is still `aldea`.
 | Variable | Default | What it sets |
 | -------- | ------- | ------------ |
 | `ALDEA_PORT` | `4790` | The port the app serves on. |
-| `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` lives, with what the village remembers: each workshop's plot (`plots.json`), and path use and last activity (`memory.json`). |
+| `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` lives, with what the village remembers: each workshop's plot (`plots.json`), and path use, last activity and the runs that ended with their ticket open (`memory.json`). |
 | `TENAZA_URL` | `http://127.0.0.1:4747` | The Tenaza daemon to read sessions from. |
 | `ALDEA_WORKSPACE` | unset | The Yunque workspace root. Without it the workshop panel has no batons or artifact tickets, Delegate and Resume are unavailable, and a workshop's repo is found only through `path` or an agent running inside it. |
 | `LINEAR_API_KEY` | unset | Your Linear API key, for workshops whose tickets are `linear:<team>`. |
