@@ -37,7 +37,7 @@ export interface ViewerEvents {
 export interface OpenWindow {
   name: string;
   cwd: string;
-  /** Absent runs the host's default shell. A string is read by a shell; a list is a program and its arguments, and no shell reads it. */
+  /** Absent runs the default shell. A shell reads a string; it never reads a list, the program and its arguments. */
   command?: string | readonly string[];
   /** A window already open under this name is returned as it is, so what runs in it survives. */
   reuse?: boolean;
