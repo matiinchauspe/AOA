@@ -4,6 +4,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
+import type { HomedQueue } from "../model/threads";
 import type { Queue, SessionItem } from "../model/queue";
 import type { Thread } from "../model/talk";
 import type { ShellDir } from "../model/shell";
@@ -959,6 +960,41 @@ describe("the queue", () => {
   test("answers 503 while Tenaza is down", async () => {
     const server = aldea("http://127.0.0.1:1");
     expect((await fetch(`http://127.0.0.1:${server.port}/api/queue`)).status).toBe(503);
+  });
+});
+
+describe("the project of each thread", () => {
+  async function answer(sessions: Board["sessions"], paths: Record<string, string[]> = {}) {
+    const root = tempHome();
+    const talks = tempHome();
+    for (const repo of ["aldea", "horno", ".cache"]) mkdirSync(join(root, "repos", repo), { recursive: true });
+    mkdirSync(join(talks, "-ws"));
+    for (const [id, touched] of Object.entries(paths)) {
+      const content = touched.map((path, i) => ({ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: join(root, path) } }));
+      writeFileSync(join(talks, "-ws", `${id}.jsonl`), `${JSON.stringify({ type: "assistant", message: { role: "assistant", content } })}\n`);
+    }
+    const board = { sessions: sessions.map((session) => (session.project === "ROOT" ? { ...session, project: root } : session)) };
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(board), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, workshop: { workspace: root }, talks });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    return (await (await fetch(`${base}/api/queue`)).json()) as HomedQueue;
+  }
+
+  test("every synced repo and the harness are projects, whether or not they have a thread", async () => {
+    expect((await answer([{ id: "s", project: "telar" }])).projects).toEqual(["aldea", "horno", "yunque"]);
+  });
+
+  test("a session without a label is of the project its paths tell, or of none, and no path is sent for it", async () => {
+    const { homes } = await answer(
+      [
+        { id: "labelled", project: "telar" },
+        { id: "told", project: "ROOT" },
+        { id: "untold", project: "ROOT" },
+      ],
+      { labelled: ["repos/horno/a.ts"], told: ["repos/horno/a.ts"], untold: [".yun/handoffs/x.md"] },
+    );
+    expect(homes).toEqual({ labelled: { project: "telar" }, told: { project: "horno", deduced: true }, untold: {} });
   });
 });
 
