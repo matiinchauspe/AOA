@@ -7,6 +7,7 @@ import { Forgotten } from "./Forgotten";
 import { isQueued } from "./place";
 import { PullTalk } from "./PullTalk";
 import { ReplyBox } from "./ReplyBox";
+import { RunTalk } from "./RunTalk";
 import { Talk } from "./Talk";
 import { takesText, type Reply } from "./useReply";
 import { arrivalKey, sinceWords } from "./words";
@@ -40,6 +41,7 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 
 const statusOf = (item: QueueItem): Key[] => {
   if (item.kind === "pull") return [CHECKS[item.pull.checks]];
+  if (item.kind === "run") return [item.parked ? "runParked" : "runEnded"];
   const { why, sent, permission, question } = item;
   const waits = permission ? "waitsPermission" : question ? "waitsQuestion" : why && WHY[why];
   if (waits) return sent?.state === "returned" ? [arrivalKey(item, sent), waits] : [waits];
@@ -95,6 +97,8 @@ export function Conversation({ ready, queue, forgotten, front, followed, whoOf, 
       </header>
       {front.kind === "pull" ? (
         <PullTalk key={front.id} pull={front.pull} name={who.name} now={now} lang={lang} />
+      ) : front.kind === "run" ? (
+        <RunTalk key={front.id} item={front} name={who.name} lang={lang} />
       ) : (
         <Talk key={front.id} agent={front.id} name={who.name} question={question} asks={session} now={now} lang={lang} />
       )}

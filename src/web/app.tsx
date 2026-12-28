@@ -127,7 +127,7 @@ export function App() {
   };
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
   const workshopOf = (item: QueueItem) => {
-    if (item.kind === "pull") return item.project;
+    if (item.kind !== "session") return item.project;
     const agent = agentOf(item.id);
     return agent?.place === "workshop" ? agent.project : undefined;
   };
@@ -415,9 +415,9 @@ export function App() {
                   followed={queue.followed}
                   forgotten={queue.forgotten}
                   whoOf={(item) => {
-                    if (item.kind === "pull") {
+                    if (item.kind !== "session") {
                       const workshop = village.workshops.find((w) => w.project === item.project);
-                      return { name: `#${item.pull.number} ${item.pull.title}`, workshop: workshop?.name ?? projectName(item.project), color: workshop && colorOf(workshop) };
+                      return { name: item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : `${item.ticket} ${item.title}`, workshop: workshop?.name ?? projectName(item.project), color: workshop && colorOf(workshop) };
                     }
                     const agent = agentOf(item.id);
                     const workshop = agent?.place === "workshop" ? village.workshops.find((w) => w.project === agent.project) : undefined;

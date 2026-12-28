@@ -3,6 +3,7 @@ import { lastMoves, type OpenPull } from "./pulls";
 import { sessionState, type SessionState } from "./sessionstate";
 import { permissionOf, type Permission } from "./permission";
 import { questionOf, type Question } from "./question";
+import { movedAt, type Parked, type TicketLog } from "./runs";
 import type { Call, Say, Talk } from "./talk";
 import type { TerminalWindow } from "../terminal/host";
 import { whereabouts, type Whereabouts } from "./whereabouts";
@@ -53,7 +54,20 @@ export interface PullItem extends Waiter {
   hasFragua: boolean;
 }
 
-export type QueueItem = SessionItem | PullItem;
+/** A run whose ticket is still open: it parked a question, or it ended. */
+export interface RunItem extends Waiter {
+  kind: "run";
+  ticket: string;
+  title: string;
+  url?: string;
+  folder?: string;
+  /** What he read, so an answer is refused if the log moved since. */
+  stamp?: string;
+  parked?: Parked;
+  last?: TicketLog["last"];
+}
+
+export type QueueItem = SessionItem | PullItem | RunItem;
 
 export type ItemTalk = { ok: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 
@@ -69,10 +83,22 @@ export interface PullSource {
   actedAt?: number;
 }
 
+export interface RunSource {
+  project: string;
+  ticket: string;
+  title: string;
+  url?: string;
+  /** Only a ticket in a file has a folder and a log aldea can read. */
+  folder?: string;
+  log?: TicketLog & { stamp: string; fileAt: number };
+  endedAt?: number;
+}
+
 export interface QueueSources {
   board: Board;
   talks: ReadonlyMap<string, Talk>;
   pulls: readonly PullSource[];
+  runs: readonly RunSource[];
   windows: readonly TerminalWindow[];
   later: readonly string[];
   sent: ReadonlyMap<SessionItem["id"], Sent>;
@@ -214,6 +240,35 @@ function pullItems({ pulls, now }: QueueSources): PullItem[] {
   });
 }
 
+function runItems({ runs, now }: QueueSources): RunItem[] {
+  return runs.flatMap(({ project, ticket, title, url, folder, log, endedAt }): RunItem[] => {
+    const parked = log?.parked;
+    // An answered run waits for whoever walks the plan, not for him.
+    if (!parked && (endedAt === undefined || log?.answered)) return [];
+    const moved = parked ? movedAt(log!.last?.day, log!.fileAt, now) : endedAt!;
+    const id = `run:${folder ?? project}/${ticket}`;
+    return [
+      {
+        kind: "run",
+        id,
+        key: `${id}@${parked ? log!.stamp : moved}`,
+        project,
+        state: "waiting",
+        asks: parked !== undefined,
+        since: new Date(moved).toISOString(),
+        ...forgottenAt(moved, now),
+        ticket,
+        title,
+        ...(url !== undefined && { url }),
+        ...(folder !== undefined && { folder }),
+        ...(log && { stamp: log.stamp }),
+        ...(parked && { parked }),
+        ...(log?.last && { last: log.last }),
+      },
+    ];
+  });
+}
+
 export function buildQueue(sources: QueueSources): Queue {
   const live = new Map(sources.board.sessions.filter((s) => s.endedAt === undefined).map((s) => [s.id, s]));
   const crews = new Map<BoardSession, BoardSession[]>();
@@ -223,7 +278,7 @@ export function buildQueue(sources: QueueSources): Queue {
     if (owner !== session) crew.push(session);
     crews.set(owner, crew);
   }
-  const items: QueueItem[] = [...[...crews].map(([owner, crew]) => itemOf(owner, crew, sources)), ...pullItems(sources)];
+  const items: QueueItem[] = [...[...crews].map(([owner, crew]) => itemOf(owner, crew, sources)), ...pullItems(sources), ...runItems(sources)];
   const waiting = items
     .filter((item) => item.state === "waiting")
     .sort(

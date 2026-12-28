@@ -105,7 +105,7 @@ export function startServer(options: ServerOptions) {
   async function queueOf(snapshot: Snapshot, later: string[], agent: string | null): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
     const pulls = workshops.knownPulls(snapshot);
-    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, windows, later, sent, now: Date.now() });
+    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, runs: [], windows, later, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
     // A working agent's file changes all the time and can be large.
     const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
@@ -363,7 +363,7 @@ export function startServer(options: ServerOptions) {
         if (!board) return refuse("Tenaza is down", 503);
         const session = board.sessions.find(({ id }) => id === agent);
         const place = session && whereabouts(session, windows);
-        const sources = await withScreens({ board, talks: new Map(), pulls: [], windows, later: [], sent, now: Date.now() }, session?.id);
+        const sources = await withScreens({ board, talks: new Map(), pulls: [], runs: [], windows, later: [], sent, now: Date.now() }, session?.id);
         const { items } = buildQueue({ ...sources, now: Date.now() });
         const item = items.find(({ id }) => id === agent);
         if (item?.kind !== "session" || !place) return refuse("No such agent", 404);

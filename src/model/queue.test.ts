@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "./board";
 import type { OpenPull } from "./pulls";
-import { buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
+import { buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
+import { readLog } from "./runs";
 import type { Call, Say, Talk } from "./talk";
 
 const NOW = Date.parse("2026-12-27T12:00:00.000Z");
@@ -30,8 +31,8 @@ const pr = (number: number, minutes: number, more: Partial<OpenPull> = {}): Open
 const from = (pull: OpenPull, more: Partial<PullSource> = {}): PullSource => ({ project: "aldea", hasFragua: false, pull, ...more });
 const closing = (text: string) => said(["you", "do it"], ["agent", text]);
 
-function queue(b: Board, talks: Record<string, Talk> = {}, later: string[] = [], pulls: PullSource[] = []) {
-  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls, windows: [], later, sent: new Map(), now: NOW });
+function queue(b: Board, talks: Record<string, Talk> = {}, later: string[] = [], pulls: PullSource[] = [], runs: RunSource[] = []) {
+  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls, runs, windows: [], later, sent: new Map(), now: NOW });
   return { items, waiting, front: items.slice(0, waiting).map((i) => i.id), forgotten: items.filter((i) => i.forgotten).map((i) => i.id) };
 }
 const pulled = (...pulls: PullSource[]) => queue(board(), {}, [], pulls);
@@ -58,6 +59,64 @@ describe("what enters the queue", () => {
     const { items, waiting } = queue(board(ended("a", 5)), { a: { ok: false, reason: "unreadable" } });
     expect(waiting).toBe(1);
     expect(items[0]).toMatchObject({ state: "waiting", talk: { ok: false, reason: "unreadable" } });
+  });
+});
+
+describe("a run", () => {
+  const PARKED = "**2026-12-27** — parked\n\nQuestion: one oven or two?\nRecommendation: one.";
+  const run = (ticket: string, entries: string, { minutes = 5, ...more }: Partial<RunSource> & { minutes?: number } = {}): RunSource => ({
+    project: "aldea",
+    ticket,
+    title: `Ticket ${ticket}`,
+    folder: "aldea",
+    log: { ...readLog(`# T\n\n## Log\n\n${entries}\n`), stamp: `s-${entries.length}`, fileAt: NOW - minutes * 60_000 },
+    ...more,
+  });
+  const ran = (...runs: RunSource[]) => queue(board(), {}, [], [], runs);
+
+  test("that parked a question asks it, whether or not its session is known", () => {
+    const { items, waiting } = ran(run("f/01", PARKED));
+    expect(waiting).toBe(1);
+    expect(items[0]).toMatchObject({ kind: "run", id: "run:aldea/f/01", asks: true, since: ago(5), parked: { question: "one oven or two?", recommendation: "one." } });
+  });
+
+  test("that ended waits without asking, so it comes after what asks", () => {
+    const asks = run("f/01", PARKED, { minutes: 1 });
+    const { front, items } = ran(run("f/02", "", { endedAt: NOW - 9 * 60_000 }), asks);
+    expect(front).toEqual(["run:aldea/f/01", "run:aldea/f/02"]);
+    expect(items[1]).toMatchObject({ asks: false, since: ago(9) });
+  });
+
+  test("is one item when it both parked and ended", () => {
+    const { items } = ran(run("f/01", PARKED, { endedAt: NOW }));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ asks: true });
+  });
+
+  test("leaves once answered, though its ticket stays open", () => {
+    const answered = `${PARKED}\n\n**2026-12-27** — answered\n\ntwo`;
+    expect(ran(run("f/01", answered)).items).toEqual([]);
+    expect(ran(run("f/01", answered, { endedAt: NOW })).items).toEqual([]);
+    expect(ran(run("f/01", `${answered}\n\n**2026-12-27** — resumed`, { endedAt: NOW })).items).toHaveLength(1);
+  });
+
+  test("of a tracker has no folder and no log", () => {
+    expect(ran({ project: "aldea", ticket: "ALD-1", title: "Oven", endedAt: NOW }).front).toEqual(["run:aldea/ALD-1"]);
+  });
+
+  test("is forgotten after 3 days, by its log's last entry or by when it ended", () => {
+    const old = PARKED.replace("2026-12-27", "2026-12-20");
+    const { waiting, forgotten } = ran(run("f/01", old), run("f/02", "", { endedAt: NOW - FORGOTTEN_MS }), run("f/03", "", { endedAt: NOW - FORGOTTEN_MS + 1 }));
+    expect(waiting).toBe(1);
+    expect(forgotten.toSorted()).toEqual(["run:aldea/f/01", "run:aldea/f/02"]);
+  });
+
+  test("left for later comes back when its log moves", () => {
+    const [first] = ran(run("f/01", PARKED)).items;
+    const [touched] = ran(run("f/01", PARKED, { minutes: 1 })).items;
+    const [moved] = ran(run("f/01", `${PARKED}\n\nMore.`)).items;
+    expect(touched!.key).toBe(first!.key);
+    expect(moved!.key).not.toBe(first!.key);
   });
 });
 
@@ -131,7 +190,7 @@ describe("what is forgotten", () => {
 describe("what he answered", () => {
   const MOMENT = 1;
   const after = (ms: number, b: Board, sent: Record<string, Sent>, talks: Record<string, Talk> = {}, later: string[] = []) =>
-    buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls: [], windows: [], later, sent: new Map(Object.entries(sent)), now: NOW + ms });
+    buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls: [], runs: [], windows: [], later, sent: new Map(Object.entries(sent)), now: NOW + ms });
   const states = ({ items }: ReturnType<typeof after>) => Object.fromEntries(items.map((i) => [i.id, (i as SessionItem).sent?.state]));
 
   describe("an agent that was waiting", () => {
@@ -227,6 +286,7 @@ describe("a permission", () => {
       board: b,
       talks: new Map([["a", talks]]),
       pulls: [],
+      runs: [],
       windows: [],
       later: [],
       sent: new Map(did && [["a", { at: NOW, wait: ago(5), prompt: { call: "t1", did } }]]),

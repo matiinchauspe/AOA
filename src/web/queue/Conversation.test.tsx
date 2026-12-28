@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
-import type { PullItem, Queue, QueueItem, SessionItem } from "../../model/queue";
+import type { PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
 import type { Say, Thread } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -34,6 +34,20 @@ const pull = (number: number, more: Partial<OpenPull> = {}): PullItem => ({
   asks: false,
   hasFragua: true,
   pull: { number, title: "t", url: "u", draft: false, checks: "pass", running: false, fragua: "none", labels: [], body: "", remarks: [], ...more },
+});
+
+const run = (more: Partial<RunItem> = {}): RunItem => ({
+  kind: "run",
+  id: "run:forja/f/01",
+  key: "run:forja/f/01@1",
+  project: "forja",
+  state: "waiting",
+  asks: more.parked !== undefined,
+  ticket: "f/01",
+  title: "Oven",
+  folder: "forja",
+  stamp: "abc",
+  ...more,
 });
 
 const say = (pos: number, who: Say["who"], text: string, steps?: Say["steps"]): Say => ({ pos, who, text, ...(steps && { steps }) });
@@ -79,7 +93,7 @@ beforeAll(async () => {
         answers.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
-      if (url === "/api/pull") {
+      if (url === "/api/pull" || url === "/api/run") {
         orders.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
@@ -960,6 +974,57 @@ describe("a pull request in the queue", () => {
     await beat();
     expect(button("mergePr")!.disabled).toBe(false);
     expect(button("sendToFragua")).toBeUndefined();
+  });
+});
+
+describe("a run in the queue", () => {
+  const status = () => host.querySelector("[role=status]")!.textContent;
+  const asking = run({ parked: { question: "One oven or two?", recommendation: "One, it is cheaper.", before: "The walls are up." } });
+  const quick = () => [...host.querySelectorAll(".reply-quick button")];
+
+  test("that parked shows the question, then its recommendation, then what led to it, and says an answer does not resume it", async () => {
+    answer = { items: [asking], waiting: 1 };
+    await render(<Rail />);
+    expect(host.textContent).toContain(t("en", "runParked"));
+    inOrder("One oven or two?", "One, it is cheaper.", "The walls are up.");
+    expect(status()).toBe(t("en", "runHint"));
+    expect(quick()).toEqual([]);
+    expect(asked.some((url) => url.startsWith("/api/talk"))).toBe(false);
+  });
+
+  test("takes the answer with the log he read, and brings the next one", async () => {
+    answer = { items: [asking, item("b")], waiting: 2 };
+    await render(<Rail />);
+    await type("Two");
+    answer = { items: [item("b")], waiting: 1 };
+    await press("Enter", { target: box()! });
+    expect(orders).toEqual([{ folder: "forja", ticket: "f/01", stamp: "abc", text: "Two" }]);
+    expect(front()).toBe("b");
+  });
+
+  test("keeps his text when the log changed meanwhile", async () => {
+    answer = { items: [asking], waiting: 1 };
+    onAnswer = () => Response.json({ error: "changed" }, { status: 409 });
+    await render(<Rail />);
+    await type("Two");
+    await press("Enter", { target: box()! });
+    expect(status()).toBe(`${t("en", "replyChanged")} ${t("en", "textKept")}`);
+    expect(box()!.value).toBe("Two");
+  });
+
+  test("that ended shows the last entry of its log and takes no answer", async () => {
+    answer = { items: [run({ last: { day: "2026-12-26", text: "Built the walls." } })], waiting: 1 };
+    await render(<Rail />);
+    expect(paper().textContent).toContain("Built the walls.");
+    for (const words of ["runEnded", "runCloses"] as const) expect(host.textContent).toContain(t("en", words));
+    expect(box()).toBeNull();
+  });
+
+  test("that ended with nothing in its log says so, and links a tracker's ticket", async () => {
+    answer = { items: [run({ folder: undefined, stamp: undefined, url: "https://linear.app/x" })], waiting: 1 };
+    await render(<Rail />);
+    expect(paper().textContent).toContain(t("en", "runSilent"));
+    expect(paper().querySelector("a")!.getAttribute("href")).toBe("https://linear.app/x");
   });
 });
 

@@ -16,6 +16,7 @@ const WORDS = {
   permission: ["rejectPlaceholder", "rejectSend", "permissionHint"],
   question: ["answerPlaceholder", "sendReply", "answerHint"],
   choices: ["answerPlaceholder", "sendReply", "answerManyHint"],
+  run: ["replyPlaceholder", "sendReply", "runHint"],
   session: ["replyPlaceholder", "sendReply", "replyHint"],
 } as const;
 
@@ -25,6 +26,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const posed = posedOf(item);
   const seen = useSeen(asked?.call ?? posed?.call ?? item.id);
   if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}</p>;
+  if (item.kind === "run" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, "runCloses")}</p>;
   const text = reply.draftOf(item.id);
   const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";
@@ -34,12 +36,12 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const kept = text.trim() !== "" && t(lang, "textKept");
   const part = posed?.parts[0];
   const picks = posed && ticked.call === posed.call ? ticked.picks : [];
-  const [placeholder, send, hint] = WORDS[item.kind === "pull" ? "pull" : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
+  const [placeholder, send, hint] = WORDS[item.kind !== "session" ? item.kind : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
   const failed = sending !== undefined && sending !== "sending" && sending !== "sent";
   return (
     <div className="reply">
       <div className="reply-quick">
-        {item.kind === "pull" ? (
+        {item.kind === "run" ? null : item.kind === "pull" ? (
           <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={held} lang={lang} onAct={(action) => reply.act(item, action)} />
         ) : asked ? (
           <PermissionButtons key={asked.call} busy={held} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
