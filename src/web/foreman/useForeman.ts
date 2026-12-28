@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Channel, HomedQueue } from "../../model/channels";
-import { anyoneToTell, foremanBrief, asksFirst, asksWhere, foremanHears, foremanIsTold, foremanNotes, foremanPasses, foremanWorks, reportsOf, type Addressee, type Followed, type Kept, type Move, type Noted, type Pass, type Report, type Village, type Working } from "../../model/foreman";
+import { anyoneToTell, foremanBrief, asksFirst, asksWhere, foremanHears, foremanIsTold, foremanNotes, foremanPasses, foremanWorks, reportsOf, type Addressee, type Followed, type Kept, type Move, type Noted, type Pass, type Report, type Starting, type Village, type Working } from "../../model/foreman";
+import type { TicketItem } from "../../model/backlog";
 import type { Work } from "../../model/work";
 import type { IdeaItem, QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { IdeaWays } from "../queue/IdeaTalk";
@@ -9,6 +10,7 @@ import { useEveryTicket } from "../tickets/useEveryTicket";
 import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 import { openWork } from "./openWork";
+import { startTicket } from "./startTicket";
 import { tellIdea } from "./toldIdeas";
 
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
@@ -54,6 +56,21 @@ function whyNot(outcome: Outcome): Kept["why"] | undefined {
   return failure === "prompt" || failure === "changed" ? "asks" : failure === "gone" ? "gone" : "failed";
 }
 
+/** One he could not start for a reason that may pass still stands, so "dale" can be said again. */
+function advisedIn(messages: readonly Message[]): TicketItem | undefined {
+  for (const message of messages.toReversed()) {
+    if (!("move" in message)) continue;
+    const { move, stage } = message;
+    if (move.does === "brief") return move.start;
+    if (move.does === "start" && stage?.is !== "stopped") return undefined;
+    if (move.does === "unstarted" && (move.why === "left" || move.why === "blocked")) return undefined;
+  }
+  return undefined;
+}
+
+const isOpening = (message: Message, thread: string): message is Message & { move: Working | Starting } =>
+  "move" in message && (message.move.does === "work" || message.move.does === "start") && message.move.thread === thread;
+
 export type Foreman = ReturnType<typeof useForeman>;
 
 export function useForeman(around: Around) {
@@ -66,7 +83,7 @@ export function useForeman(around: Around) {
   const greeted = useRef(false);
   const followed = useRef<Followed>(undefined);
   const passed = useRef<readonly Passed[]>([]);
-  const opened = useRef<readonly { thread: string; said: string; move: Working }[]>([]);
+  const opened = useRef<readonly { thread: string; said: string; move: Working | Starting }[]>([]);
   const thinking = useRef<ReadonlySet<string>>(new Set());
   const expecting = useRef<{ project?: string }>(undefined);
   const going = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -86,7 +103,7 @@ export function useForeman(around: Around) {
   const village = (): Village => {
     const { items, homes, projects, nameOf, tickets } = latest.current;
     const ids = items.filter(isSession).flatMap(({ id, helpers }) => [id, ...helpers]);
-    return { items, homes, projects, tickets, names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
+    return { items, homes, projects, tickets, advised: advisedIn(messages), names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
   };
   const add = (...more: Unsaid<Message>[]) => {
     const at = new Date().toISOString();
@@ -138,6 +155,17 @@ export function useForeman(around: Around) {
       const { thread } = outcome;
       opened.current = [...opened.current, { thread, said, move }];
       change(id, { move: { ...move, thread } });
+      latest.current.refresh();
+      return undefined;
+    });
+
+  const start = (id: number, said: string, move: Starting) =>
+    order(id, move, async () => {
+      const outcome = await startTicket(move.ticket);
+      readTickets();
+      if (outcome.does === "unstarted") return () => void add({ who: "foreman", move: outcome });
+      opened.current = [...opened.current, { thread: outcome.thread!, said, move: outcome }];
+      change(id, { move: outcome });
       latest.current.refresh();
       return undefined;
     });
@@ -202,11 +230,12 @@ export function useForeman(around: Around) {
     for (const { thread, said, move } of settled) {
       const outcome = became[thread]!;
       if ("session" in outcome) {
-        if (move.think) thinking.current = new Set([...thinking.current, outcome.session]);
-        setMessages((all) => all.map((message) => ("move" in message && message.move.does === "work" && message.move.thread === thread ? { ...message, move: { ...message.move, thread: outcome.session } } : message)));
+        if (move.does === "work" && move.think) thinking.current = new Set([...thinking.current, outcome.session]);
+        setMessages((all) => all.map((message) => (isOpening(message, thread) ? { ...message, move: { ...message.move, thread: outcome.session } } : message)));
       } else {
-        setMessages((all) => all.filter((message) => !("move" in message && message.move.does === "work" && message.move.thread === thread)));
-        notOpened(said, move, { why: "closed" });
+        setMessages((all) => all.filter((message) => !isOpening(message, thread)));
+        if (move.does === "work") notOpened(said, move, { why: "closed" });
+        else add({ who: "foreman", move: { does: "unstarted", ticket: move.ticket, why: "closed" } });
       }
     }
   }, [became]);
@@ -281,6 +310,7 @@ export function useForeman(around: Around) {
       if (move.does === "pass") passOn(id, said, move);
       if (move.does === "what") setDraft(`${said} `);
       if (move.does === "work") work(id, said, move);
+      if (move.does === "start") start(id, said, move);
       if (move.does === "idea") void keep(id, said, move);
       if (move.does === "whatFor") setDraft(`${said.replace(/[\s:]+$/, "")}: `);
     },

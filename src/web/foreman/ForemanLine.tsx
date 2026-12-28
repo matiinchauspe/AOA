@@ -218,7 +218,7 @@ export function ForemanLine({ message, foreman, now, items, onSeeIdea, onCreate,
   const name = t(lang, yours ? "you" : "foreman");
   const cards = cardsOf(message).flatMap((id) => items.find((item) => item.id === id) ?? []);
   const { move, stage, to = "" } = "move" in message ? message : {};
-  const took = move?.does === "pass" ? move.agent : move?.does === "work" ? move.thread : undefined;
+  const took = move?.does === "pass" ? move.agent : move?.does === "work" || move?.does === "start" ? move.thread : undefined;
   const taken = stage?.is === "done" ? items.find(({ id }) => id === took) : undefined;
   const order = { id: message.id, said: to, foreman, lang };
   return (
@@ -234,8 +234,8 @@ export function ForemanLine({ message, foreman, now, items, onSeeIdea, onCreate,
         {yours ? <p className="said-yours">{message.text}</p> : <AgentText text={foremanSays(message, lang)} />}
         {move?.does === "unclear" && <NotClear {...order} project={move.project} />}
         {move?.does === "where" && <WhichProject {...order} move={move} colorOf={ways.colorOf} />}
-        {(move?.does === "pass" || move?.does === "work") && (stage?.is === "waits" || stage?.is === "goes") && (
-          <OnItsWay {...order} text={move.text} near={move.does === "work" ? move.near : undefined} stage={stage} />
+        {(move?.does === "pass" || move?.does === "work" || move?.does === "start") && (stage?.is === "waits" || stage?.is === "goes") && (
+          <OnItsWay {...order} text={move.does === "start" ? move.ticket.title : move.text} near={move.does === "work" ? move.near : undefined} stage={stage} />
         )}
         {move?.does === "idea" && <IdeaCard id={message.id} move={move} stage={stage} foreman={foreman} items={items} colorOf={ways.colorOf} lang={lang} onSeeIdea={onSeeIdea} />}
         {move?.does === "which" && <WhichAgent id={message.id} to={to} move={move} foreman={foreman} items={items} whoOf={ways.whoOf} />}

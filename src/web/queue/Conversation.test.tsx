@@ -2805,6 +2805,137 @@ describe("the foreman", () => {
       expect(front()).toBe(dough.id);
     });
 
+    describe("taking his recommendation", () => {
+      const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+      const thread = () => `new:${(delegated.at(-1) as { order: string }).order}`;
+      const orders = () => delegated.map((order) => ({ ...order, order: undefined }) as object);
+      const now = (extra: QueueItem[], became: HomedQueue["became"] = {}) => {
+        answer = { ...HOMED, items: [...HOMED.items, ...extra], became };
+        return beat();
+      };
+      const still = (...items: TicketItem[]) => (backlogs = { horno: { items, unavailable: [] } });
+      const sent = [{ project: "Horno", ticket: "pan/02", order: undefined }];
+      const labelled = { ...dough, project: "Horno" };
+      beforeEach(() => {
+        names = { n: "Nora" };
+        every(oven, labelled);
+        still(oven, labelled);
+        onDelegate = () => Response.json({ thread: thread() });
+        jest.useFakeTimers();
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      for (const [lang, said] of [["en", "Go ahead"], ["es", "Dale"], ["es", "Arrancá lo que recomendás"]] as const)
+        test(`"${said}" waits 5 seconds, checks that it is still free and starts it once`, async () => {
+          await render(<Rail lang={lang} />);
+          await tell(said);
+          expect(bodies().at(-1)).toBe(plain(t(lang, "startGoes", { project: "horno" })));
+          expect(texts(".order-going blockquote")).toEqual(["Knead the dough"]);
+          expect(texts(".order button")).toEqual([`${t(lang, "passStop")} · 5`, t(lang, "passNow")]);
+          await wait(4999);
+          expect(delegated).toEqual([]);
+          await wait(1);
+          expect(asked).toContain("/api/tickets?project=horno&fresh=1");
+          expect(orders()).toEqual(sent);
+          expect([bodies().at(-1), texts(".order button")]).toEqual([plain(t(lang, "startDone", { title: "Knead the dough" })), []]);
+          await wait(60_000);
+          expect(delegated).toHaveLength(1);
+        });
+
+      test("its thread is at hand at once, becomes its session's, and he says when it is back", async () => {
+        await render(<Rail />);
+        await tell("Dale");
+        await wait(5000);
+        const id = thread();
+        await now([item(id, { state: "stalled", why: undefined, starting: { id: "@9", name: "work", command: "claude", path: "/ws" }, wrote: true, runs: "unknown" })]);
+        await act(async () => host.querySelector<HTMLElement>(".said:last-child .card-ways button")!.click());
+        expect(queue.front?.id).toBe(id);
+        await now([item("n", { state: "working", why: undefined, wrote: true })], { [id]: { session: "n" } });
+        expect(queue.front?.id).toBe("n");
+        await act(async () => queue.closeThread());
+        await now([item("n", { wrote: true })]);
+        expect(bodies().at(-1)).toContain("Nora");
+      });
+
+      test("Stop starts nothing and he can take it again, but a started one is recommended no more", async () => {
+        await render(<Rail />);
+        await tell("Dale");
+        await clickOn(t("en", "passStop"));
+        await wait(60_000);
+        expect([delegated, bodies().at(-1)]).toEqual([[], t("en", "foremanStopped")]);
+        await tell("Dale");
+        await clickOn(t("en", "passNow"));
+        await wait(60_000);
+        await tell("Dale");
+        expect(bodies().at(-1)).toBe(t("en", "startNone"));
+        await wait(60_000);
+        expect(delegated).toHaveLength(1);
+      });
+
+      test("with nothing recommended he says so and starts nothing", async () => {
+        every(recipe);
+        await render(<Rail />);
+        await tell("Dale");
+        await wait(60_000);
+        expect([delegated, bodies().at(-1)]).toEqual([[], t("en", "startNone")]);
+      });
+
+      test("the one he starts is the last he named", async () => {
+        answer = { ...HOMED, projects: ["aldea", "forja", "horno"] };
+        const forja = { ...oven, id: "ticket:forja/pan/01", home: "forja", project: "forja" };
+        every(labelled, forja);
+        backlogs = { forja: { items: [forja], unavailable: [] } };
+        await render(<Rail />);
+        await tell("How is forja going?");
+        await tell("Dale");
+        await wait(5000);
+        expect(orders()).toEqual([{ project: "forja", ticket: "pan/01", order: undefined }]);
+      });
+
+      for (const [why, change, words, again] of [
+        ["taken or closed", () => still(oven), "startLeft", false],
+        ["blocked", () => still({ ...labelled, state: "blocked" }), "startBlocked", false],
+        ["in a source he could not read", () => (backlogs = { horno: { items: [], unavailable: [{ home: "horno", source: "artifacts", reason: "EACCES" }] } }), "startUnread", true],
+      ] as const)
+        test(`one that is ${why} meanwhile is not started, and he says so`, async () => {
+          await render(<Rail />);
+          await tell("Dale");
+          change();
+          await wait(5000);
+          const detail = again ? ": EACCES" : "";
+          expect([delegated, bodies().at(-1)]).toEqual([[], plain(t("en", words, { title: "Knead the dough", detail }))]);
+          still(labelled);
+          await tell("Dale");
+          await wait(5000);
+          expect(delegated).toHaveLength(again ? 1 : 0);
+        });
+
+      test("one that did not open says why, and can be taken again", async () => {
+        onDelegate = () => Response.json({ error: "No shell" }, { status: 502 });
+        await render(<Rail />);
+        await tell("Dale");
+        await wait(5000);
+        expect(bodies().at(-1)).toBe(plain(t("en", "startFailed", { title: "Knead the dough", detail: ": No shell" })));
+        await tell("Dale");
+        await wait(5000);
+        expect(delegated).toHaveLength(2);
+      });
+
+      test("one whose window closed before it started is told once", async () => {
+        await render(<Rail />);
+        await tell("Dale");
+        await wait(5000);
+        await now([], { [thread()]: { closed: true } });
+        await now([], { [thread()]: { closed: true } });
+        const words = plain(t("en", "startClosed", { title: "Knead the dough" }));
+        expect(bodies().filter((body) => body === words)).toHaveLength(1);
+        expect(bodies()).toHaveLength(3);
+        expect(his().value).toBe("");
+      });
+    });
+
     test("out of sight the tickets are not asked for every time", async () => {
       await render(<Rail />);
       const reads = () => asked.filter((url) => url === "/api/tickets").length;
