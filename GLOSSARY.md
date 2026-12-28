@@ -99,8 +99,12 @@ What became of an answer sent to an agent. A waiting agent takes it, or it is re
 _Avoid_: delivery, receipt
 
 **Conversation**:
-Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question or the permission, the human's last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
+Everything the human and an agent said to each other, shown in the rail in place of its terminal, or in the full view, and opened at its end: the question or the permission, the human's last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
 _Avoid_: chat, transcript, thread
+
+**Thread**:
+One entry of the full view, which covers the village and groups its threads by state, for one project or all. Every live session is one, waiting or not; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
+_Avoid_: conversation
 
 **Steps**:
 What an agent did between two messages, folded in the conversation into one line of counts: files edited, commands run, files read.
