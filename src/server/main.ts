@@ -18,6 +18,7 @@ const terminals = createTmuxHost({ session: process.env.ALDEA_TMUX_SESSION, sock
 const { server } = startServer({
   port,
   tenazaUrl,
+  tenazaHome: process.env.TENAZA_HOME ?? join(homedir(), ".tenaza"),
   page,
   terminals,
   talks: process.env.ALDEA_TALKS ?? join(homedir(), ".claude", "projects"),

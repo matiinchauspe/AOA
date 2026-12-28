@@ -37,4 +37,27 @@ describe("parseBoard", () => {
     expect(waits({ nativeWait: { kind: "idle_prompt", since: "s1" } })).toEqual({ turnWait: { since: "s1" }, nativeWait: undefined });
     expect(waits({ nativeWait: { kind: "permission_prompt", since: "s1" } })).toEqual({ turnWait: undefined, nativeWait: { since: "s1" } });
   });
+
+  describe("what Tenaza holds", () => {
+    const row = { id: "ab12", sessionId: "a", project: "p", ts: "2026-12-27T12:00:00.000Z", decision: "held", action: { kind: "shell", tool: "Bash", command: "git push" } };
+    const holds = (inbox: unknown, policy: object = { waitSeconds: 180 }) =>
+      parseBoard({ sessions: [], inbox, policy: { stallMinutes: 15, contextThresholdTokens: 1, ...policy } })?.holds;
+
+    test("keeps its command, and the moment its agent stops waiting", () => {
+      expect(holds([row])).toEqual([{ id: "ab12", sessionId: "a", tool: "Bash", command: "git push", since: row.ts, until: Date.parse("2026-12-27T12:03:00.000Z") }]);
+    });
+
+    test("an MCP action has a tool and no command", () => {
+      expect(holds([{ ...row, action: { kind: "mcp", tool: "mcp__linear__save" } }])).toMatchObject([{ tool: "mcp__linear__save", command: undefined }]);
+    });
+
+    test("an Inbox item nobody waits behind is not one, nor is a row aldea cannot read", () => {
+      expect(holds([{ ...row, decision: "deny" }, { ...row, decision: "allow" }, { ...row, ts: "soon" }, { ...row, action: null }, null, "x"])).toEqual([]);
+    });
+
+    test("without Tenaza's own limit nothing says how long the agent waits, so there is none", () => {
+      expect(holds([row], { waitSeconds: undefined })).toEqual([]);
+      expect(holds(undefined)).toEqual([]);
+    });
+  });
 });

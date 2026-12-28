@@ -1044,6 +1044,156 @@ describe("a run in the queue", () => {
   });
 });
 
+describe("answering what Tenaza holds", () => {
+  const TOKEN = "made-up-token";
+  const socket = "/tmp/tmux-1/aldea";
+  const row = (id: string, sessionId: string, secondsAgo: number) => ({
+    id,
+    sessionId,
+    project: "yunque",
+    ts: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+    decision: "held",
+    action: { kind: "shell", tool: "Bash", command: `run ${id}` },
+  });
+
+  async function start({ token = TOKEN as string | null, reply = () => Response.json({ ok: true }) as Response | Promise<Response>, terminal = true } = {}) {
+    const posts: { path: string; cookie: string | null; body: unknown }[] = [];
+    const keys: unknown[] = [];
+    const frame = {
+      v: 1,
+      policy: { stallMinutes: 15, contextThresholdTokens: 1, waitSeconds: 180 },
+      sessions: [
+        { id: "s-here", project: "yunque", turnWait: { since: new Date().toISOString() }, tmux: { pane: "%1", socket } },
+        { id: "s-lost", project: "/p" },
+        { id: "s-lapsed", project: "yunque" },
+      ],
+      inbox: [row("aa01", "s-here", 5), row("bb02", "s-lost", 5), row("cc03", "s-lapsed", 200)],
+    };
+    const tenaza = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      async fetch(request) {
+        const { pathname } = new URL(request.url);
+        if (pathname !== "/events") {
+          posts.push({ path: `${request.method} ${pathname}`, cookie: request.headers.get("cookie"), body: await request.json() });
+          return reply();
+        }
+        const body = new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`)) });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+    cleanup.push(() => void tenaza.stop(true));
+    const tenazaHome = tempHome();
+    const write = (value: string) => {
+      mkdirSync(join(tenazaHome, "state"), { recursive: true });
+      writeFileSync(join(tenazaHome, "state", "daemon.token"), `${value}\n`);
+    };
+    if (token !== null) write(token);
+    const press = async (...args: unknown[]) => void keys.push(args);
+    const windows = async () => [{ id: "@1", name: "w", command: "claude", path: "/p", tmux: { socket, panes: ["%1"] } }];
+    const running = startServer({
+      port: 0,
+      tenazaUrl: `http://127.0.0.1:${tenaza.port}`,
+      tenazaHome,
+      page: new Response("page"),
+      retryMs: 20,
+      ...(terminal && { terminals: { ...fakeTerminals().host, windows, press, send: press } }),
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const village = JSON.stringify(await nextMessage(await fetch(`${base}/api/village`)));
+    const answer = async (body: unknown, init: RequestInit = {}) => {
+      const response = await fetch(`${base}/api/hold`, { method: "POST", body: JSON.stringify(body), ...init });
+      const text = await response.text();
+      return { status: response.status, text, error: text.startsWith("{") ? (JSON.parse(text) as { error?: string }).error : undefined };
+    };
+    const queue = async () => (await (await fetch(`${base}/api/queue`)).json()) as Queue;
+    return { base, posts, keys, village, answer, queue, write };
+  }
+
+  test("each way out goes to Tenaza with its token, the text as the message, and nothing to the terminal", async () => {
+    for (const [order, body] of [
+      [{ answer: "approve" }, { answer: "approve" }],
+      [{ answer: "reject" }, { answer: "reject" }],
+      [{ answer: "reject", text: " Use the other branch \n" }, { answer: "reject", message: "Use the other branch" }],
+    ]) {
+      const { answer, posts, keys } = await start();
+      expect((await answer({ hold: "aa01", ...order })).status).toBe(200);
+      expect(posts).toEqual([{ path: "POST /items/aa01/answer", cookie: `tenaza_token=${TOKEN}`, body }]);
+      expect(keys).toEqual([]);
+    }
+  });
+
+  test("an agent out of the village's reach is answered too, and so with no terminal at all", async () => {
+    for (const terminal of [true, false]) {
+      const { answer, posts } = await start({ terminal });
+      expect((await answer({ hold: "bb02", answer: "approve" })).status).toBe(200);
+      expect(posts).toHaveLength(1);
+    }
+  });
+
+  test("an answered one leaves the queue, and the same session's other wait stays as its one item", async () => {
+    const { answer, queue } = await start();
+    const itemsOf = async () => (await queue()).items.filter(({ id }) => id === "s-here") as SessionItem[];
+    expect(await itemsOf()).toMatchObject([{ why: "hold", hold: { id: "aa01", command: "run aa01" } }]);
+    await answer({ hold: "aa01", answer: "approve" });
+    expect(await itemsOf()).toMatchObject([{ why: "done", sent: { state: "sent" } }]);
+  });
+
+  test("a 409 says the hold is over and records no answer", async () => {
+    const { answer, queue } = await start({ reply: () => Response.json({ error: "not-live" }, { status: 409 }) });
+    expect(await answer({ hold: "aa01", answer: "approve" })).toMatchObject({ status: 409, error: "over" });
+    expect((await queue()).items.every((item) => item.kind !== "session" || item.sent === undefined)).toBe(true);
+  });
+
+  test("one that lapsed, or that he answered already, is over without asking Tenaza", async () => {
+    const { answer, posts } = await start();
+    expect(await answer({ hold: "cc03", answer: "approve" })).toMatchObject({ status: 409, error: "over" });
+    const both = await Promise.all([answer({ hold: "aa01", answer: "approve" }), answer({ hold: "aa01", answer: "reject" })]);
+    expect(both.map(({ status }) => status).toSorted()).toEqual([200, 409]);
+    expect(posts).toHaveLength(1);
+  });
+
+  test("the token is read again for each answer, since Tenaza changes it when it starts", async () => {
+    const { answer, posts, write } = await start();
+    await answer({ hold: "aa01", answer: "approve" });
+    write("the-next-one");
+    await answer({ hold: "bb02", answer: "approve" });
+    expect(posts.map(({ cookie }) => cookie)).toEqual([`tenaza_token=${TOKEN}`, "tenaza_token=the-next-one"]);
+  });
+
+  test("a refused token, a missing one or a Tenaza that fails is no answer, and leaves the hold in the queue", async () => {
+    for (const options of [{ reply: () => new Response("forbidden", { status: 403 }) }, { token: null }, { reply: () => new Response("no", { status: 500 }) }]) {
+      const { answer, queue } = await start(options);
+      expect((await answer({ hold: "aa01", answer: "approve" })).status).toBe(502);
+      expect((await queue()).items.find(({ id }) => id === "s-here")).toMatchObject({ why: "hold" });
+    }
+  });
+
+  test("the token reaches no answer of aldea's server, not even when Tenaza sends it back", async () => {
+    const { answer, base, village } = await start({ reply: () => new Response(TOKEN, { status: 500 }) });
+    const said = [village, (await answer({ hold: "aa01", answer: "approve" })).text];
+    for (const route of ["/", "/api/queue", "/api/talk?agent=s-here"]) said.push(await (await fetch(`${base}${route}`)).text());
+    for (const text of said) expect(text).not.toContain(TOKEN);
+  });
+
+  test("refuses a bad body, a foreign Origin and any method but POST, and sends nothing", async () => {
+    const { base, answer, posts } = await start();
+    for (const body of [{}, { hold: "aa01" }, { hold: "aa01", answer: "maybe" }, { hold: 7, answer: "approve" }, { hold: "aa01", answer: "approve", text: "but" }]) expect((await answer(body)).status).toBe(400);
+    expect((await answer({ hold: "aa01", answer: "approve" }, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+    expect((await fetch(`${base}/api/hold`)).status).toBe(405);
+    expect(posts).toEqual([]);
+  });
+
+  test("a text meant for the terminal does not go there while Tenaza holds its agent", async () => {
+    const { base, keys } = await start();
+    const response = await fetch(`${base}/api/answer`, { method: "POST", body: JSON.stringify({ agent: "s-here", text: "hi" }) });
+    expect([response.status, await response.json()]).toEqual([409, { error: "changed" }]);
+    expect(keys).toEqual([]);
+  });
+});
+
 describe("answering an agent", () => {
   const since = "2026-12-27T10:00:00.000Z";
   const socket = "/tmp/tmux-1/aldea";

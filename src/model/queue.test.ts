@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Board, BoardSession } from "./board";
+import type { Board, BoardSession, Hold } from "./board";
 import type { OpenPull } from "./pulls";
 import { buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
 import { readLog } from "./runs";
@@ -356,6 +356,105 @@ describe("a permission", () => {
     expect(state).toBe("returned");
     expect(item).toMatchObject({ state: "waiting", why: "done" });
     expect(look(board(session("a")), { did: "told" }).state).toBe("taken");
+  });
+});
+
+describe("an action Tenaza holds", () => {
+  const LIMIT = 180_000;
+  const hold = (id: string, seconds: number, more: Partial<Hold> = {}): Hold => {
+    const at = NOW - seconds * 1000;
+    return { id, sessionId: "a", tool: "Bash", command: `run ${id}`, since: new Date(at).toISOString(), until: at + LIMIT, ...more };
+  };
+  const holding = (holds: Hold[], { sessions = [session("a")], ...more }: { sessions?: BoardSession[]; talks?: Record<string, Talk>; sent?: Sent; now?: number } = {}) =>
+    buildQueue({
+      board: { ...board(...sessions), holds },
+      talks: new Map(Object.entries(more.talks ?? {})),
+      pulls: [],
+      runs: [],
+      windows: [],
+      later: [],
+      sent: new Map(more.sent && [["a", more.sent]]),
+      now: more.now ?? NOW,
+    });
+  const only = (q: { items: { kind: string }[] }) => q.items[0] as SessionItem;
+
+  test("waits and asks, with its command, though its agent looks at work", () => {
+    const q = holding([hold("h", 10)]);
+    expect(q.waiting).toBe(1);
+    expect(only(q)).toMatchObject({ state: "waiting", why: "hold", asks: true, since: hold("h", 10).since, hold: { id: "h", tool: "Bash", command: "run h", details: [] } });
+  });
+
+  test("does not enter once it lapsed, and leaves when it lapses while shown, to the millisecond", () => {
+    expect(holding([hold("h", 181)])).toMatchObject({ waiting: 0, items: [{ state: "working" }] });
+    const shown = [hold("h", 10)];
+    expect(holding(shown, { now: shown[0]!.until }).waiting).toBe(1);
+    const after = holding(shown, { now: shown[0]!.until + 1 });
+    expect(after.waiting).toBe(0);
+    expect(only(after).hold).toBeUndefined();
+  });
+
+  test("of a session that waits for something else too is one item, the hold first and the other wait after it", () => {
+    const sessions = [prompted("a", 9, { turnWait: { since: ago(8) } })];
+    const both = holding([hold("h", 10)], { sessions });
+    expect(both).toMatchObject({ waiting: 1, items: [{ why: "hold", hold: { id: "h" } }] });
+    expect(both.items).toHaveLength(1);
+    const lapsed = holding([hold("h", 181)], { sessions });
+    expect(lapsed).toMatchObject({ waiting: 1, items: [{ why: "prompt" }] });
+  });
+
+  test("two of one session come one at a time, the first to lapse in front", () => {
+    const holds = [hold("late", 10), hold("early", 60)];
+    expect(only(holding(holds)).hold?.id).toBe("early");
+    const next = holding(holds, { sent: { at: NOW, hold: "early" } });
+    expect(next.waiting).toBe(1);
+    expect(only(next).hold?.id).toBe("late");
+  });
+
+  test("of a subagent shows under its parent", () => {
+    const q = holding([hold("h", 10, { sessionId: "kid" })], { sessions: [session("a"), session("kid", { parentId: "a" })] });
+    expect(q.items).toHaveLength(1);
+    expect(only(q)).toMatchObject({ id: "a", hold: { id: "h" }, waitingHelper: "kid" });
+  });
+
+  test("of a session that ended is nobody's", () => {
+    expect(holding([hold("h", 10)], { sessions: [session("a", { endedAt: ago(0) })] }).items).toEqual([]);
+  });
+
+  test("with no command shows what the talk's one pending call to that tool carries, and says when nothing does", () => {
+    const mcp = [hold("h", 10, { tool: "mcp__linear__save", command: undefined })];
+    const pending = (...calls: Call[]): Record<string, Talk> => ({ a: { ok: true, says: [], pending: calls } });
+    const call = (id: string, tool = "mcp__linear__save"): Call => ({ id, tool, input: { title: "Oven" } });
+    expect(only(holding(mcp, { talks: pending(call("1"), call("2", "Read")) })).hold).toMatchObject({ details: [{ name: "title", text: "Oven" }] });
+    for (const talks of [{}, pending(), pending(call("1"), call("2"))]) expect(only(holding(mcp, { talks })).hold).toMatchObject({ details: [], detailsUnknown: true });
+  });
+
+  test("does not take back a message its agent has queued", () => {
+    expect(only(holding([hold("h", 10)], { sent: { at: NOW - 60_000, place: 0 } })).sent?.state).toBe("queued");
+  });
+
+  describe("once answered", () => {
+    const sent: Sent = { at: NOW, hold: "h" };
+
+    test("leaves the queue at once, though the board still shows it", () => {
+      const q = holding([hold("h", 10)], { sent });
+      expect(q.waiting).toBe(0);
+      expect(only(q)).toMatchObject({ state: "working", sent: { state: "sent" } });
+    });
+
+    test("is taken when Tenaza closes it", () => {
+      expect(only(holding([], { sent, now: NOW + 60_000 })).sent?.state).toBe("taken");
+    });
+
+    test("comes back when its agent has not read the answer after 15 seconds, until it lapses", () => {
+      const shown = [hold("h", 10)];
+      expect(holding(shown, { sent, now: NOW + 14_999 }).waiting).toBe(0);
+      const back = holding(shown, { sent, now: NOW + 15_000 });
+      expect(back.waiting).toBe(1);
+      expect(only(back)).toMatchObject({ hold: { id: "h" }, sent: { state: "returned" } });
+      const lapsed = holding(shown, { sent, now: shown[0]!.until + 1 });
+      expect(lapsed.waiting).toBe(0);
+      expect(only(lapsed).sent).toBeUndefined();
+    });
   });
 });
 

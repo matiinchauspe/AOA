@@ -1,10 +1,13 @@
 import type { Call } from "./talk";
 
-export interface Permission {
-  call: string;
+export interface Asked {
   tool: string;
   command?: string;
   details: readonly { name: string; text: string }[];
+}
+
+export interface Permission extends Asked {
+  call: string;
 }
 
 const QUESTIONS = ["AskUserQuestion", "ExitPlanMode"];

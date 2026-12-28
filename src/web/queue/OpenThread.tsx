@@ -27,7 +27,7 @@ interface Props {
   action?: ReactNode;
 }
 
-const WHY: Record<NonNullable<SessionItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone" };
+const WHY: Record<NonNullable<SessionItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone", hold: "waitsHold" };
 const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", pending: "pullRunning", none: "pullNoChecks" };
 
 export const statusOf = (item: QueueItem): Key[] => {

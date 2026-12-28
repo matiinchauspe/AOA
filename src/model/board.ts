@@ -34,9 +34,20 @@ export interface Policy {
   contextThresholdTokens: number;
 }
 
+/** An action one of his Tenaza rules stopped. Tenaza goes on listing it after `until`, when its agent no longer waits. */
+export interface Hold {
+  id: string;
+  sessionId: string;
+  tool: string;
+  command?: string;
+  since: string;
+  until: number;
+}
+
 export interface Board {
   sessions: BoardSession[];
   policy?: Policy;
+  holds?: Hold[];
 }
 
 function wait(value: unknown): { since: string } | undefined {
@@ -51,6 +62,18 @@ function parsePolicy(value: unknown): Policy | undefined {
   const { stallMinutes, contextThresholdTokens } = (value ?? {}) as Record<string, unknown>;
   if (typeof stallMinutes !== "number" || typeof contextThresholdTokens !== "number") return undefined;
   return { stallMinutes, contextThresholdTokens };
+}
+
+function parseHolds(inbox: unknown, policy: unknown): Hold[] {
+  const { waitSeconds } = (policy ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(inbox) || typeof waitSeconds !== "number") return [];
+  return inbox.flatMap((raw): Hold[] => {
+    const { id, sessionId, ts, decision, action } = (raw ?? {}) as Record<string, unknown>;
+    const { tool, command } = (action ?? {}) as Record<string, unknown>;
+    if (decision !== "held" || typeof id !== "string" || typeof sessionId !== "string" || typeof ts !== "string" || typeof tool !== "string") return [];
+    const until = Date.parse(ts) + waitSeconds * 1000;
+    return Number.isNaN(until) ? [] : [{ id, sessionId, tool, command: typeof command === "string" ? command : undefined, since: ts, until }];
+  });
 }
 
 function parseLastTool(value: unknown): BoardSession["lastTool"] {
@@ -101,5 +124,6 @@ export function parseBoard(value: unknown): Board | undefined {
       outsideTmux: parseOutsideTmux(s),
     });
   }
-  return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };
+  const { policy, inbox } = value as { policy?: unknown; inbox?: unknown };
+  return { sessions: kept, policy: parsePolicy(policy), holds: parseHolds(inbox, policy) };
 }

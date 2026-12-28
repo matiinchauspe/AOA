@@ -8,7 +8,7 @@ import { homed } from "./homes";
 import { createShells, type ShellOptions } from "./shell";
 import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
-import { watchBoard } from "./tenaza";
+import { answerHold, watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
 import { batchOutput, type BatchedOutput } from "./terminal/batch";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
@@ -18,6 +18,8 @@ export type { VillageMessage };
 export interface ServerOptions {
   port: number;
   tenazaUrl: string;
+  /** With no fallback here, a test that forgets it cannot send his real token. */
+  tenazaHome?: string;
   /** What `/` serves: the bundled page in `main.ts`, a stub in tests. */
   page: Bun.Serve.Routes<TerminalSocket, "/">["/"];
   /** Without one the terminal routes answer 404. */
@@ -129,19 +131,23 @@ export function startServer(options: ServerOptions) {
     pane: string;
   }
 
+  function restorer(id: string) {
+    const before = sent.get(id);
+    return () => {
+      if (before) sent.set(id, before);
+      else sent.delete(id);
+    };
+  }
+
   /** No `await` before the answer is recorded, or two answers reach two prompts. */
   function recorder({ id, since }: SessionItem, call: string) {
-    const before = sent.get(id);
     return {
       record(did: PromptAnswer["did"]) {
         const at = Date.now();
         sent.set(id, { at, wait: since!, prompt: { call, did } });
         return at;
       },
-      undo() {
-        if (before) sent.set(id, before);
-        else sent.delete(id);
-      },
+      undo: restorer(id),
     };
   }
 
@@ -233,7 +239,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -368,6 +374,7 @@ export function startServer(options: ServerOptions) {
         const { items } = buildQueue({ ...sources, now: Date.now() });
         const item = items.find(({ id }) => id === agent);
         if (item?.kind !== "session" || !place) return refuse("No such agent", 404);
+        if (item.hold) return refuse("changed");
         if (place.runs !== "here") return refuse(place.runs);
         if (typeof call === "string" && (answer === "approve" || answer === "reject")) return answerPermission(terminals, { ...place, item }, call, answer, text);
         if (typeof call === "string") return answerQuestion(terminals, { ...place, item }, call, chosen, text);
@@ -386,6 +393,31 @@ export function startServer(options: ServerOptions) {
         else if (item.sent?.state === "sent") sent.set(item.id, { ...before!, at });
         else sent.set(item.id, { at, place: talkEnd });
         return Response.json({ ok: true, at });
+      },
+      "/api/hold": async (request) => {
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const body = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+        const { hold, answer } = body;
+        const message = typeof body.text === "string" ? body.text.trim() : "";
+        if (typeof hold !== "string" || (answer !== "reject" && (answer !== "approve" || body.text !== undefined)))
+          return refuse("Expected a hold to approve or reject, with a text only to reject", 400);
+        const board = world.snapshot()?.board;
+        if (!board) return refuse("Tenaza is down", 503);
+        const at = Date.now();
+        const held = board.holds?.find(({ id, until }) => id === hold && at <= until);
+        const item = buildQueue({ board, talks: new Map(), pulls: [], runs: [], windows: [], later: [], sent, now: at }).items.find(
+          (other): other is SessionItem => other.kind === "session" && held !== undefined && (other.id === held.sessionId || other.helpers.includes(held.sessionId)),
+        );
+        const record = item && sent.get(item.id);
+        const isAnswered = record !== undefined && "hold" in record && record.hold === hold && item?.sent?.state !== "returned";
+        if (!item || isAnswered) return refuse("over");
+        const undo = restorer(item.id);
+        sent.set(item.id, { at, hold });
+        const outcome = options.tenazaHome === undefined ? "failed" : await answerHold(options.tenazaUrl, options.tenazaHome, hold, { answer, ...(message !== "" && { message }) });
+        if (outcome === "ok") return Response.json({ ok: true, at });
+        undo();
+        return outcome === "over" ? refuse("over") : refuse("Tenaza did not take the answer", 502);
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

@@ -258,6 +258,7 @@ describe("parseBoard", () => {
     const parsed = parseBoard({ sessions: [{ id: "a", project: "p", ticket: "1" }, { id: 7 }, null] });
     expect(parsed).toEqual({
       sessions: [{ id: "a", project: "p", ticket: "1", parentId: undefined, role: undefined, endedAt: undefined }],
+      holds: [],
     });
   });
 
