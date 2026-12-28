@@ -141,7 +141,7 @@ export function seenSessions(memory: Memory, sessions: readonly BoardSession[], 
 export const endedRuns = ({ runs }: Memory): EndedRun[] =>
   Object.entries(runs).flatMap(([project, tickets]) => Object.entries(tickets).map(([ticket, at]) => ({ project, ticket, at })));
 
-/** Undefined from `isOpen` neither adds a run nor drops one, so a list that failed to load loses nothing. */
+/** `isOpen` answers undefined when the tickets could not be read. */
 export function seenRuns(
   memory: Memory,
   sessions: readonly BoardSession[],

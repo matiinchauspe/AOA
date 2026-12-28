@@ -80,7 +80,6 @@ interface Case {
 
 interface People {
   names: Set<string>;
-  /** A subagent's pick opens the thread of whoever started it. */
   threadOf: Map<string, string>;
   working: Set<string>;
 }

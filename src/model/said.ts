@@ -35,7 +35,6 @@ export const textAfter = (said: string, count: number) => textFrom(said, wordsIn
 interface Opening {
   before: string;
   after?: string;
-  /** Said with a name nobody has, it is still an order to pass something on. */
   sure?: true;
 }
 
@@ -60,7 +59,7 @@ const ASKS = /^pregunt/;
 
 const leads = (words: string, start: string) => words === start || words.startsWith(`${start} `);
 
-/** "Tell Lola in aldea the test fails" is part of the message, so a project counts only where the phrase ends. */
+/** In "Tell Lola in aldea the test fails", "in aldea" may be part of the message. */
 export function placeAt(said: string, words: readonly Word[], at: number, link: RegExp, projects: readonly string[]): { project: string; end: number } | undefined {
   if (!link.test(words[at]?.word ?? "")) return undefined;
   const rest = words

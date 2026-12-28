@@ -30,7 +30,7 @@ export interface SessionItem extends Waiter {
   sent?: { at: number; state: Arrival };
   runs: Whereabouts["runs"];
   helpers: string[];
-  /** The window it starts in, where Claude Code may be asking him something before it has a session. */
+  /** Claude Code may ask him something here before it has a session. */
   starting?: TerminalWindow;
   waitingHelper?: string;
   talk?: ItemTalk;
@@ -72,13 +72,12 @@ export interface RunItem extends Waiter {
 export interface IdeaItem extends Waiter {
   kind: "idea";
   text: string;
-  /** The day it was noted, `YYYY-MM-DD`. */
+  /** A day with no hour, `YYYY-MM-DD`. */
   at?: string;
 }
 
 export type QueueItem = SessionItem | PullItem | RunItem | IdeaItem;
 
-/** A ticket opens as a thread but never enters the queue, so it never counts. */
 export type ThreadItem = QueueItem | TicketItem;
 
 export type ItemTalk = { ok: true; count: number; partial?: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;

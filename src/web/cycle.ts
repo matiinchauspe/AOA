@@ -14,7 +14,6 @@ interface Counted {
   items: readonly QueueItem[];
 }
 
-/** `current` is an agent id for `working` but a workshop project for the PR counters. */
 export function cycleTarget(counter: Counter, { village, plates, items }: Counted, current?: string): CycleTarget | undefined {
   if (counter === "working") {
     const agent = cycleNext(agentsWorking(items), ({ id }) => id, current);

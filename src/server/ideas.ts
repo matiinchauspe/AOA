@@ -3,12 +3,11 @@ import { dirname, join } from "node:path";
 import { ideaItem, ideaRef, ideasIn, withIdea, withoutIdea, withState, type Idea, type IdeaState } from "../model/ideas";
 import type { IdeaItem } from "../model/queue";
 
-/** Refuses what is not UTF-8: writing it back would lose what he wrote. */
+/** Without `fatal`, writing back a file that is not UTF-8 would lose what he wrote. */
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 const today = () => new Date().toLocaleDateString("sv");
 
-/** The name comes from outside and ends up in a path. */
 export const canHoldIdeas = (project: string) => !/^\.|[/\\\0]/.test(project);
 
 export function createIdeas(workspace: string) {
@@ -16,7 +15,7 @@ export function createIdeas(workspace: string) {
   const pathOf = (project: string) => join(folder, `${project}.md`);
   const read = (path: string) => (existsSync(path) ? decoder.decode(readFileSync(path)) : "");
 
-  /** He edits these files too, so what he saves while this writes is read again, not written over. */
+  /** He edits these files too, and may save while this writes. */
   function rewrite(project: string, change: (file: string) => string | undefined): boolean {
     mkdirSync(folder, { recursive: true });
     const path = pathOf(project);

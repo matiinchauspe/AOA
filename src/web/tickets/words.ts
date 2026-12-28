@@ -13,5 +13,5 @@ const COUNTS: Record<TicketItem["state"], { one: Key; many: Key }> = {
 
 export const countOf = (state: TicketItem["state"], n: number, lang: Lang) => (n === 1 ? t(lang, COUNTS[state].one) : t(lang, COUNTS[state].many, { n }));
 
-/** A project with no repo has no tickets there, which is no failure. */
+/** A project with no repo has no GitHub tickets, which is no failure. */
 export const failedIn = ({ unavailable }: Backlog) => unavailable.filter(({ reason }) => reason !== "no-repo");

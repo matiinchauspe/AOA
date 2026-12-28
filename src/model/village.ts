@@ -94,7 +94,6 @@ export interface Spawn {
   tmux?: TerminalWindow["tmux"];
 }
 
-/** Undefined when either side names no pane. */
 export function isInPane({ tmux }: Pick<Spawn, "tmux">, session: BoardSession): boolean | undefined {
   return tmux && session.tmux && tmux.socket === session.tmux.socket && tmux.panes.includes(session.tmux.pane);
 }
@@ -200,9 +199,8 @@ export function ticketsHeld(live: BoardSession[], spawns: readonly Spawn[]): Set
 }
 
 /**
- * A session that has not labelled itself is matched to a spawn by its pane. Where either names none, by directory and
- * by being new, and then more newcomers than waiting spawns means one of them is someone else's, and none of them is
- * held: a guess would leave a stranger in a workshop.
+ * With no pane to go by, more newcomers than waiting spawns means one is someone else's: a guess would leave a
+ * stranger in a workshop.
  * A held session waits at the workshop its windows share; windows from different workshops leave it in the Square.
  */
 export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Map<string, string | undefined> {

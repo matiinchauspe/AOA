@@ -793,7 +793,6 @@ describe("work he asks for in his own words", () => {
     const half = await live([{ id: "second", project: root, tmux: pane(2) }]);
     expect(half.became).toEqual({ "new:o2": { session: "second" } });
     expect(half.items.map(({ id }) => id).sort()).toEqual(["new:o1", "second"]);
-    // It has not labelled itself yet, and is already in its channel.
     expect(half.homes["second"]).toEqual({ project: "telar" });
     const whole = await live([
       { id: "helper", project: "telar", parentId: "first", tmux: pane(1) },

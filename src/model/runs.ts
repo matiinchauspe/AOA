@@ -37,7 +37,7 @@ const DATED = new RegExp(`${LEAD}\\**(\\d{4}-\\d{2}-\\d{2})\\**\\s*(?=$|[—–,
 const KIND_LED = new RegExp(`${LEAD}\\*\\*\`?(parked|answered)\`?\\*\\*(?:\\s*[—–,-]?\\s*(\\d{4}-\\d{2}-\\d{2}))?\\s*$`, "i");
 /** Punctuation or a name must follow, or an entry that opens with "parked tickets now…" would count as one. */
 const KIND = /^[*_`]*(parked|answered)(?=[*_`]*\s*(?:$|[(:.,;—–-])|\s+(?:by|on)\s)[*_`]*[:.,;—–\s-]*/i;
-/** Alone on its line, as `noteEntry` writes it: agents open entries of their own with the word. */
+/** Agents open entries of their own with the word, so only `noteEntry`'s form counts. */
 const NOTE = /^(note)\s*$/;
 
 const kindOf = (word: string) => word.toLowerCase() as Entry["kind"];
@@ -74,7 +74,6 @@ const OPENS = String.raw`(?:^[ \t]*(?:[-*]\s+)?|[.?!)]\s+)\**`;
 const QUESTION = new RegExp(`${OPENS}question\\b[^:\\n]{0,30}:\\**\\s*`, "im");
 const RECOMMENDATION = new RegExp(`${OPENS}(?:(?:the )?(?:run|walk)['’]s )?recommendation\\b[^:\\n]{0,30}:\\**\\s*`, "im");
 
-/** A label can follow a sentence on its own line, whose full stop belongs to what comes before. */
 function splitAt(text: string, label: RegExp): [string, string | undefined] {
   const found = text.match(label);
   if (!found) return [text.trim(), undefined];
@@ -106,7 +105,7 @@ export function readLog(text: string): TicketLog {
 
 const textOf = ({ lines }: Entry) => lines.join("\n").trim();
 
-/** The title is left out: the thread already shows it. */
+/** The thread already shows the title. */
 export function ticketText(text: string): Omit<TicketText, "stamp"> {
   const log = logOf(text);
   return {

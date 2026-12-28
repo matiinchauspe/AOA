@@ -295,7 +295,7 @@ export function App() {
     return { name: nameOf(agent, village?.apprentices ?? []), workshop: workshop?.name ?? t(lang, "noProject"), color: workshop && colorOf(workshop) };
   };
   const awaited = agentOf(queue.absent);
-  // Whoever is gone took with it everything that named it.
+  // Once an agent or an item is gone, the data holds neither its name nor its workshop.
   const lastShown = useRef<Absent & { id: string }>(undefined);
   if (awaited) lastShown.current = { id: awaited.id, who: whoWaited(awaited), why: "ended" };
   else if (queue.front && (queue.front.kind !== "session" || queue.front.starting || agentOf(queue.front.id)))

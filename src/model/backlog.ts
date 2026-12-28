@@ -8,14 +8,14 @@ export interface FiledTicket {
 }
 
 export interface ProjectTickets {
-  /** The label Delegate gives its agent. `home` is the channel. */
+  /** `project` is the label its agents carry; `home`, its channel, can have another name. */
   project: string;
   home: string;
   folder: string;
   files: readonly FiledTicket[];
   /** Trackers list only what is open. */
   listed: readonly Ticket[];
-  /** The thread of the agent or the run that has the ticket. It has no id until a new agent's session appears. */
+  /** It has no id until a new agent's session appears. */
   threadOf(ticket: string): { id?: string } | undefined;
 }
 
@@ -24,7 +24,6 @@ export type UnreadSource = TicketList["unavailable"][number] & { home: string };
 export interface Backlog {
   items: TicketItem[];
   unavailable: UnreadSource[];
-  /** Only with every channel's. */
   day?: DayEntry[];
 }
 

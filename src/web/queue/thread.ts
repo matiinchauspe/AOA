@@ -18,7 +18,6 @@ export const openingOf = (says: readonly Say[]) => (says.findLast((say) => say.w
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The agent's clock and the page's can differ a little. */
 const CLOCK_SLACK_MS = 1_000;
 
 /** Some answers, a picked option among them, never get a copy of their own in the talk. */

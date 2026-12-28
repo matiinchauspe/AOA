@@ -1,6 +1,5 @@
 export function createCountdowns() {
   const waiting = new Map<number, { timer: ReturnType<typeof setTimeout>; go: () => void }>();
-  /** Whoever takes it out is the only one that can send it. */
   const take = (id: number) => {
     const one = waiting.get(id);
     if (one) clearTimeout(one.timer);

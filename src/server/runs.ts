@@ -62,7 +62,7 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
       });
   }
 
-  /** The same ticket has one place, whatever project its agents are labelled with. */
+  /** Two projects can share a folder, and a ticket in it is the same one for both. */
   const placeOf = (sheet: Sheet, project: string, id: string) => `${FILE_TICKET.test(id) ? `file:${folderOf(sheet.get(project), project)}` : `tracker:${project}`}/${id}`;
 
   function isOpen(sheet: Sheet, project: string, id: string): boolean | undefined {

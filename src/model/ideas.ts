@@ -4,7 +4,7 @@ export type IdeaState = "open" | "taken" | "discarded";
 
 export interface Idea {
   id: string;
-  /** The day it was noted. One written by hand may have none. */
+  /** One written by hand may have none. */
   at?: string;
   state: IdeaState;
   text: string;
@@ -95,7 +95,7 @@ export function withState(file: string, id: string, state: IdeaState): string | 
   return lines.with(entry.from, marked).join("\n");
 }
 
-/** Across the page, where two projects can hold the same idea. */
+/** Two projects can hold the same idea, with the same id. */
 export const ideaRef = {
   of: (project: string, id: Idea["id"]) => `idea:${project}/${id}`,
   parse(ref: string): { project: string; id: Idea["id"] } {

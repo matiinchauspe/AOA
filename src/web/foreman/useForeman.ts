@@ -56,7 +56,7 @@ function whyNot(outcome: Outcome): Kept["why"] | undefined {
   return failure === "prompt" || failure === "changed" ? "asks" : failure === "gone" ? "gone" : "failed";
 }
 
-/** One he could not start for a reason that may pass still stands, so "dale" can be said again. */
+/** Only `left` and `blocked` end the advice: after any other failure he can say "dale" again. */
 function advisedIn(messages: readonly Message[]): TicketItem | undefined {
   for (const message of messages.toReversed()) {
     if (!("move" in message)) continue;
@@ -285,7 +285,7 @@ export function useForeman(around: Around) {
       if (countdowns.stop(id)) change(id, { stage: { is: "stopped" } });
     },
     pick(id: number, said: string, to: Addressee, text: string) {
-      // One he cannot reach by now leaves its line, and the work it replaces must not go out behind it.
+      // Even if he cannot reach this one by now, the work it replaces must not go out.
       countdowns.stop(id);
       const move = foremanPasses(to, text, village());
       if (move.does === "pass") return passOn(id, said, move);

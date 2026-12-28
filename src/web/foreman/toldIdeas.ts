@@ -1,6 +1,5 @@
 export interface IdeaRefusal {
   why: "changed" | "workspace" | "failed";
-  /** Begins with ": ", ready to end a sentence. */
   detail?: string;
 }
 

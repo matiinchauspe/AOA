@@ -76,10 +76,9 @@ const latest = (times: readonly (number | undefined)[]): number | undefined => {
   return known.length > 0 ? Math.max(...known) : undefined;
 };
 
-/** Templates and bots leave notes that GitHub hides. */
 const shownText = (value: unknown) => (typeof value === "string" ? value.replace(/<!--[\s\S]*?-->/g, "").trim() : "");
 
-/** Only comments come with `viewerDidAuthor`; a review is known as his by his login alone. */
+/** gh sends viewerDidAuthor on comments but not on reviews. */
 function remarksOf(raw: Entry, login: string | undefined): Remark[] {
   return [...entries(raw.comments), ...entries(raw.reviews)]
     .flatMap((entry) => {

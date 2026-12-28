@@ -11,7 +11,6 @@ export function arrivalKey({ state }: SessionItem, sent: NonNullable<SessionItem
   return state === "waiting" ? "answerTakenWaits" : STATE_KEY[state];
 }
 
-/** Its arrival is news only until the agent speaks again, unless it did not arrive. */
 export function besideSent(lang: Lang, sent: SentText, item: SessionItem | undefined, followed: boolean, now: number): string | undefined {
   if (sent.at === undefined) return t(lang, "answerSending");
   const arrival = item?.sent?.at === sent.at ? item.sent : undefined;
@@ -28,7 +27,6 @@ export function sinceWords(lang: Lang, since: string | undefined, now: number): 
   return t(lang, "agoDays", { n: Math.floor(minutes / (24 * 60)) });
 }
 
-/** An idea has the day it was noted and no hour. */
 export function ageOf(item: QueueItem, now: number, lang: Lang): string | undefined {
   if (item.kind !== "idea" || item.at === undefined) return sinceWords(lang, item.opened, now);
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - Date.parse(`${item.at}T00:00:00`)) / (24 * 60 * 60_000));
@@ -37,7 +35,6 @@ export function ageOf(item: QueueItem, now: number, lang: Lang): string | undefi
 
 export const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
 
-/** A pull request's or a run's full name is its title. */
 export const shortNameOf = (item: QueueItem, name: string) => (item.kind === "pull" ? "GitHub" : item.kind === "run" ? item.ticket : name);
 
 export function titleOf(item: ThreadItem, name: string, lang: Lang): string {

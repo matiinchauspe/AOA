@@ -66,7 +66,7 @@ export interface FileTicket {
   afk: boolean;
 }
 
-/** `<feature>/<number>`, the shape no tracker's id has. */
+/** No tracker's id has this shape. */
 export const FILE_TICKET = /^([^/]+)\/D?\d+$/;
 
 const TERMINAL = new Set(["resolved", "out-of-scope"]);
@@ -108,7 +108,7 @@ export const isClosed = ({ status }: FileTicket) => TERMINAL.has(status);
 
 export interface FileBlocker {
   id: string;
-  /** Undefined when no such ticket exists, which blocks too: nothing says the work before this one is done. */
+  /** A ticket that does not exist blocks too: nothing says the work before this one is done. */
   ticket?: FileTicket;
 }
 

@@ -67,7 +67,6 @@ export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
           aria-label={label}
           onChange={(event) => write(event.target.value)}
           onKeyDown={(event) => {
-            // Enter and Escape belong to the keyboard's own menu of accents or characters here.
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") event.currentTarget.blur();
             if (event.key !== "Enter" || event.shiftKey) return;

@@ -8,9 +8,7 @@ export interface Start {
   thread: SessionItem["id"];
   at: number;
   text: string;
-  /** Without one it works at the workspace's root. */
   project?: string;
-  /** It is taken only once the agent has a session. */
   idea?: IdeaItem["id"];
   dir: string;
   window: TerminalWindow;

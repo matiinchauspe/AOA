@@ -12,7 +12,6 @@ const REFUSALS = ["gone", "prompt", "changed", "untold", "unfinished"] as const;
 
 export type ReadTicket = TicketItem & { folder: string; stamp: string };
 
-/** What his text can go to. A ticket takes a note once it was read, since the note answers to its stamp. */
 export type Repliable = QueueItem | ReadTicket;
 
 type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string } | { over: string };
@@ -118,7 +117,7 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: ThreadIte
     sendingOf: (id: string) => sendings[id],
     write(item: Repliable, text: string) {
       const { id } = item;
-      // Whoever starts waiting may sort first, and this one can stop waiting at any moment.
+      // The queue can reorder or drop it at any moment, and another item would take the box he is writing in.
       latest.current.stay(item);
       keep(id, (kept) => ({ ...kept, draft: text }));
       setSendings((all) => (all[id] === "sending" ? all : { ...all, [id]: undefined }));

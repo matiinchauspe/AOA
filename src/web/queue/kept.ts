@@ -3,7 +3,7 @@ import type { QueueItem } from "../../model/queue";
 /** Kept per tab, so two tabs on the same agent do not write over each other's text. */
 const KEY = "aldea.replies.v2";
 
-/** `text` is the part he typed, which goes back to the box when it does not arrive. Without `at` it is still on its way. */
+/** `said` also holds the options he picked; `text` is only what he typed. */
 export interface SentText {
   said: string;
   text?: string;

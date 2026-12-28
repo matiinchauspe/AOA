@@ -3,7 +3,7 @@ import { isQueued, type QueueItem } from "../../model/queue";
 export interface Place {
   id?: string;
   picked?: boolean;
-  /** Whose thread shows a subagent's work, kept because the subagent ends first. */
+  /** Kept because a subagent can end first, and then no item lists it in helpers. */
   owner?: string;
 }
 

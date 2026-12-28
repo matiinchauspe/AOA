@@ -32,23 +32,19 @@ export type Obstacle = "asks" | "outside" | "unknown" | "helper" | "gone";
 
 export type Pass = Addressee & { does: "pass"; text: string };
 
-/** `failed` comes only from the page, when a send went wrong. */
 export type Kept = Addressee & { does: "keeps"; why: Obstacle | "failed" };
 
 export type What = Addressee & { does: "what" };
 
-/** `near`: one already there who could take it instead. */
 export type Working = Work & { does: "work"; project?: string; near?: Addressee; thread?: QueueItem["id"]; idea?: IdeaItem["id"] };
 
 export type Starting = { does: "start"; ticket: TicketItem; thread?: QueueItem["id"] };
 
-/** `left`: someone took it, or it closed. The page alone finds out that it `failed`. */
+/** `left`: someone took the ticket, or it closed. `closed`: its agent's window did, before it started. */
 export type Unstarted = { does: "unstarted"; ticket: TicketItem; why: "left" | "blocked" | "unread" | "closed" | "failed"; detail?: string };
 
-/** The page only finds these out from the server. */
 export type NotOpened = "long" | "workspace" | "closed" | "failed" | "changed";
 
-/** `idea` comes once it is in the file. */
 export interface Noted {
   does: "idea";
   text: string;
@@ -151,7 +147,6 @@ function obstacleTo(agent: QueueItem["id"], { items }: Village): Obstacle | unde
   return item.why === "hold" || item.why === "prompt" ? "asks" : undefined;
 }
 
-/** Asked again when the wait ends, since the agent may have stopped at something meanwhile. */
 export function foremanPasses({ agent, name, project }: Addressee, text: string, village: Village): Pass | Kept | What {
   const to = { agent, name, ...(project !== undefined && { project }) };
   const why = obstacleTo(agent, village);
@@ -256,7 +251,6 @@ export function foremanHears(said: string, channel: Channel, village: Village): 
 export const asksFirst = ({ state, why, question }: SessionItem) => state === "waiting" && (why === "question" || why === "done" || (why === "prompt" && question !== undefined));
 
 export interface Report {
-  /** `asks` comes only from the page, for an agent that thinks something big through. */
   does: "back" | "lost" | "asks";
   item: QueueItem["id"];
 }

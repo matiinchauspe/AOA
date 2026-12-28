@@ -8,7 +8,6 @@ import { ageOf } from "./words";
 
 export interface IdeaWays {
   start(item: IdeaItem): void;
-  /** Gives why it could not. */
   discard(item: IdeaItem): Promise<IdeaRefusal | undefined>;
 }
 

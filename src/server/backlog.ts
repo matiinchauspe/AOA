@@ -5,7 +5,6 @@ import type { createWorkshopService, Snapshot } from "./workshop";
 
 export interface Channel {
   name: string;
-  /** What Delegate labels its agent with. */
   label: string;
 }
 
@@ -30,7 +29,6 @@ function endedOn({ board, sheet }: Snapshot, { runs }: Workshops, { project, lis
   const keyOf = (label: string) => sheetKey(label, sheet) ?? label;
   const ticketOf = new Map(board.sessions.map(({ id, ticket }) => [id, ticket]));
   return board.sessions.flatMap(({ project: label, ticket, parentId, endedAt }) => {
-    // A helper can carry its run's labels, and is not one more run.
     const isRun = parentId === undefined || ticketOf.get(parentId) !== ticket;
     if (ticket === undefined || endedAt === undefined || !isRun || runs.placeOf(sheet, keyOf(label), ticket) !== runs.placeOf(sheet, project, ticket)) return [];
     const title = listed.find(({ id }) => id === ticket)?.title;

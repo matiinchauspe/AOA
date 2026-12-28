@@ -12,7 +12,7 @@ const NONE: HomedQueue["became"] = {};
 /** The transcript can grow with no board change to announce it. */
 const POLL_MS = 4_000;
 
-/** The server learns the pull requests only from the plates, so `pullsRead` says when a read can hold them. */
+/** The server learns the pull requests only from the plates, so a read before them lacks them. */
 export function useQueue(village: Village | undefined, pullsRead: boolean) {
   const [queue, setQueue] = useState<HomedQueue & { whole: boolean }>();
   const [open, setOpen] = useState(true);
@@ -94,7 +94,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     whole: queue?.whole ?? false,
     waiting: inQueue(items).length,
     items,
-    /** With the pull request that left the queue at his comment, whose post would vanish beside its open thread. */
+    /** Without the kept one, its post would vanish beside its open thread. */
     threads: kept ? [...items, { ...kept.item, wrote: true as const }] : items,
     projects: queue?.projects ?? [],
     homes,
@@ -102,9 +102,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     queue: inQueue(items),
     forgotten: items.filter((item) => item.forgotten),
     front,
-    /** The one he picked, when it is not among the items: it has not loaded, or it is gone. */
     absent,
-    /** Its project's tickets were read and it is not among them. */
     ticketLeft: absent !== undefined && ticketHome !== undefined && backlogs[ticketHome] !== undefined,
     after: after?.id === front?.id ? undefined : after,
     followed,

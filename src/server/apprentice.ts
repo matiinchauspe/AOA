@@ -46,9 +46,7 @@ export function resumePrompt({ project, folder }: Where, file: string): string {
 
 export interface Work {
   text: string;
-  /** Without one, the agent works at the workspace's root and carries no label. */
   where?: Where;
-  /** For something big or new: it talks it over with him and builds nothing. */
   think?: boolean;
 }
 
@@ -66,7 +64,6 @@ export function workPrompt({ text, where, think }: Work): string {
   return `${label} ${how} ${HIS_WORDS}${plainText(text)}`;
 }
 
-/** What he asked for, in the first message of an agent that started with it. */
 export function askedIn(prompt: string): string | undefined {
   const at = prompt.indexOf(HIS_WORDS);
   const ours = (prompt.startsWith(LABEL_FIRST) || prompt.startsWith(NO_LABEL)) && !prompt.slice(0, at).includes("\n");

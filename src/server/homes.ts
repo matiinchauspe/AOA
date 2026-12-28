@@ -12,7 +12,7 @@ export function homed(queue: Queue, became: HomedQueue["became"], workspace: str
   const facts: HomeFacts = { projects, workspaces, isRepo: (path) => existsSync(join(path, ".git")) };
   const homes: HomedQueue["homes"] = {};
   for (const { id, kind, project } of queue.items) {
-    // A pull request or a run found at the workspace's root is the harness's own; a session there can be about any project.
+    // Only a session opened at the workspace's root can be about another project.
     if (kind === "idea") homes[id] = { project };
     else if (kind !== "session" && workspaces.includes(project)) homes[id] = { project: HARNESS };
     else homes[id] = homeOf(project, facts, kind === "session" && needsDeducing(project, facts) ? touched(id) : undefined);

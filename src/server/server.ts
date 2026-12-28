@@ -126,7 +126,7 @@ export function startServer(options: ServerOptions) {
     const pulls = workshops.knownPulls(snapshot);
     const sources = await withScreens({ board, talks: new Map(), pulls, runs: workshops.runs.list(snapshot, world.endedRuns()), windows, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
-    // A working agent's file changes all the time and can be large, so it is read only while someone looks at it.
+    // A working agent's file changes all the time and can be large.
     const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (everyTalk || item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
     const queue = buildQueue({ ...sources, talks: new Map([...wanted.map(({ id }) => [id, talks.read(id)] as const), ...sources.talks]) });
     for (const item of queue.items) {

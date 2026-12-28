@@ -12,7 +12,7 @@ export interface Home {
 
 export interface HomeFacts {
   projects: readonly string[];
-  /** Its real path too, since a session can report either. */
+  /** The one workspace, as configured and as its real path, since a session can report either. */
   workspaces: readonly string[];
   isRepo(path: string): boolean;
 }
@@ -55,7 +55,7 @@ export function homeOf(project: string, facts: HomeFacts, touched: Touched = new
     if (rest === undefined) continue;
     const found = projectAt(rest);
     if (found !== undefined && facts.projects.includes(found)) score.set(found, (score.get(found) ?? 0) + times);
-    // A relative path may be from a folder the agent moved to, so only a whole one tells the harness's files.
+    // The agent may have changed folder, so a relative path can look like the harness's and not be.
     if (found === undefined && isAbsolute(path) && rest !== "" && ![".yun", REPOS, ".worktrees"].includes(rest.split("/")[0]!)) harness = true;
   }
   const most = Math.max(...score.values());

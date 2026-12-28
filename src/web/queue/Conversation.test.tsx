@@ -208,7 +208,7 @@ afterEach(async () => {
 
 const render = (node: ReactNode) => act(async () => root.render(node));
 
-/** The rail opens on the foreman, and most of these tests are about a thread. */
+/** The rail opens on the foreman, not on a thread. */
 async function openFirst(lang?: Lang) {
   await render(<Rail lang={lang} />);
   await act(async () => queue.next());

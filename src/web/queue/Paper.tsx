@@ -3,7 +3,7 @@ import { settle, type View } from "./thread";
 
 interface Props {
   label: string;
-  /** A change he made himself, after which the paper stays where it is instead of following the text. */
+  /** Changes when he changed the view himself, so the paper must not follow the text. */
   turned: unknown;
   sent?: number;
   children: ReactNode;

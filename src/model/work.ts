@@ -2,7 +2,6 @@ import { textAfter, wordsOf } from "./said";
 
 export interface Work {
   text: string;
-  /** An agent that thinks it through with him before it builds anything. */
   think: boolean;
 }
 
@@ -51,7 +50,6 @@ const onlyAsks = (said: string, words: string) => /^[^.!\n]*\?/.test(said) && !A
 const OPEN = "abri|abrir|abrime|abras|abris|abre|abreme|arranca|arrancame|arranques|lanza|pone|open|start|launch|spin up|begin";
 const AGENT = "(?:(?:un|una|otro|otra|nuevo|nueva|an|a|another|new|the) )*(?:agente|hilo|sesion|agent|thread|session)(?: (?:nuevo|nueva|mas))?";
 
-/** `rest` is what he said, folded, without the projects' names. */
 export function workIn(said: string, rest: string, projects: readonly string[]): (Work & { anew: boolean }) | "nothing" | undefined {
   const words = wordsOf(said);
   const isBig = (of: string) => BIG.some((one) => one.test(of));

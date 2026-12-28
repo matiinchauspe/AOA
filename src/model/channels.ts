@@ -5,16 +5,14 @@ import { isQueued, type Queue, type QueueItem, type SessionItem } from "./queue"
 export interface HomedQueue extends Queue {
   projects: string[];
   homes: Record<QueueItem["id"], Home>;
-  /** What came of each thread that opened before its agent had a session. */
   became: Record<QueueItem["id"], Outcome>;
 }
 
-/** A project's name. Without one it is `# general`. */
 export type Channel = string | undefined;
 
 const openedAt = ({ opened }: QueueItem) => Date.parse(opened ?? "") || Number.POSITIVE_INFINITY;
 
-/** By when each thread opened, which never changes, so a post stays where he saw it. */
+/** An opening time never changes, so a post stays where he saw it. */
 const byOpening = (a: QueueItem, b: QueueItem) => (openedAt(a) === openedAt(b) ? a.id.localeCompare(b.id) : openedAt(a) - openedAt(b));
 
 export function postsOf(items: readonly QueueItem[], homes: HomedQueue["homes"], channel?: Channel): QueueItem[] {

@@ -132,7 +132,6 @@ interface Menu {
   header: string;
   question: string;
   rows: readonly Row[];
-  /** A short pane leaves some options out, and says how many. */
   unseen: number;
   keys: string;
 }
@@ -183,7 +182,7 @@ export function freeEntryOpen(screen: string): boolean {
   return menu?.keys.includes("enter to submit") === true && menu.rows.some(({ focused, text }) => focused && text.trim() === FREE_ENTRY);
 }
 
-/** Read from the bottom only: a long text pushes the question out of the pane. */
+/** A long text can push the question out of the pane. */
 export function onSubmit(screen: string): boolean {
   const lines = screen.split("\n").filter((line) => line.trim() !== "");
   return lines.at(-1)?.includes("esc to cancel") === true && lines.slice(-3).some((line) => line.match(SUBMIT)?.[1] === "❯");
