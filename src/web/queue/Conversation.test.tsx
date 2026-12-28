@@ -1291,6 +1291,18 @@ describe("the numbers", () => {
     expect([front(), marked()]).toEqual(["pull:forja#7", 1]);
   });
 
+  test("moving to another keeps the page up where the browser scrolls with a promise", async () => {
+    const scroll = dom.Element.prototype.scrollIntoView;
+    dom.Element.prototype.scrollIntoView = (() => Promise.resolve()) as never;
+    try {
+      await render(<Rail />);
+      await act(async () => numbers()[1]!.click());
+      expect(marked()).toBe(1);
+    } finally {
+      dom.Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("the tab says the same number, also right after he answers", async () => {
     await render(<Rail />);
     expect([badge(), numbers().length]).toEqual(["3", 3]);

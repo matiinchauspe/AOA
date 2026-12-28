@@ -17,7 +17,9 @@ interface Props {
 export function Numbers({ queue, forgotten, current, whoOf, lang, onOpen, onForgotten }: Props) {
   const [unfolded, setUnfolded] = useState(false);
   const row = useRef<HTMLDivElement>(null);
-  useEffect(() => row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }), [current]);
+  useEffect(() => {
+    row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [current]);
 
   const button = (item: QueueItem, label: string, open: (id: string) => void) => {
     const { name, workshop, color } = whoOf(item);
