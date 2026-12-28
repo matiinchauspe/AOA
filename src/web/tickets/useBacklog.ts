@@ -3,7 +3,7 @@ import type { Backlog } from "../../model/backlog";
 import type { Village } from "../../model/village";
 
 /** A ticket filed or closed on disk or in a tracker announces no board change. */
-const POLL_MS = 15_000;
+export const TICKETS_POLL_MS = 15_000;
 
 /** The backlog of each project, asked for only while it is in `wanted`, since reading one can cost calls to its trackers. */
 export function useBacklog(village: Village | undefined, wanted: readonly string[]): Readonly<Record<string, Backlog>> {
@@ -37,7 +37,7 @@ export function useBacklog(village: Village | undefined, wanted: readonly string
   }, [village, key]);
   useEffect(() => {
     if (!up || key === "[]") return;
-    const timer = setInterval(() => read.current(), POLL_MS);
+    const timer = setInterval(() => read.current(), TICKETS_POLL_MS);
     return () => clearInterval(timer);
   }, [up, key]);
 

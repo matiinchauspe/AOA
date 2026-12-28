@@ -96,6 +96,7 @@ let works: { order: string; text: string; think: boolean; project?: string; idea
 let notes: { action: string; project: string; text?: string; id?: string }[];
 let begun: { project?: string; window: object; title: string }[];
 let backlogs: Record<string, Backlog>;
+let everyTicket: () => Response | Promise<Response>;
 let ticketText: () => Response;
 let delegated: object[];
 let onDelegate: () => Response;
@@ -150,6 +151,7 @@ beforeAll(async () => {
       asked.push(url);
       await late;
       if (url.startsWith("/api/ticket?")) return ticketText();
+      if (url === "/api/tickets") return everyTicket();
       if (url.startsWith("/api/tickets")) return Response.json(backlogs[new URL(url, "http://aldea").searchParams.get("project")!] ?? { items: [], unavailable: [] });
       return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : { homes: {}, projects: [], became: {}, ...answer });
     },
@@ -178,6 +180,7 @@ beforeEach(async () => {
   works = [];
   notes = [];
   backlogs = {};
+  everyTicket = () => Response.json({ items: [], unavailable: [] });
   ticketText = () => Response.json({ text: "", log: [], stamp: "s1" });
   begun = [];
   delegated = [];
@@ -225,7 +228,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
     onGo: queue.openChannel,
   });
   const onCreate = (project?: string) => (window: object, title: string) => void begun.push({ project, window, title });
-  const cards = { items: queue.threads, whoOf, colorOf: () => undefined, lang, onShow: queue.show, onSeeIdea: queue.openFull };
+  const cards = { items: queue.threads, whoOf, colorOf: () => undefined, lang, onShow: queue.show, onSeeIdea: queue.openFull, onCreate };
   if (queue.full)
     return (
       <modules.Channels
@@ -2012,7 +2015,7 @@ describe("the foreman", () => {
     await render(null);
     await render(<Rail />);
     expect(bodies()).toHaveLength(1);
-    expect(asked.every((url) => url.startsWith("/api/queue"))).toBe(true);
+    expect(asked.every((url) => url.startsWith("/api/queue") || url === "/api/tickets")).toBe(true);
   });
 
   test("from a channel he understands its project, and the answer shows in general", async () => {
@@ -2728,6 +2731,92 @@ describe("the foreman", () => {
         await press("Enter", { target: his() });
         expect(notes).toEqual([{ action: "note", project: "forja", text: lang === "en" ? "send an email when someone answers" : "avisar por mail cuando alguien contesta" }]);
       });
+  });
+
+  describe("where to start", () => {
+    const oven = ticket("01", { title: "Light the oven", unblocks: 1, afk: true });
+    const dough = ticket("02", { title: "Knead the dough", unblocks: 3, afk: true });
+    const recipe = ticket("03", { title: "Pick the recipe", unblocks: 9, afk: false });
+    const plain = (words: string) => words.replaceAll("*", "");
+    const start = (lang: Lang, title: string) => plain(t(lang, "briefStart", { title }));
+    const offered = () => texts(".card-ticket .card-head > b");
+    const every = (...items: TicketItem[]) => (everyTicket = () => Response.json({ items, unavailable: [] }));
+
+    for (const lang of ["en", "es"] as const)
+      test(`his greeting waits for the tickets and then names one, as a card that delegates it, in ${lang}`, async () => {
+        let arrive = (_: Response) => {};
+        everyTicket = () => new Promise((done) => (arrive = done));
+        await render(<Rail lang={lang} />);
+        expect(offered()).toEqual([]);
+        await act(async () => arrive(Response.json({ items: [oven, dough, recipe], unavailable: [] })));
+        expect(offered()).toEqual(["Knead the dough"]);
+        expect(bodies()).toHaveLength(1);
+        expect(bodies()[0]).toEndWith(start(lang, "Knead the dough"));
+        expect(texts(".card-ticket .card-head > span")[0]).toContain(t(lang, "cardAlone"));
+        await clickOn(t(lang, "delegate"));
+        expect(delegated).toEqual([{ project: "horno", ticket: "pan/02" }]);
+        expect(begun).toEqual([{ project: "horno", window: { id: "@7" }, title: "pan/02" }]);
+      });
+
+    test("a later ticket does not change his greeting, and one he can no longer start keeps its card with no button", async () => {
+      every(oven);
+      await render(<Rail />);
+      every(dough);
+      await beat();
+      expect(offered()).toEqual(["Light the oven"]);
+      expect(texts(".card-ticket .btn")).toEqual([]);
+    });
+
+    test("tickets that could not be read are asked for again", async () => {
+      everyTicket = () => new Response("Tenaza is down", { status: 503 });
+      await render(<Rail />);
+      expect(offered()).toEqual([]);
+      every(oven);
+      await beat();
+      expect(offered()).toEqual(["Light the oven"]);
+    });
+
+    test("with none ready for an agent alone he names none", async () => {
+      every(recipe, { ...oven, state: "blocked" });
+      await render(<Rail />);
+      expect(offered()).toEqual([]);
+      expect(bodies()[0]).toBe(`${t("en", "briefMany", { n: 4, where: "" })}. ${t("en", "briefFirst")}`);
+    });
+
+    test("asked about a project he names one of its tickets", async () => {
+      answer = { ...HOMED, projects: ["aldea", "forja", "horno"] };
+      every(dough, { ...oven, id: "ticket:forja/pan/01", home: "forja", project: "forja" });
+      await render(<Rail />);
+      expect(offered()).toEqual(["Knead the dough"]);
+      await tell("How is forja going?");
+      expect(offered()).toEqual(["Knead the dough", "Light the oven"]);
+      await tell("How is aldea going?");
+      expect(offered()).toHaveLength(2);
+    });
+
+    test("in general only the one he names shows, and its card opens its thread", async () => {
+      every(oven, dough, recipe);
+      backlogs = { horno: { items: [oven, dough, recipe], unavailable: [] } };
+      await render(<Rail />);
+      await act(async () => queue.openChannel(undefined));
+      expect(offered()).toEqual(["Knead the dough"]);
+      for (const other of ["Light the oven", "Pick the recipe"]) expect(host.textContent).not.toContain(other);
+      await act(async () => host.querySelector<HTMLElement>(".card-ticket .card-head")!.click());
+      expect(front()).toBe(dough.id);
+    });
+
+    test("out of sight the tickets are not asked for every time", async () => {
+      await render(<Rail />);
+      const reads = () => asked.filter((url) => url === "/api/tickets").length;
+      const before = reads();
+      await act(async () => queue.close());
+      await beat();
+      await beat();
+      expect(reads()).toBe(before);
+      await act(async () => queue.next());
+      await act(async () => queue.closeThread());
+      expect(reads()).toBe(before + 1);
+    });
   });
 
   test("R goes to his box, and to the thread's when one is open", async () => {

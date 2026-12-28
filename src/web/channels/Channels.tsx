@@ -99,7 +99,7 @@ export function Channels(props: Props) {
   const lines = [
     // One with no opening time was here before he spoke.
     ...posts.map((item) => ({ at: item.opened ?? messages[0]?.at, line: post(item) })),
-    ...messages.map((message) => ({ at: message.at, line: <ForemanLine key={message.id} foreman={foreman} message={message} now={now} items={items} whoOf={whoOf} colorOf={props.colorOf} lang={lang} onShow={onShow} onSeeIdea={props.onSeeIdea} /> })),
+    ...messages.map((message) => ({ at: message.at, line: <ForemanLine key={message.id} foreman={foreman} message={message} now={now} items={items} whoOf={whoOf} colorOf={props.colorOf} lang={lang} onShow={onShow} onSeeIdea={props.onSeeIdea} onCreate={props.onCreate} /> })),
   ];
   if (messages.length > 0) lines.sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
 

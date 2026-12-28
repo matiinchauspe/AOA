@@ -322,7 +322,7 @@ export function App() {
     onGo: openChannel,
   });
   const example = projectRows(queue.items, queue.homes, queue.projects)[0]?.project;
-  const cards: CardWays = { items: queue.threads, whoOf, colorOf: colorNamed, lang, onShow: showConversation, onSeeIdea: queue.openFull };
+  const cards: CardWays = { items: queue.threads, whoOf, colorOf: colorNamed, lang, onShow: showConversation, onSeeIdea: queue.openFull, onCreate: terminal.begin };
   const numbers = queue.ready && (
     <Numbers
       queue={queue.queue}

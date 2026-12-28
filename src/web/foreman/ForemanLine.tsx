@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { t, type Lang } from "../../i18n";
+import type { TicketItem } from "../../model/backlog";
 import type { Addressee, Move, Noted } from "../../model/foreman";
 import type { QueueItem } from "../../model/queue";
 import { AgentText } from "../queue/AgentText";
 import { statusOf, type Who } from "../queue/OpenThread";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
+import { Delegate } from "../tickets/Delegate";
+import { TicketMarks } from "../tickets/TicketMarks";
 import { headingOf, shortNameOf, sinceWords } from "../queue/words";
 import type { Foreman, Message, Stage } from "./useForeman";
 import { cardsOf, foremanSays } from "./words";
@@ -18,9 +22,10 @@ export interface CardWays {
   /** Not given in the channels, where the thread already opens beside its channel. */
   onSeeInChannel?(id: string): void;
   onSeeIdea(id: string): void;
+  onCreate: BeginWindow;
 }
 
-type Ways = Omit<CardWays, "items" | "colorOf" | "onSeeIdea">;
+type Ways = Omit<CardWays, "items" | "colorOf" | "onSeeIdea" | "onCreate">;
 
 function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem }) {
   return (
@@ -52,6 +57,33 @@ function ThreadCard({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item
   );
 }
 
+function TicketCard({ ticket, foreman, colorOf, lang, onShow, onCreate }: { ticket: TicketItem; foreman: Hands } & Pick<CardWays, "colorOf" | "lang" | "onShow" | "onCreate">) {
+  const free = foreman.tickets?.some(({ id, state }) => id === ticket.id && state === "ready");
+  const begin: BeginWindow = (project) => {
+    const show = onCreate(project);
+    return (...window) => {
+      show(...window);
+      foreman.readTickets();
+    };
+  };
+  return (
+    <div className="card card-ticket">
+      <button className="card-head" onClick={() => onShow(ticket.id)}>
+        <span data-state={ticket.state}>
+          <span className="queue-dot" aria-hidden="true" />
+          <span className="thread-flag">
+            <i style={{ background: colorOf(ticket.home) }} aria-hidden="true" />
+            {ticket.home}
+          </span>{" "}
+          {t(lang, "cardAlone")} <TicketMarks item={ticket} lang={lang} />
+        </span>
+        <b>{ticket.title}</b>
+      </button>
+      {free && <Delegate project={ticket.project} ticket={ticket.ticket} className="btn-gold" lang={lang} onCreate={begin} />}
+    </div>
+  );
+}
+
 function SecondsLeft({ until }: { until: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -61,7 +93,7 @@ function SecondsLeft({ until }: { until: number }) {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-type Hands = Pick<Foreman, "hurry" | "stop" | "pick" | "open" | "askWhere" | "note" | "undo" | "ideas">;
+type Hands = Pick<Foreman, "hurry" | "stop" | "pick" | "open" | "askWhere" | "note" | "undo" | "ideas" | "tickets" | "readTickets">;
 
 interface Order {
   id: number;
@@ -180,7 +212,7 @@ function WhichAgent({ id, to, move, foreman, items, whoOf }: { id: number; to: s
   );
 }
 
-export function ForemanLine({ message, foreman, now, items, onSeeIdea, ...ways }: CardWays & { message: Message; foreman: Hands; now: number }) {
+export function ForemanLine({ message, foreman, now, items, onSeeIdea, onCreate, ...ways }: CardWays & { message: Message; foreman: Hands; now: number }) {
   const { lang } = ways;
   const yours = message.who === "you";
   const name = t(lang, yours ? "you" : "foreman");
@@ -211,6 +243,7 @@ export function ForemanLine({ message, foreman, now, items, onSeeIdea, ...ways }
         {cards.map((item) => (
           <ThreadCard key={item.id} item={item} {...ways} />
         ))}
+        {move?.does === "brief" && move.start && <TicketCard ticket={move.start} foreman={foreman} colorOf={ways.colorOf} lang={lang} onShow={ways.onShow} onCreate={onCreate} />}
       </div>
     </article>
   );

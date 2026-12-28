@@ -5,6 +5,7 @@ import type { Work } from "../../model/work";
 import type { IdeaItem, QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { IdeaWays } from "../queue/IdeaTalk";
 import { broughtBack } from "../queue/kept";
+import { useEveryTicket } from "../tickets/useEveryTicket";
 import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 import { openWork } from "./openWork";
@@ -70,8 +71,10 @@ export function useForeman(around: Around) {
   const expecting = useRef<{ project?: string }>(undefined);
   const going = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [countdowns] = useState(createCountdowns);
-  const latest = useRef(around);
-  latest.current = around;
+  const { backlog, refresh: readTickets } = useEveryTicket(ready, seen);
+  const tickets = backlog?.items;
+  const latest = useRef({ ...around, tickets });
+  latest.current = { ...around, tickets };
   useEffect(
     () => () => {
       clearTimeout(going.current);
@@ -81,9 +84,9 @@ export function useForeman(around: Around) {
   );
 
   const village = (): Village => {
-    const { items, homes, projects, nameOf } = latest.current;
+    const { items, homes, projects, nameOf, tickets } = latest.current;
     const ids = items.filter(isSession).flatMap(({ id, helpers }) => [id, ...helpers]);
-    return { items, homes, projects, names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
+    return { items, homes, projects, tickets, names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
   };
   const add = (...more: Unsaid<Message>[]) => {
     const at = new Date().toISOString();
@@ -188,10 +191,10 @@ export function useForeman(around: Around) {
 
   useEffect(() => {
     if (!ready || greeted.current) return;
-    greeted.current = whole;
+    greeted.current = whole && tickets !== undefined;
     const move = foremanBrief(latest.current);
     setMessages(([first, ...rest]) => [{ id: 0, at: first?.at ?? new Date().toISOString(), who: "foreman", move }, ...rest]);
-  }, [ready, whole, items]);
+  }, [ready, whole, items, tickets]);
   useEffect(() => {
     const settled = opened.current.filter(({ thread }) => became[thread] !== undefined);
     if (settled.length === 0) return;
@@ -240,6 +243,8 @@ export function useForeman(around: Around) {
   return {
     ready,
     messages,
+    tickets,
+    readTickets,
     fresh: messages.filter(({ who, id }) => who === "foreman" && id > read.current).length,
     draft,
     write: setDraft,
