@@ -1688,7 +1688,7 @@ describe("the channels", () => {
     test("the open list has the ready ones first, with how many each unblocks and Delegate, then the blocked ones with what they wait for", async () => {
       await openHorno();
       await act(async () => line()!.click());
-      expect(texts(".tickets li")).toEqual(["Bread 01pan/01unblocks 2Delegate", "Bread 02pan/02Delegate", "Bread 03pan/03waits for Bread 01"]);
+      expect(texts(".tickets li")).toEqual(["Bread 01pan/01 unblocks 2Delegate", "Bread 02pan/02 Delegate", "Bread 03pan/03 waits for Bread 01"]);
     });
 
     test("no line for a project with none, nor for general", async () => {
@@ -2752,7 +2752,7 @@ describe("the foreman", () => {
         expect(offered()).toEqual(["Knead the dough"]);
         expect(bodies()).toHaveLength(1);
         expect(bodies()[0]).toEndWith(start(lang, "Knead the dough"));
-        expect(texts(".card-ticket .card-head > span")[0]).toContain(t(lang, "cardAlone"));
+        expect(texts(".card-ticket .card-head > span")[0]).toEndWith(`${t(lang, "cardAlone")} pan/02 ${t(lang, "ticketUnblocks", { n: 3 })}`);
         await clickOn(t(lang, "delegate"));
         expect(delegated).toEqual([{ project: "horno", ticket: "pan/02" }]);
         expect(begun).toEqual([{ project: "horno", window: { id: "@7" }, title: "pan/02" }]);
