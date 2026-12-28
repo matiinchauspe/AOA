@@ -7,7 +7,7 @@ The whole map of your agent sessions: one workshop per project, its agents as vi
 _Avoid_: map, world
 
 **Rail**:
-The resizable side column that overlays the village and holds the workshop panel, the Forge panel, the open thread or the terminal panel, one at a time.
+The resizable side column that overlays the village and holds the workshop panel, the Forge panel, the foreman's chat, the open thread or the terminal panel, one at a time.
 _Avoid_: sidebar, drawer
 
 ## Drawing
@@ -111,8 +111,12 @@ A session, a pull request or a run that the human can open, in the rail or besid
 _Avoid_: conversation
 
 **Channel**:
-A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the queue, the sessions the human answered from aldea since its server started, and the threads with no project. Every synced repo has a channel, and so does `yunque`, with or without a workshop.
+A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea since its server started, and the threads with no project. Every synced repo has a channel, and so does `yunque`, with or without a workshop.
 _Avoid_: full view
+
+**Foreman**:
+The one the human talks to about all the agents. He says who waits and who works, opens a channel, and reports when an agent the human wrote to waits again or an answer did not arrive. Told to approve or reject, he only shows the permissions and holds that wait. What is written to him in a project's channel is about that project, unless it names another. He has one chat, shown in the rail while no thread is open and in `# general`, with a box at the foot of every channel. The page keeps it, not aldea's server, so loading it again starts a new one.
+_Avoid_: assistant, bot, orchestrator
 
 **Steps**:
 What an agent did between two messages, folded in the conversation into one line of counts: files edited, commands run, files read.
