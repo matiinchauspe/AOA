@@ -1,3 +1,5 @@
+import type { IdeaItem } from "./queue";
+
 export type IdeaState = "open" | "taken" | "discarded";
 
 export interface Idea {
@@ -91,4 +93,27 @@ export function withState(file: string, id: string, state: IdeaState): string | 
   if (!entry) return undefined;
   const marked = lines[entry.from]!.replace(new RegExp(ENTRY.source.replace("(.*)$", ""), "i"), (_, bullet, at = "", gap = "", _dated, dated, _undated, undated) => `${bullet}${at}${gap}${state}${dated ?? undated ?? " · "}`);
   return lines.with(entry.from, marked).join("\n");
+}
+
+/** Across the page, where two projects can hold the same idea. */
+export const ideaRef = {
+  of: (project: string, id: Idea["id"]) => `idea:${project}/${id}`,
+  parse(ref: string): { project: string; id: Idea["id"] } {
+    const cut = ref.lastIndexOf("/");
+    return { project: ref.slice("idea:".length, cut), id: ref.slice(cut + 1) };
+  },
+};
+
+export function ideaItem(project: string, { id, at, text }: Idea, place: number): IdeaItem {
+  // The file holds no hour, so its place in the file orders the ideas of one day.
+  const opened = at === undefined ? Number.NaN : new Date(`${at}T00:00:00`).getTime() + place;
+  return {
+    kind: "idea",
+    id: ideaRef.of(project, id),
+    project,
+    state: "stalled",
+    asks: false,
+    ...(!Number.isNaN(opened) && { opened: new Date(opened).toISOString(), at }),
+    text,
+  };
 }

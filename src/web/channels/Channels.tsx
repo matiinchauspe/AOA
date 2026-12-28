@@ -10,7 +10,7 @@ import { Answered } from "../queue/Answered";
 import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
-import { shortNameOf, sinceWords, subjectOf } from "../queue/words";
+import { ageOf, shortNameOf, subjectOf } from "../queue/words";
 import { ChannelList } from "./ChannelList";
 import "../queue/queue.css";
 import "./channels.css";
@@ -74,7 +74,7 @@ export function Channels(props: Props) {
               {who.workshop}
             </span>
             {who.deduced && <small title={t(lang, "deducedHint")}>{t(lang, "deduced")}</small>}
-            <time>{sinceWords(lang, item.opened, now)}</time>
+            <time>{ageOf(item, now, lang)}</time>
             {item.forgotten && <small title={t(lang, "forgottenHint")}>{t(lang, "forgotten")}</small>}
           </header>
           <button data-state={item.state} data-forgotten={item.forgotten} aria-current={item.id === front?.id || undefined} onClick={() => onShow(item.id)}>

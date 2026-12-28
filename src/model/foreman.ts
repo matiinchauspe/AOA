@@ -1,5 +1,6 @@
 import { projectRows, type Channel, type HomedQueue } from "./channels";
-import { isQueued, type QueueItem, type SessionItem } from "./queue";
+import { isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
+import { ideaIn } from "./idea";
 import { addressOf, wordsOf } from "./said";
 import { workIn, type Work } from "./work";
 
@@ -32,10 +33,18 @@ export type Kept = Addressee & { does: "keeps"; why: Obstacle | "failed" };
 export type What = Addressee & { does: "what" };
 
 /** `near`: one already there who could take it instead. */
-export type Working = Work & { does: "work"; project?: string; near?: Addressee; thread?: QueueItem["id"] };
+export type Working = Work & { does: "work"; project?: string; near?: Addressee; thread?: QueueItem["id"]; idea?: IdeaItem["id"] };
 
 /** The page only finds these out from the server. */
-export type NotOpened = "long" | "workspace" | "closed" | "failed";
+export type NotOpened = "long" | "workspace" | "closed" | "failed" | "changed";
+
+/** `idea` comes once it is in the file. */
+export interface Noted {
+  does: "idea";
+  text: string;
+  project: string;
+  idea?: IdeaItem["id"];
+}
 
 export type Move =
   | Brief
@@ -47,9 +56,13 @@ export type Move =
   | { does: "permissions"; project?: string; items: QueueItem["id"][] }
   | { does: "go"; channel?: Channel }
   | Working
-  | (Work & { does: "where"; projects: string[] })
+  | (Work & { does: "where"; projects: string[]; idea?: true })
+  | Noted
+  | { does: "tellIdea"; project?: string }
+  | { does: "undone" | "discarded"; project: string }
+  | { does: "unnoted"; why: "changed" | "workspace" | "failed"; detail?: string; project?: string }
   | { does: "whatFor"; project?: string }
-  | { does: "unopened"; why: NotOpened; detail?: string; project?: string }
+  | { does: "unopened"; why: NotOpened; detail?: string; project?: string; idea?: true }
   | { does: "unclear"; project?: string };
 
 const FIRST = 3;
@@ -154,6 +167,23 @@ export function foremanWorks({ text, think }: Work, project: string | undefined,
 
 export const asksWhere = ({ text, think }: Work, village: Village, among = projectsOf(village)): Move => ({ does: "where", text, think, projects: among });
 
+export const asksIdeaWhere = (text: string, village: Village, among = projectsOf(village)): Move => ({ does: "where", text, think: false, projects: among, idea: true });
+
+export function foremanNotes(text: string, project: string | undefined, channel: Channel, village: Village): Move {
+  if (project !== undefined) return { does: "idea", text, project };
+  const { names } = named(wordsOf(text), projectsOf(village));
+  if (names.length > 1) return asksIdeaWhere(text, village, names.toSorted());
+  const its = names[0] ?? channel;
+  return its === undefined ? asksIdeaWhere(text, village) : { does: "idea", text, project: its };
+}
+
+/** After "dale, contámela": what he says is the idea, whatever it looks like. */
+export function foremanIsTold(said: string, project: string | undefined, village: Village): Move {
+  const idea = ideaIn(said, projectsOf(village));
+  if (idea?.text === "") return { does: "tellIdea", ...((idea.project ?? project) !== undefined && { project: idea.project ?? project }) };
+  return foremanNotes(idea?.text ?? said, idea?.project ?? project, undefined, village);
+}
+
 export function foremanHears(said: string, channel: Channel, village: Village): Move {
   const passed = passOn(said, village);
   if (passed) return passed;
@@ -161,6 +191,9 @@ export function foremanHears(said: string, channel: Channel, village: Village): 
   const { names, rest } = named(wordsOf(said), projects);
   const project = names[0] ?? channel;
   const its = project !== undefined && { project };
+  const idea = ideaIn(said, projects);
+  if (idea?.text === "") return { does: "tellIdea", ...((idea.project ?? channel) !== undefined && { project: idea.project ?? channel }) };
+  if (idea) return foremanNotes(idea.text, idea.project, channel, village);
   const work = workIn(said, rest, projects);
   if (names.length > 1) return typeof work === "object" ? asksWhere(work, village, names.toSorted()) : { does: "unclear" };
   if (HOW.test(rest)) return foremanBrief(village, project);

@@ -1,6 +1,6 @@
 import type { TerminalWindow } from "../terminal/host";
 import type { BoardSession } from "./board";
-import type { SessionItem } from "./queue";
+import type { IdeaItem, SessionItem } from "./queue";
 import type { Say } from "./talk";
 import { isInPane } from "./village";
 
@@ -10,6 +10,8 @@ export interface Start {
   text: string;
   /** Without one it works at the workspace's root. */
   project?: string;
+  /** It is taken only once the agent has a session. */
+  idea?: IdeaItem["id"];
   dir: string;
   window: TerminalWindow;
   /** tmux gives a pane's number again once its server starts over. */

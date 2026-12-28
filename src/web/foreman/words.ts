@@ -13,7 +13,9 @@ function briefWords({ project, waiting, working, first }: Brief, lang: Lang): st
 
 const KEEPS: Record<Kept["why"], Key> = { asks: "keepsAsks", outside: "keepsOutside", unknown: "keepsUnknown", helper: "keepsHelper", gone: "keepsGone", failed: "keepsFailed" };
 
-const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", workspace: "unopenedWorkspace", closed: "unopenedClosed", failed: "unopenedFailed" };
+const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", workspace: "unopenedWorkspace", closed: "unopenedClosed", failed: "unopenedFailed", changed: "unopenedChanged" };
+
+const UNNOTED = { changed: "ideaChanged", workspace: "ideaWorkspace", failed: "ideaFailed" } as const;
 
 function workWords({ think, project }: Working, stage: Stage | undefined, lang: Lang): string {
   const done = stage?.is === "done";
@@ -49,6 +51,16 @@ function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
       return t(lang, "workWhere");
     case "whatFor":
       return t(lang, "workWhat", { where: inProject(lang, move.project) });
+    case "idea":
+      return t(lang, move.idea === undefined ? "ideaNoting" : "ideaNoted", { project: move.project });
+    case "tellIdea":
+      return t(lang, "ideaTell");
+    case "undone":
+      return t(lang, "ideaUndone", { project: move.project });
+    case "discarded":
+      return t(lang, "ideaDiscarded", { project: move.project });
+    case "unnoted":
+      return t(lang, UNNOTED[move.why], { detail: move.detail ?? "" });
     case "unopened":
       return t(lang, UNOPENED[move.why], { where: inProject(lang, move.project), detail: move.detail === undefined ? "" : `: ${move.detail}` });
   }

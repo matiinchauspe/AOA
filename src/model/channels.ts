@@ -53,6 +53,7 @@ export interface Messages {
 export function messagesIn(item: QueueItem): Messages | undefined {
   if (item.kind === "session") return item.talk?.ok ? { count: item.talk.count, ...(item.talk.partial && { partial: true }) } : undefined;
   if (item.kind === "pull") return { count: item.pull.remarks.some(({ mine, text }) => !mine && text !== "") ? 2 : 1 };
+  if (item.kind === "idea") return undefined;
   const { parked, last } = item;
   return { count: (parked ? [parked.question, parked.recommendation, parked.before] : [last?.text]).filter(Boolean).length };
 }

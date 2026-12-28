@@ -4,6 +4,7 @@ import type { Channel } from "../../model/channels";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { Answered } from "./Answered";
 import { Awaited, type Absent } from "./Awaited";
+import type { IdeaWays } from "./IdeaTalk";
 import { OpenThread, type Who } from "./OpenThread";
 import type { Reply } from "./useReply";
 import "./queue.css";
@@ -18,6 +19,7 @@ interface Props {
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
   reply: Reply;
+  ideas?: IdeaWays;
   now: number;
   lang: Lang;
   onShow(id: string): void;
@@ -25,7 +27,7 @@ interface Props {
   onChannel(): void;
 }
 
-export function Conversation({ foreman, fresh, onForeman, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow, channel, onChannel }: Props) {
+export function Conversation({ foreman, fresh, onForeman, front, absent, followed, whoOf, nameOf, reply, ideas, now, lang, onShow, channel, onChannel }: Props) {
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
   if (!absent && !front)
     return (
@@ -44,7 +46,7 @@ export function Conversation({ foreman, fresh, onForeman, front, absent, followe
         </button>
         {front && <button onClick={onChannel}>{t(lang, "seeInChannel", { channel: channel ?? "general" })} ↗</button>}
       </div>
-      {front ? <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} /> : <Awaited {...absent!} lang={lang} />}
+      {front ? <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} ideas={ideas} now={now} lang={lang} /> : <Awaited {...absent!} lang={lang} />}
     </section>
   );
 }

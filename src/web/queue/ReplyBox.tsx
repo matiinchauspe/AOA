@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t, type Key, type Lang } from "../../i18n";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import type { IdeaItem, QueueItem, SessionItem } from "../../model/queue";
 import { PullButtons } from "../pulls/PullButtons";
 import { OptionButtons } from "./OptionButtons";
 import { PermissionButtons } from "./PermissionButtons";
@@ -21,7 +21,7 @@ const WORDS = {
   session: ["replyPlaceholder", "sendReply", "replyHint"],
 } as const;
 
-export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
+export function ReplyBox({ item, reply, lang }: { item: Exclude<QueueItem, IdeaItem>; reply: Reply; lang: Lang }) {
   const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
   const hold = heldOf(item);
   const asked = askedOf(item);

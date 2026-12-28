@@ -1,12 +1,15 @@
+import { existsSync } from "node:fs";
 import type { Board } from "../model/board";
 import { buildQueue, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
-import { AgentGone, HostTooOld, type AgentKey, type TerminalHost, type TerminalViewer } from "../terminal/host";
+import { AgentGone, HostTooOld, plainText, type AgentKey, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { firstSay } from "../model/starts";
 import { projectRows } from "../model/channels";
+import { ideaRef } from "../model/ideas";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { homed } from "./homes";
+import { canHoldIdeas, createIdeas } from "./ideas";
 import { createStarts } from "./starts";
 import { createShells, type ShellOptions } from "./shell";
 import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
@@ -84,7 +87,14 @@ export function startServer(options: ServerOptions) {
   const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: publish });
 
   const sent = new Map<string, Sent>();
-  const starts = createStarts();
+  const ideas = options.workshop?.workspace !== undefined && existsSync(options.workshop.workspace) ? createIdeas(options.workshop.workspace) : undefined;
+  const starts = createStarts((idea) => {
+    try {
+      ideas?.mark(idea, "taken");
+    } catch (error) {
+      console.error("aldea: could not mark the idea taken", error);
+    }
+  });
   const orders = new Map<string, Promise<{ status: number; body: object }>>();
 
   async function withScreens(sources: QueueSources, only?: string): Promise<QueueSources> {
@@ -123,22 +133,27 @@ export function startServer(options: ServerOptions) {
       if (record && "place" in record && item.kind === "session" && item.sent?.state === "taken") record.taken = true;
       if (item.kind === "session" && starts.began(item.id)) item.wrote = true;
     }
-    return { ...queue, items: [...queue.items, ...starts.items()] };
+    return { ...queue, items: [...queue.items, ...starts.items(), ...(ideas?.items() ?? []).filter(({ id }) => !starts.hasIdea(id))] };
   }
 
   const homedOf = (queue: Queue) => homed(queue, starts.became(), options.workshop?.workspace, talks.touched);
 
-  async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean): Promise<{ status: number; body: object }> {
+  async function hasChannel(snapshot: Snapshot, project: string): Promise<boolean> {
     const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
-    if (project !== undefined && !projectRows(items, homes, projects).some((row) => row.project === project)) return { status: 404, body: { error: "No such project" } };
+    return projectRows(items, homes, projects).some((row) => row.project === project);
+  }
+
+  async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean, idea?: string): Promise<{ status: number; body: object }> {
+    if (project !== undefined && !(await hasChannel(snapshot, project))) return { status: 404, body: { error: "No such project" } };
     const label = snapshot.village.workshops.find((w) => w.project === project || w.name === project)?.project ?? project;
     const where = label === undefined ? undefined : { project: label, folder: workshops.folder(snapshot.sheet.get(label), label) };
     return serial(async () => {
+      if (idea !== undefined && (starts.hasIdea(idea) || !ideas?.items().some(({ id, project: of }) => id === idea && of === project))) return { status: 409, body: { error: "changed" } };
       const created = await apprentices!.work({ text, think, ...(where && { where }) }, world.liveIds());
       if (!created.ok) return { status: created.status, body: { error: created.error } };
       const { spawn, window } = created;
       if (where) world.addSpawn(spawn);
-      starts.add({ thread, at: Date.now(), text, dir: spawn.dir, window, before: spawn.before, ...(label !== undefined && { project: label }) });
+      starts.add({ thread, at: Date.now(), text, dir: spawn.dir, window, before: spawn.before, ...(label !== undefined && { project: label }), ...(idea !== undefined && { idea }) });
       return { status: 200, body: { thread } };
     });
   }
@@ -262,7 +277,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/work" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/work" | "/api/idea" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -335,13 +350,32 @@ export function startServer(options: ServerOptions) {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const snapshot = world.snapshot();
         if (!snapshot) return refuse("tenaza", 503);
-        const { order, project, text, think = false } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
-        if (typeof order !== "string" || !/^[\w-]{1,64}$/.test(order) || typeof text !== "string" || text.trim() === "" || (project !== undefined && typeof project !== "string") || typeof think !== "boolean")
+        const { order, project, text, think = false, idea } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+        if (typeof order !== "string" || !/^[\w-]{1,64}$/.test(order) || typeof text !== "string" || text.trim() === "" || (project !== undefined && typeof project !== "string") || typeof think !== "boolean" || (idea !== undefined && typeof idea !== "string"))
           return refuse("Expected an order, a text and, if it has one, a project", 400);
-        const opening = orders.get(order) ?? startWork(snapshot, `new:${order}`, project, text.trim(), think);
+        const opening = orders.get(order) ?? startWork(snapshot, `new:${order}`, project, text.trim(), think, idea);
         orders.set(order, opening);
         const { status, body } = await opening;
         return Response.json(body, { status });
+      },
+      "/api/idea": async (request) => {
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return refuse("tenaza", 503);
+        const { action, project, text, id } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+        const said = typeof text === "string" ? plainText(text).trim() : "";
+        if (typeof project !== "string" || !(action === "note" ? said !== "" : (action === "undo" || action === "discard") && typeof id === "string"))
+          return refuse("Expected a project, and a text to note or the id of an idea to undo or discard", 400);
+        if (!canHoldIdeas(project) || !(await hasChannel(snapshot, project))) return refuse("No such project", 404);
+        if (!ideas) return refuse("workspace", 503);
+        try {
+          if (action === "note") return Response.json({ id: ideas.note(project, said) });
+          const done = ideaRef.parse(id as string).project === project && (action === "undo" ? ideas.undo(id as string) : ideas.mark(id as string, "discarded"));
+          return done ? Response.json({ id }) : refuse("changed");
+        } catch (error) {
+          return refuse(error instanceof Error ? error.message : String(error), 502);
+        }
       },
       "/api/shell": async (request) => {
         if (!shells) return new Response("Not found", { status: 404 });

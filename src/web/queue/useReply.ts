@@ -48,7 +48,7 @@ export const posedOf = (item: QueueItem) => (item.kind === "session" && item.que
 const picked = ({ parts }: Question, picks: readonly number[]) => picks.flatMap((n) => parts[0]?.options[n - 1]?.label ?? []);
 
 export const takesText = (item: QueueItem) =>
-  item.kind === "pull" || heldOf(item) !== undefined || (item.kind === "run" ? item.parked !== undefined : item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined || posedOf(item) !== undefined));
+  item.kind !== "idea" && (item.kind === "pull" || heldOf(item) !== undefined || (item.kind === "run" ? item.parked !== undefined : item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined || posedOf(item) !== undefined)));
 
 export type Reply = ReturnType<typeof useReply>;
 
@@ -121,7 +121,7 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem
       return (await deliver(item, () => toAgent(item.id, { text }), { said: text, focus: false }))!;
     },
     async send(item: QueueItem, text: string, picks: readonly number[] = []) {
-      if (text.trim() === "") return;
+      if (text.trim() === "" || item.kind === "idea") return;
       const hold = heldOf(item);
       if (hold) return deliver(item, () => toHold(hold.id, { answer: "reject", text }), { said: text, text });
       if (item.kind === "pull") return deliver(item, () => toPull(item, { action: "comment", text }), { said: text, text });

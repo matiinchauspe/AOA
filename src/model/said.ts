@@ -1,4 +1,4 @@
-interface Word {
+export interface Word {
   word: string;
   start: number;
   end: number;
@@ -10,7 +10,7 @@ const fold = (text: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f'’]/g, "");
 
-function wordsIn(text: string): Word[] {
+export function wordsIn(text: string): Word[] {
   return [...text.matchAll(/[\p{L}\p{N}\p{M}'’]+/gu)].flatMap(({ 0: raw, index }) => {
     const word = fold(raw);
     return word === "" ? [] : [{ word, start: index, end: index + raw.length }];
@@ -22,7 +22,7 @@ export const wordsOf = (text: string) =>
     .map(({ word }) => word)
     .join(" ");
 
-const textFrom = (said: string, end: number) =>
+export const textFrom = (said: string, end: number) =>
   said
     .slice(end)
     .replace(/^[^\S\n]*[:,—–]?/, "")
@@ -59,6 +59,23 @@ const NOT_A_NAME = /^(?:me|us|him|her|them|it|the|a|an|my|your|this|that|what|wh
 const ASKS = /^pregunt/;
 
 const leads = (words: string, start: string) => words === start || words.startsWith(`${start} `);
+
+/** "Tell Lola in aldea the test fails" is part of the message, so a project counts only where the phrase ends. */
+export function placeAt(said: string, words: readonly Word[], at: number, link: RegExp, projects: readonly string[]): { project: string; end: number } | undefined {
+  if (!link.test(words[at]?.word ?? "")) return undefined;
+  const rest = words
+    .slice(at + 1)
+    .map(({ word }) => word)
+    .join(" ");
+  const skipped = /^(?:(?:el |the )?(?:proyecto|project) )?/.exec(rest)![0];
+  const place = projects
+    .filter((name) => wordsOf(name) !== "" && leads(rest.slice(skipped.length), wordsOf(name)))
+    .toSorted((a, b) => wordsOf(b).length - wordsOf(a).length)[0];
+  if (place === undefined) return undefined;
+  const end = at + 1 + `${skipped}${wordsOf(place)}`.split(" ").length;
+  const closed = end === words.length || /[:,.;\n—–]/.test(said.slice(words[end - 1]!.end, words[end]!.start)) || /^(?:que|to|that)$/.test(words[end]!.word);
+  return closed ? { project: place, end } : undefined;
+}
 
 export interface Address {
   name: string;
@@ -107,16 +124,9 @@ export function addressOf(said: string, { names, projects }: Known): Address | "
     const otherCall = longestAt(otherAt, calls);
     if (otherCall !== undefined && (other[1] !== undefined || (gapAfter(at).includes(",") && /^(?:y|e|o|and|or|que|to)$/.test(words[past(otherAt, otherCall)]?.word ?? "")))) return "several";
 
-    let project: string | undefined;
-    if (/^(?:de|en|from|in|at)$/.test(words[at]?.word ?? "")) {
-      const place = longestAt(at + 1, projects.map(wordsOf));
-      const end = place === undefined ? at : past(at + 1, place);
-      // "Tell Lola in aldea the test fails" is part of the message.
-      if (place !== undefined && (end === words.length || /[:,]/.test(gapAfter(end)) || /^(?:que|to|that)$/.test(words[end]!.word))) {
-        project = projects.find((one) => wordsOf(one) === place);
-        at = end;
-      }
-    }
+    const place = placeAt(said, words, at, /^(?:de|en|from|in|at)$/, projects);
+    const project = place?.project;
+    if (place) at = place.end;
 
     const colon = gapAfter(at).includes(":");
     const link = words[at];

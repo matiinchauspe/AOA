@@ -3,12 +3,13 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { ChecksState } from "../../model/pulls";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
+import { IdeaButtons, IdeaTalk, type IdeaWays } from "./IdeaTalk";
 import { PullTalk } from "./PullTalk";
 import { ReplyBox } from "./ReplyBox";
 import { RunTalk } from "./RunTalk";
 import { Talk } from "./Talk";
 import type { Reply } from "./useReply";
-import { arrivalKey, commandOf, sinceWords, titleOf } from "./words";
+import { ageOf, arrivalKey, commandOf, sinceWords, titleOf } from "./words";
 
 export interface Who {
   name: string;
@@ -23,6 +24,7 @@ interface Props {
   who: Who;
   nameOf(id: string): string;
   reply: Reply;
+  ideas?: IdeaWays;
   now: number;
   lang: Lang;
   action?: ReactNode;
@@ -35,6 +37,7 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 export const statusOf = (item: QueueItem): Key[] => {
   if (item.kind === "pull") return [CHECKS[item.pull.checks]];
   if (item.kind === "run") return [item.parked ? "runParked" : "runEnded"];
+  if (item.kind === "idea") return ["ideaOpen"];
   if (item.starting) return ["stateStarting"];
   const { why, sent, permission, question } = item;
   const waits = permission ? "waitsPermission" : question ? "waitsQuestion" : why && WHY[why];
@@ -49,11 +52,11 @@ export const CloseThread = ({ lang, onClose }: { lang: Lang; onClose(): void }) 
   </button>
 );
 
-export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClose }: Props) {
+export function OpenThread({ item, who, nameOf, reply, ideas, now, lang, action, onClose }: Props) {
   const session = item.kind === "session" ? item : undefined;
   const sent = session?.why === undefined ? session?.sent : undefined;
   const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
-  const since = sinceWords(lang, sentAt === undefined ? item.since : new Date(sentAt).toISOString(), now);
+  const since = item.kind === "idea" ? ageOf(item, now, lang) : sinceWords(lang, sentAt === undefined ? item.since : new Date(sentAt).toISOString(), now);
   const helper = session?.waitingHelper;
   const title = commandOf(item) ?? titleOf(item, who.name, lang);
   return (
@@ -70,7 +73,7 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClos
         <h2>{title}</h2>
         <p data-state={item.state}>
           <span className="queue-dot" aria-hidden="true" />
-          {[...statusOf(item).map((key) => t(lang, key)), since, item.state !== "waiting" && sent === undefined && !session?.starting && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
+          {[...statusOf(item).map((key) => t(lang, key)), since, item.kind !== "idea" && item.state !== "waiting" && sent === undefined && !session?.starting && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
           {who.deduced && <span title={t(lang, "deducedHint")}> · {t(lang, "deduced")}</span>}
         </p>
         {action}
@@ -79,10 +82,12 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClos
         <PullTalk key={item.id} pull={item.pull} sent={reply.sentOf(item.id)} name={who.name} now={now} lang={lang} />
       ) : item.kind === "run" ? (
         <RunTalk key={item.id} item={item} name={who.name} lang={lang} />
+      ) : item.kind === "idea" ? (
+        <IdeaTalk key={item.id} item={item} now={now} lang={lang} />
       ) : (
         <Talk key={item.id} agent={item.id} name={who.name} item={session} sent={reply.sentOf(item.id)} now={now} lang={lang} />
       )}
-      <ReplyBox item={item} reply={reply} lang={lang} />
+      {item.kind === "idea" ? ideas && <IdeaButtons key={item.id} item={item} ways={ideas} lang={lang} /> : <ReplyBox item={item} reply={reply} lang={lang} />}
     </>
   );
 }

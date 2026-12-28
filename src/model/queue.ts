@@ -68,7 +68,14 @@ export interface RunItem extends Waiter {
   last?: TicketLog["last"];
 }
 
-export type QueueItem = SessionItem | PullItem | RunItem;
+export interface IdeaItem extends Waiter {
+  kind: "idea";
+  text: string;
+  /** The day it was noted, `YYYY-MM-DD`. */
+  at?: string;
+}
+
+export type QueueItem = SessionItem | PullItem | RunItem | IdeaItem;
 
 export type ItemTalk = { ok: true; count: number; partial?: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 
