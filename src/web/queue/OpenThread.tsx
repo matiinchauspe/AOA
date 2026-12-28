@@ -24,7 +24,7 @@ interface Props {
   who: Who;
   nameOf(id: string): string;
   reply: Reply;
-  ideas?: IdeaWays;
+  ideas: IdeaWays;
   now: number;
   lang: Lang;
   action?: ReactNode;
@@ -87,7 +87,7 @@ export function OpenThread({ item, who, nameOf, reply, ideas, now, lang, action,
       ) : (
         <Talk key={item.id} agent={item.id} name={who.name} item={session} sent={reply.sentOf(item.id)} now={now} lang={lang} />
       )}
-      {item.kind === "idea" ? ideas && <IdeaButtons key={item.id} item={item} ways={ideas} lang={lang} /> : <ReplyBox item={item} reply={reply} lang={lang} />}
+      {item.kind === "idea" ? <IdeaButtons key={`${item.id} ways`} item={item} ways={ideas} lang={lang} /> : <ReplyBox item={item} reply={reply} lang={lang} />}
     </>
   );
 }

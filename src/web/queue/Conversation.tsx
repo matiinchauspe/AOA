@@ -19,7 +19,7 @@ interface Props {
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
   reply: Reply;
-  ideas?: IdeaWays;
+  ideas: IdeaWays;
   now: number;
   lang: Lang;
   onShow(id: string): void;

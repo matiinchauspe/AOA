@@ -18,6 +18,8 @@
 .order { border: 1px solid var(--gold-deep); border-radius: 10px; padding: 12px 14px; margin-top: 9px; background: #241a11; }
 .order-going { border-style: dashed; }
 .said .order blockquote { margin: 9px 0 12px; border: 0; border-radius: 7px; max-height: 320px; overflow-y: auto; }
+.order-idea { border-color: var(--line); background: #211913; }
+.said .order-idea blockquote::first-letter { text-transform: uppercase; }
 .order-ways { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
 .order-ways .btn { font-size: 12.5px; padding: 6px 11px; }
 .order-ways .btn-gold { font-variant-numeric: tabular-nums; }

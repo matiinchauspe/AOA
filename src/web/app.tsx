@@ -132,7 +132,9 @@ export function App() {
   }, []);
 
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
+  const pathOf = (project: Channel) => village?.workshops.find(({ name }) => name === project)?.project;
   const workshopOf = (item: QueueItem) => {
+    if (item.kind === "idea") return pathOf(item.project);
     if (item.kind !== "session") return item.project;
     const agent = agentOf(item.id);
     return agent?.place === "workshop" ? agent.project : undefined;
@@ -190,7 +192,7 @@ export function App() {
     terminal.close();
     choice.select(undefined);
     queue.openChannel(channel);
-    const project = village?.workshops.find(({ name }) => name === channel)?.project;
+    const project = pathOf(channel);
     if (project !== undefined) goTo({ project });
   };
   const seeInVillage = () => {
@@ -315,7 +317,7 @@ export function App() {
     onGo: openChannel,
   });
   const example = projectRows(queue.items, queue.homes, queue.projects)[0]?.project;
-  const cards: CardWays = { items: queue.threads, whoOf, colorOf: colorNamed, lang, onShow: showConversation };
+  const cards: CardWays = { items: queue.threads, whoOf, colorOf: colorNamed, lang, onShow: showConversation, onSeeIdea: queue.openFull };
   const numbers = queue.ready && (
     <Numbers
       queue={queue.queue}
@@ -474,6 +476,7 @@ export function App() {
             lang={lang}
             onChannel={openChannel}
             onShow={showConversation}
+            onSeeIdea={queue.openFull}
             onNext={nextInQueue}
             onCloseThread={queue.closeThread}
             onVillage={seeInVillage}
@@ -527,6 +530,7 @@ export function App() {
                   whoOf={whoOf}
                   nameOf={nameOfId}
                   reply={reply}
+                  ideas={foreman.ideas}
                   now={now}
                   lang={lang}
                   onShow={showConversation}

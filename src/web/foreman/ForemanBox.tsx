@@ -27,11 +27,12 @@ export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
   return (
     <div className="reply foreman-box">
       <div className="reply-quick">
-        {project !== undefined && (
-          <button className="btn" onClick={() => fill(t(lang, "askFixText", { project }))}>
-            {t(lang, "askFix")}
-          </button>
-        )}
+        {project !== undefined &&
+          (["askIdea", "askFix"] as const).map((key) => (
+            <button key={key} className="btn" onClick={() => fill(t(lang, `${key}Text`, { project }))}>
+              {t(lang, key)}
+            </button>
+          ))}
         <button className="btn" onClick={() => fill(t(lang, "askBigText"))}>
           {t(lang, "askBig")}
         </button>
@@ -40,7 +41,14 @@ export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
             {t(lang, "askTell", { name })}
           </button>
         )}
-        <button className="btn" disabled={!ready} onClick={() => onSay(t(lang, "askWaiting"))}>
+        <button
+          className="btn"
+          disabled={!ready}
+          onClick={() => {
+            foreman.forgetIdea();
+            onSay(t(lang, "askWaiting"));
+          }}
+        >
           {t(lang, "askWaiting")}
         </button>
         {project !== undefined &&
