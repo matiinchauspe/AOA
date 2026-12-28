@@ -107,15 +107,15 @@ Everything the human and an agent said to each other, opened with its thread, at
 _Avoid_: chat, transcript, thread
 
 **Thread**:
-A session, a pull request or a run that the human can open, in the rail or beside its channel, to read it and answer it. Every live session is one, waiting or not; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
+A session, a pull request or a run that the human can open, in the rail or beside its channel, to read it and answer it. Every live session is one, waiting or not; so is an agent the foreman trained, only to read until its session appears and the thread becomes that session's; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
 _Avoid_: conversation
 
 **Channel**:
-A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea since its server started, and the threads with no project. Every synced repo has a channel, and so does `yunque`, with or without a workshop.
+A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea or trained through the foreman since its server started, and the threads with no project. Every synced repo has a channel, and so does `yunque`, with or without a workshop.
 _Avoid_: full view
 
 **Foreman**:
-The one the human talks to about all the agents. He says who waits and who works, opens a channel, passes a message to the agent the human names, and reports when an agent the human wrote to waits again or an answer did not arrive. A message waits 5 seconds before it goes, for the human to stop it, and is then the same as an answer from that agent's thread. An agent stopped at a permission, a question with options or a hold gets none, since a text would reject or answer it: he shows what it asks instead. Told to approve or reject, he only shows the permissions and holds that wait. What is written to him in a project's channel is about that project, unless it names another. He has one chat, shown in the rail while no thread is open and in `# general`, with a box at the foot of every channel. The page keeps it, not aldea's server, so loading it again starts a new one and drops a message still waiting to go.
+The one the human talks to about all the agents. He says who waits and who works, opens a channel, passes a message to the agent the human names, trains an agent for what the human wants done, and reports when an agent the human wrote to waits again, one that thinks something through has its first question, or an answer did not arrive. A message or a training waits 5 seconds before it goes, for the human to stop it. A message is then the same as an answer from that agent's thread. An agent stopped at a permission, a question with options or a hold gets none, since a text would reject or answer it: he shows what it asks instead. Told to approve or reject, he only shows the permissions and holds that wait. What is written to him in a project's channel is about that project, unless it names another; for work with no project he asks which. He has one chat, shown in the rail while no thread is open and in `# general`, with a box at the foot of every channel. The page keeps it, not aldea's server, so loading it again starts a new one and drops what still waits to go.
 _Avoid_: assistant, bot, orchestrator
 
 **Steps**:
@@ -147,5 +147,5 @@ To hand one ticket to a new agent: a claude window opens in the terminal panel, 
 _Avoid_: dispatch, create agent
 
 **Train**:
-To open a new agent in a workshop without choosing its ticket: it takes the first free one or, with none free, waits for you to direct it.
+To open a new agent without choosing its ticket. From a workshop, it takes the first free one or, with none free, waits for the human to direct it. Through the foreman, it carries the human's words as its first message and takes no ticket, even with one free: it acts on a piece of work at once, and thinks something big or new through with the human before it builds anything. That way needs no workshop, and something new needs no project.
 _Avoid_: create agent, spawn
