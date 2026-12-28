@@ -151,7 +151,6 @@ export function App() {
     void terminal.select(apprentice, labelOf(apprentice, village), village.apprentices);
   };
   const nextInQueue = () => {
-    if (queue.full && queue.waiting === 0) queue.openChannel(undefined);
     queue.next();
     showConversation();
   };

@@ -63,6 +63,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
   }, [left]);
   const move = (step: 1 | -1) => setPlace({ id: besides(items, front, step) });
   const step = (by: 1 | -1) => {
+    if (inQueue(items).length === 0) setChannel(undefined);
     if (open) return move(by);
     setPlace({ id: besides(items, undefined, by) });
     setOpen(true);

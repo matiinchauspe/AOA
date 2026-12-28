@@ -1739,6 +1739,17 @@ describe("the foreman", () => {
     expect([queue.open, front(), bodies().length]).toEqual([true, undefined, 1]);
   });
 
+  for (const key of ["n", "k"])
+    test(`with nobody waiting, ${key} goes from a project's channel to him in general`, async () => {
+      answer = { ...HOMED, items: [item("busy", { state: "working", why: undefined })], waiting: 0 };
+      await render(<Rail />);
+      await act(async () => queue.openChannel("forja"));
+      await act(async () => queue.show("busy"));
+      await press(key);
+      expect([queue.full, queue.channel, front()]).toEqual([true, undefined, undefined]);
+      expect(bodies()).toEqual([`${t("en", "briefNone", { where: "" })}${t("en", "briefWorksOne")}.`]);
+    });
+
   test("a card opens its thread there or in its channel, and the way back leads to him", async () => {
     await render(<Rail />);
     await clickOn(t("en", "openThread"));
