@@ -5,7 +5,7 @@ import { PullButtons } from "../pulls/PullButtons";
 import { OptionButtons } from "./OptionButtons";
 import { PermissionButtons } from "./PermissionButtons";
 import { useSeen } from "./useSeen";
-import { askedOf, posedOf, takesText, type Reply } from "./useReply";
+import { askedOf, heldOf, posedOf, takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
 const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone", prompt: "replyPrompt", changed: "replyChanged", untold: "replyUntold", unfinished: "replyUnfinished" } as const;
@@ -14,6 +14,7 @@ const ELSEWHERE: Record<SessionItem["runs"], Key> = { here: "answerInTerminal", 
 const WORDS = {
   pull: ["commentPlaceholder", "sendReply", "commentHint"],
   permission: ["rejectPlaceholder", "rejectSend", "permissionHint"],
+  hold: ["rejectPlaceholder", "rejectSend", "holdHint"],
   question: ["answerPlaceholder", "sendReply", "answerHint"],
   choices: ["answerPlaceholder", "sendReply", "answerManyHint"],
   run: ["replyPlaceholder", "sendReply", "runHint"],
@@ -22,29 +23,41 @@ const WORDS = {
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
   const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
+  const hold = heldOf(item);
   const asked = askedOf(item);
   const posed = posedOf(item);
-  const seen = useSeen(asked?.call ?? posed?.call ?? item.id);
-  if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}</p>;
+  const seen = useSeen(hold?.id ?? asked?.call ?? posed?.call ?? item.id);
+  const last = reply.sendingOf(item.id);
+  const over = typeof last === "object" && "over" in last;
+  const sending = over && hold && hold.id !== last.over ? undefined : last;
+  if (item.kind === "session" && !takesText(item))
+    return (
+      <p className="reply reply-elsewhere">
+        {t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}
+        {over && (
+          <small role="status" data-failed>
+            {t(lang, "replyOver")}
+          </small>
+        )}
+      </p>
+    );
   if (item.kind === "run" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, "runCloses")}</p>;
   const text = reply.draftOf(item.id);
-  const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";
   const held = busy || !seen;
-  const refused = typeof sending === "object" ? sending.reason : undefined;
   const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
   const kept = text.trim() !== "" && t(lang, "textKept");
   const part = posed?.parts[0];
   const picks = posed && ticked.call === posed.call ? ticked.picks : [];
-  const [placeholder, send, hint] = WORDS[item.kind !== "session" ? item.kind : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
+  const [placeholder, send, hint] = WORDS[item.kind !== "session" ? item.kind : hold ? "hold" : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
   const failed = sending !== undefined && sending !== "sending" && sending !== "sent";
   return (
     <div className="reply">
       <div className="reply-quick">
         {item.kind === "run" ? null : item.kind === "pull" ? (
           <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={held} lang={lang} onAct={(action) => reply.act(item, action)} />
-        ) : asked ? (
-          <PermissionButtons key={asked.call} busy={held} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
+        ) : hold || asked ? (
+          <PermissionButtons key={hold?.id ?? asked?.call} busy={held} lang={lang} onDecide={(decision) => void reply.decide(item, decision)} />
         ) : posed && part ? (
           <OptionButtons
             key={posed.call}
@@ -69,8 +82,8 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           rows={2}
           value={text}
           placeholder={t(lang, placeholder)}
-          aria-label={t(lang, asked || posed ? placeholder : "yourReply")}
-          onChange={(event) => reply.write(item.id, event.target.value)}
+          aria-label={t(lang, hold || asked || posed ? placeholder : "yourReply")}
+          onChange={(event) => reply.write(item, event.target.value)}
           onKeyDown={(event) => {
             // Enter and Escape belong to the keyboard's own menu of accents or characters here.
             if (event.nativeEvent.isComposing) return;
@@ -86,7 +99,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
       </div>
       <small role="status" data-failed={failed || returned || undefined}>
         {typeof sending === "object"
-          ? [t(lang, "actionFailed"), refused, kept].filter(Boolean).join(" ")
+          ? ("over" in sending ? [t(lang, "replyOver"), kept] : [t(lang, "actionFailed"), sending.reason, kept]).filter(Boolean).join(" ")
           : returned
             ? [t(lang, "notArrived"), kept].filter(Boolean).join(" ")
             : sending === undefined || sending === "sending"

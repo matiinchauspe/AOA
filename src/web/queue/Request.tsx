@@ -1,11 +1,11 @@
 import { t, type Lang } from "../../i18n";
-import type { Permission } from "../../model/permission";
+import type { Asked } from "../../model/permission";
 
 /** Whole and never folded: he must not approve what he did not see. */
-export function Request({ permission: { tool, command, details }, lang }: { permission: Permission; lang: Lang }) {
+export function Request({ asked: { tool, command, details, detailsUnknown }, held, lang }: { asked: Asked & { detailsUnknown?: true }; held?: boolean; lang: Lang }) {
   return (
     <section className="request">
-      <h3>{t(lang, "permissionAsks", { tool })}</h3>
+      <h3>{t(lang, held ? "holdAsks" : "permissionAsks", { tool })}</h3>
       {command !== undefined && <pre>{command}</pre>}
       {details.map(({ name, text }) => (
         <div key={name}>
@@ -13,6 +13,7 @@ export function Request({ permission: { tool, command, details }, lang }: { perm
           <pre>{text}</pre>
         </div>
       ))}
+      {detailsUnknown && <p>{t(lang, "holdUnseen")}</p>}
     </section>
   );
 }

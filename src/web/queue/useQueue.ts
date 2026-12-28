@@ -110,6 +110,10 @@ export function useQueue(village: Village | undefined) {
     },
     previous: () => move(-1),
     refresh: () => void read(),
+    /** Keeps the item in front there once it stops waiting. */
+    stay(item: QueueItem) {
+      if (front?.id === item.id && !place.picked) setPlace({ id: item.id, picked: true });
+    },
     answered(item: QueueItem) {
       if (later.includes(item.key)) setLater(later.filter((key) => key !== item.key));
       if (item.state === "waiting" && front?.id === item.id) {

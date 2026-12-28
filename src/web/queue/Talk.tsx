@@ -15,7 +15,7 @@ interface Props {
   name: string;
   /** Lifted out because it often closes a long message. */
   question?: string;
-  asks?: Pick<SessionItem, "permission" | "question">;
+  asks?: Pick<SessionItem, "hold" | "permission" | "question">;
   now: number;
   lang: Lang;
 }
@@ -73,7 +73,8 @@ export function Talk({ agent, name, question, asks, now, lang }: Props) {
   // Beside a new message the question belongs to that message, not to the one the talk opened on.
   const leads = question !== undefined && !expanded && shown.length < 2;
 
-  const prompt = asks?.permission ? <Request permission={asks.permission} lang={lang} /> : asks?.question && <Posed question={asks.question} />;
+  const asked = asks?.hold ?? asks?.permission;
+  const prompt = asked ? <Request asked={asked} held={asks?.hold !== undefined} lang={lang} /> : asks?.question && <Posed question={asks.question} />;
   const work = prompt ? thread?.done : thread?.doing;
 
   const toggle = async () => {

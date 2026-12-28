@@ -33,8 +33,9 @@ const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
 
 function titleOf(item: QueueItem, name: string, lang: Lang): string {
   if (item.kind !== "session") return name;
-  const { permission, question, talk, why } = item;
-  if (permission) return permission.command === undefined ? t(lang, "permissionAsks", { tool: permission.tool }) : t(lang, "permissionRuns", { command: permission.command.slice(0, 200) });
+  const { hold, permission, question, talk, why } = item;
+  const asked = hold ?? permission;
+  if (asked) return asked.command === undefined ? t(lang, hold ? "holdAsks" : "permissionAsks", { tool: asked.tool }) : t(lang, "permissionRuns", { command: asked.command.slice(0, 200) });
   if (question) return plain(question.parts[0]!.question);
   if (!talk?.ok) return name;
   return plain((why && talk.question) ?? talk.request?.text.trim().split("\n")[0] ?? "") || name;

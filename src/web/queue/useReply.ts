@@ -8,17 +8,18 @@ const SENT_MS = 4_000;
 
 const REFUSALS = ["gone", "prompt", "changed", "untold", "unfinished"] as const;
 
-type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string };
+type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string } | { over: string };
 type Sending = "sending" | "sent" | Failure;
 type Outcome = { failure: Failure } | { at?: number };
 
 export type Decision = "approve" | "reject";
 
-async function post(url: string, order: object): Promise<Outcome> {
+async function post(url: string, order: object, hold?: string): Promise<Outcome> {
   try {
     const response = await fetch(url, { method: "POST", body: JSON.stringify(order) });
     const body = (await response.json().catch(() => undefined)) as { error?: unknown; at?: number } | undefined;
     if (response.ok) return { at: body?.at };
+    if (hold !== undefined && body?.error === "over") return { failure: { over: hold } };
     return { failure: REFUSALS.find((refusal) => refusal === body?.error) ?? "failed" };
   } catch {
     return { failure: "failed" };
@@ -28,6 +29,8 @@ async function post(url: string, order: object): Promise<Outcome> {
 const toAgent = (agent: string, said: { text: string } | { call: string; picks: readonly number[]; text?: string } | { call: string; answer: Decision; text?: string }) =>
   post("/api/answer", { agent, ...said });
 
+const toHold = (hold: string, said: { answer: Decision; text?: string }) => post("/api/hold", { hold, ...said }, hold);
+
 const toRun = ({ folder, ticket, stamp }: RunItem, text: string) => post("/api/run", { folder, ticket, stamp, text });
 
 async function toPull({ project, pull: { number } }: PullItem, order: { action: PullAction } | { action: "comment"; text: string }): Promise<Outcome> {
@@ -35,16 +38,18 @@ async function toPull({ project, pull: { number } }: PullItem, order: { action: 
   return reason === undefined ? {} : { failure: { reason } };
 }
 
+export const heldOf = (item: QueueItem) => (item.kind === "session" ? item.hold : undefined);
+
 export const askedOf = (item: QueueItem) => (item.kind === "session" && item.permission?.answerable ? item.permission : undefined);
 
 export const posedOf = (item: QueueItem) => (item.kind === "session" && item.question?.answerable ? item.question : undefined);
 
 export const takesText = (item: QueueItem) =>
-  item.kind === "pull" || (item.kind === "run" ? item.parked !== undefined : item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined || posedOf(item) !== undefined));
+  item.kind === "pull" || heldOf(item) !== undefined || (item.kind === "run" ? item.parked !== undefined : item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined || posedOf(item) !== undefined));
 
 export type Reply = ReturnType<typeof useReply>;
 
-export function useReply(queue: { items: readonly QueueItem[]; answered(item: QueueItem): void; refresh(): void }) {
+export function useReply(queue: { items: readonly QueueItem[]; answered(item: QueueItem): void; stay(item: QueueItem): void; refresh(): void }) {
   const [replies, setReplies] = useState(loadReplies);
   const [sendings, setSendings] = useState<Record<string, Sending | undefined>>({});
   const box = useRef<HTMLTextAreaElement>(null);
@@ -69,6 +74,7 @@ export function useReply(queue: { items: readonly QueueItem[]; answered(item: Qu
     onTheWay.current.delete(item.id);
     if ("failure" in outcome) {
       mark(item.id, outcome.failure);
+      if (typeof outcome.failure === "object" && "over" in outcome.failure) latest.current.stay(item);
       latest.current.refresh();
       return;
     }
@@ -87,19 +93,27 @@ export function useReply(queue: { items: readonly QueueItem[]; answered(item: Qu
     box,
     draftOf: (id: string) => replies[id]?.draft ?? "",
     sendingOf: (id: string) => sendings[id],
-    write(id: string, text: string) {
+    write(item: QueueItem, text: string) {
+      const { id } = item;
+      // A hold can lapse at any moment, and the next item must not take the place of the one he is writing to.
+      if (heldOf(item)) latest.current.stay(item);
       keep(id, (kept) => ({ ...kept, draft: text }));
       setSendings((all) => (all[id] === "sending" ? all : { ...all, [id]: undefined }));
     },
     async send(item: QueueItem, text: string, picks: readonly number[] = []) {
       if (text.trim() === "") return;
+      const hold = heldOf(item);
+      if (hold) return deliver(item, () => toHold(hold.id, { answer: "reject", text }), text);
       const asked = askedOf(item);
       const posed = posedOf(item);
       const said = asked ? { call: asked.call, answer: "reject" as const, text } : posed ? { call: posed.call, picks, text } : { text };
       await deliver(item, () => (item.kind === "pull" ? toPull(item, { action: "comment", text }) : item.kind === "run" ? toRun(item, text) : toAgent(item.id, said)), text);
     },
-    async decide(item: QueueItem, call: string, answer: Decision) {
-      await deliver(item, () => toAgent(item.id, { call, answer }));
+    async decide(item: QueueItem, answer: Decision) {
+      const hold = heldOf(item);
+      const asked = askedOf(item);
+      if (hold) await deliver(item, () => toHold(hold.id, { answer }));
+      else if (asked) await deliver(item, () => toAgent(item.id, { call: asked.call, answer }));
     },
     async pick(item: QueueItem, call: string, picks: readonly number[]) {
       await deliver(item, () => toAgent(item.id, { call, picks }));
