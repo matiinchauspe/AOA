@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Board } from "../model/board";
+import { NO_PROJECT } from "../model/home";
 import { endedRuns, parseMemory, seenRuns, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
 import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
@@ -30,9 +31,6 @@ export interface WorldOptions {
   now?: () => number;
   onChange(message: VillageMessage): void;
 }
-
-/** Tenaza's bucket for a session with no label and no known directory. */
-const NO_PROJECT = "(sin proyecto)";
 
 function readText(file: string): string | undefined {
   try {

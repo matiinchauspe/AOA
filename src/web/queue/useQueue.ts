@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Queue, QueueItem, SessionItem } from "../../model/queue";
+import { isQueued, type Queue, type QueueItem, type SessionItem } from "../../model/queue";
 import type { Village } from "../../model/village";
-import { besides, frontOf, inQueue, isQueued, type Place } from "./place";
+import { besides, frontOf, inQueue, type Place } from "./place";
 
 /** The transcript can grow with no board change to announce it. */
 const POLL_MS = 4_000;

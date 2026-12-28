@@ -1,10 +1,9 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { ChecksState } from "../../model/pulls";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import { isQueued, type QueueItem, type SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
 import { Answered } from "./Answered";
 import { Forgotten } from "./Forgotten";
-import { isQueued } from "./place";
 import { PullTalk } from "./PullTalk";
 import { ReplyBox } from "./ReplyBox";
 import { RunTalk } from "./RunTalk";

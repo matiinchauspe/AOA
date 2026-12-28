@@ -128,7 +128,13 @@ describe("a pull request", () => {
     const { front, items } = pulled(from(pr(1, 9)), from(pr(2, 8, { checks: "none" })), from(pr(3, 7, { checks: "fail" })));
     expect(front).toEqual(["pull:aldea#1", "pull:aldea#2", "pull:aldea#3"]);
     expect(items[0]).toMatchObject({ kind: "pull", state: "waiting", asks: false, since: ago(9) });
-    expect(pulled(from(pr(4, 9, { draft: true })), from(pr(5, 9, { checks: "pending", running: true })), from(pr(6, 9, { checks: "fail", running: true }))).items).toEqual([]);
+    expect(pulled(from(pr(4, 9, { draft: true })), from(pr(5, 9, { draft: true, checks: "pending", running: true }))).items).toEqual([]);
+  });
+
+  test("while its checks run it is listed as working, outside the number", () => {
+    const { items, waiting } = pulled(from(pr(5, 9, { checks: "pending", running: true })), from(pr(6, 9, { checks: "fail", running: true })));
+    expect(items.map(({ id, state }) => [id, state])).toEqual([["pull:aldea#5", "working"], ["pull:aldea#6", "working"]]);
+    expect(waiting).toBe(0);
   });
 
   test("his own comment takes it out, and only what someone else does brings it back", () => {

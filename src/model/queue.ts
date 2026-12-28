@@ -232,10 +232,10 @@ function pullItems({ pulls, now }: QueueSources): PullItem[] {
   const once = [...new Map(pulls.toReversed().map((source) => [source.pull.url, source])).values()].toReversed();
   return once.flatMap(({ project, hasFragua, pull, actedAt }) => {
     const { moved, his } = lastMoves(pull, actedAt);
-    if (pull.draft || pull.running || (his !== undefined && (moved === undefined || his >= moved))) return [];
+    if (pull.draft || (!pull.running && his !== undefined && (moved === undefined || his >= moved))) return [];
     const id = `pull:${project}#${pull.number}`;
     const since = moved === undefined ? undefined : new Date(moved).toISOString();
-    return [{ kind: "pull", id, key: `${id}@${since ?? ""}`, project, state: "waiting", asks: false, ...(since !== undefined && { since }), ...forgottenAt(moved, now), pull, hasFragua }];
+    return [{ kind: "pull", id, key: `${id}@${since ?? ""}`, project, state: pull.running ? "working" : "waiting", asks: false, ...(since !== undefined && { since }), ...(!pull.running && forgottenAt(moved, now)), pull, hasFragua }];
   });
 }
 
@@ -267,6 +267,8 @@ function runItems({ runs, now }: QueueSources): RunItem[] {
     ];
   });
 }
+
+export const isQueued = (item: QueueItem) => item.state === "waiting" && !item.forgotten;
 
 export function buildQueue(sources: QueueSources): Queue {
   const live = new Map(sources.board.sessions.filter((s) => s.endedAt === undefined).map((s) => [s.id, s]));

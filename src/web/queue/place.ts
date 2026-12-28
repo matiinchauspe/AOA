@@ -1,11 +1,9 @@
-import type { QueueItem } from "../../model/queue";
+import { isQueued, type QueueItem } from "../../model/queue";
 
 export interface Place {
   id?: string;
   picked?: boolean;
 }
-
-export const isQueued = (item: QueueItem) => item.state === "waiting" && !item.forgotten;
 
 export const inQueue = (items: readonly QueueItem[]) => items.filter(isQueued);
 
