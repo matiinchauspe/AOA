@@ -129,9 +129,11 @@ const inTopBar = async (page: Page) => {
   return undefined;
 };
 
-async function inStrip(page: Page) {
+async function inStrip(page: Page, { names }: People) {
   const button = page.locator(".numbers-row button:not([aria-current])").nth(2);
-  const name = (await button.getAttribute("title"))!.split(" · ")[0]!;
+  const title = (await button.getAttribute("title"))!;
+  // A twin's own name holds the separator, as "Gina · demo" does.
+  const name = [...names].filter((each) => title.startsWith(`${each} · `)).sort((a, b) => b.length - a.length)[0] ?? title.split(" · ")[0]!;
   await button.click();
   return name;
 }
@@ -154,7 +156,7 @@ const CASES: Case[] = [
   ...(["open", "closed", "workshop"] as const).map((start): Case => ({ from: "top bar", start, pick: inTopBar, unloaded: true })),
 ];
 
-async function putIn(page: Page, start: Start) {
+async function putIn(page: Page, start: Start, people: People) {
   if (start === "closed") {
     await page.keyboard.press("Escape");
     await page.locator(".rail").waitFor({ state: "detached" });
@@ -165,7 +167,7 @@ async function putIn(page: Page, start: Start) {
   }
   if (start === "terminal") {
     // Whoever waits first may be a pull request or a run, which have no terminal.
-    await inStrip(page);
+    await inStrip(page, people);
     await page.getByRole("button", { name: "Terminal", exact: true }).click();
     await page.locator(".rail .agent-head").waitFor();
   }
@@ -185,7 +187,7 @@ async function run(browser: Browser, { from, start, pick, unloaded }: Case, peop
   await page.addInitScript(record);
   await page.goto(URL_BASE);
   await page.locator(".queue-head").waitFor();
-  await putIn(page, start);
+  await putIn(page, start, people);
   await page.waitForTimeout(500 + 2 * LATE);
 
   await page.evaluate(() => (window as unknown as { watch(): void }).watch());
