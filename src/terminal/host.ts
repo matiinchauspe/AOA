@@ -68,7 +68,7 @@ export interface TerminalHost {
    * resolving does not mean the program took it.
    */
   send(windowId: string, pane: string, text: string): Promise<void>;
-  /** Presses one key, and rejects as `send` does. */
+  /** Rejects as `send` does. */
   press(windowId: string, pane: string, key: AgentKey): Promise<void>;
   /** What the program shows now, even if the human scrolled back. Rejects when the pane is not in that window. */
   screen(windowId: string, pane: string): Promise<string>;

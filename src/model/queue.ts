@@ -43,7 +43,7 @@ export interface PermissionAnswer {
 
 export type Sent = { at: number } & ({ wait: string; permission?: PermissionAnswer } | { place: number; taken?: true });
 
-/** An agent's screen: the call its prompt asks for, or `clear` when it shows no prompt. Neither is a screen aldea cannot read. */
+/** With neither, aldea cannot tell what the screen shows. */
 export interface ScreenRead {
   call?: Call;
   clear?: boolean;
@@ -78,7 +78,6 @@ export interface QueueSources {
   windows: readonly TerminalWindow[];
   later: readonly string[];
   sent: ReadonlyMap<SessionItem["id"], Sent>;
-  /** Only the sessions whose screen was read. */
   screens?: ReadonlyMap<SessionItem["id"], ScreenRead>;
   now: number;
 }

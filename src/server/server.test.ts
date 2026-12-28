@@ -1095,7 +1095,6 @@ describe("answering a permission", () => {
   const approve = { agent: "s-asks", call: "t2", answer: "approve" };
   const reject = { ...approve, answer: "reject" };
 
-  /** The pane shows the fixture's prompt until a key closes it. */
   async function start({ onKey = () => BOX, more = {} }: { onKey?: (key: string) => string | Promise<string>; more?: object } = {}) {
     const folder = mkdtempSync(join(tmpdir(), "aldea-permission-"));
     cleanup.push(() => rmSync(folder, { recursive: true, force: true }));

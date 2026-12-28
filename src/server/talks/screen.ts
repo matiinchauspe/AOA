@@ -8,7 +8,6 @@ const DASHES = /^╌{10,}\s*$/;
 
 interface Prompt {
   body: readonly string[];
-  /** Everything between the body and the menu. */
   question: string;
   /** A call taller than the pane loses its beginning. */
   cut: boolean;
@@ -53,7 +52,6 @@ function unnumber(body: readonly string[]): string[] {
 interface Change {
   before: string;
   after: string;
-  /** How many untouched lines the screen shows on each side. */
   lead: number;
   trail: number;
 }
@@ -78,7 +76,7 @@ function changeIn(lines: readonly string[]): Change {
   return change;
 }
 
-/** Around each change Claude Code shows this many lines; fewer means the file starts or ends there. */
+/** Claude Code shows this many untouched lines around a change; fewer means the file starts or ends there. */
 const AROUND = 3;
 
 function sameOverwrite({ body, cut }: Prompt, content: string): boolean {
@@ -114,7 +112,7 @@ function stringsIn(value: unknown): string[] {
   return typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 }
 
-/** Bounded on both sides, so `/etc/hosts` is not found in `/etc/hosts.bak`. */
+/** Whole names only: `/etc/hosts` must not match `/etc/hosts.bak`. */
 function holds(body: string, text: string): boolean {
   const letters = Array.from(squash(text), (letter) => letter.replace(/[\\^$.*+?()[\]{}|/-]/, "\\$&"));
   return new RegExp(`(?<![\\w./-])${letters.join("\\s*")}(?![\\w./-])`).test(body);
@@ -122,7 +120,7 @@ function holds(body: string, text: string): boolean {
 
 const asksFor = ({ question }: Prompt, file: unknown) => holds(question, basename(String(file)));
 
-/** Whether the screen asks for a permission for this very call. A doubt is a no: a key is sent on this answer. */
+/** A doubt is a no: a key is sent on this answer. */
 export function shows(screen: string, { tool, input }: Call): boolean {
   const prompt = promptOn(screen);
   if (prompt === undefined) return false;
@@ -138,7 +136,7 @@ export function shows(screen: string, { tool, input }: Call): boolean {
   return !prompt.cut && texts.length > 0 && texts.every((text) => holds(body.join("\n"), text));
 }
 
-/** Any prompt with a menu, a permission or not: Enter there picks an option. */
+/** Enter picks an option in any menu, a permission or not. */
 export function hasPrompt(screen: string): boolean {
   const lines = screen.split("\n").filter((line) => line.trim() !== "");
   return lines.at(-1)?.includes("esc to cancel") === true && lines.some((line) => /^[\s❯]*1\. /.test(line));

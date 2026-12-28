@@ -30,7 +30,7 @@ async function toPull({ project, pull: { number } }: PullItem, order: { action: 
   return reason === undefined ? {} : { failure: { reason } };
 }
 
-/** The permission he can answer from here: a text to its agent rejects it. */
+/** While there is one, a text to its agent rejects it. */
 export const askedOf = (item: QueueItem) => (item.kind === "session" && item.permission?.answerable ? item.permission : undefined);
 
 export const takesText = (item: QueueItem) => item.kind === "pull" || (item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined));

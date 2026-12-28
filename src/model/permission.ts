@@ -1,7 +1,6 @@
 import type { Call } from "./talk";
 
 export interface Permission {
-  /** The call it is for, so an answer can never reach another one. */
   call: string;
   tool: string;
   command?: string;

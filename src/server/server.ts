@@ -124,7 +124,7 @@ export function startServer(options: ServerOptions) {
     pane: string;
   }
 
-  /** There must be no `await` between the read that built `item` and the record of the answer, or two answers reach two prompts. */
+  /** No `await` before the answer is recorded, or two answers reach two prompts. */
   async function answerPermission(terminals: TerminalHost, { item, window, pane }: Asked, call: string, answer: "approve" | "reject", text: string): Promise<Response> {
     if (!item.permission?.answerable || item.permission.call !== call) return refuse("changed");
     const before = sent.get(item.id);

@@ -89,7 +89,7 @@ interface Reading {
 
 const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], pending: new Map(), started: new Set(), broken: false });
 
-/** Claude Code hands over what a person typed before its own notices, so a dequeue takes his first message while one is waiting. */
+/** What a person typed leaves the queue before any notice, so a dequeue takes his first message. */
 function takeQueued({ queued }: Reading, { operation, content }: Record<string, unknown>): void {
   if (operation === "dequeue") queued.shift();
   const text = typeof content === "string" ? typed(content) : undefined;
