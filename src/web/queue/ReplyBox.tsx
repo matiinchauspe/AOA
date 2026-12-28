@@ -26,7 +26,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const hold = heldOf(item);
   const asked = askedOf(item);
   const posed = posedOf(item);
-  const seen = useSeen(hold?.id ?? asked?.call ?? posed?.call ?? item.id);
+  const seen = useSeen(`${hold?.id ?? asked?.call ?? posed?.call ?? item.id}@${reply.sentOf(item.id)?.from ?? ""}`);
   const last = reply.sendingOf(item.id);
   const over = typeof last === "object" && "over" in last;
   const sending = over && hold && hold.id !== last.over ? undefined : last;
@@ -66,7 +66,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
             busy={held}
             lang={lang}
             onPick={(next) => setTicked({ call: posed.call, picks: next })}
-            onSend={(chosen) => void reply.pick(item, posed.call, chosen)}
+            onSend={(chosen) => void reply.pick(item, chosen)}
           />
         ) : (
           QUICK.map((key) => (

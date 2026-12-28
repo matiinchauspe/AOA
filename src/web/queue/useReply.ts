@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { PullAction } from "../../model/pulls";
 import type { PullItem, QueueItem, RunItem } from "../../model/queue";
+import type { Question } from "../../model/question";
 import { actOnPull } from "../pulls/actOnPull";
-import { loadReplies, saveReplies, settled, type Kept } from "./kept";
+import { broughtBack, loadReplies, saveReplies, settled, type Kept } from "./kept";
 
 const SENT_MS = 4_000;
 
@@ -44,12 +45,14 @@ export const askedOf = (item: QueueItem) => (item.kind === "session" && item.per
 
 export const posedOf = (item: QueueItem) => (item.kind === "session" && item.question?.answerable ? item.question : undefined);
 
+const picked = ({ parts }: Question, picks: readonly number[]) => picks.flatMap((n) => parts[0]?.options[n - 1]?.label ?? []);
+
 export const takesText = (item: QueueItem) =>
   item.kind === "pull" || heldOf(item) !== undefined || (item.kind === "run" ? item.parked !== undefined : item.runs === "here" && (item.why !== "prompt" || askedOf(item) !== undefined || posedOf(item) !== undefined));
 
 export type Reply = ReturnType<typeof useReply>;
 
-export function useReply(queue: { items: readonly QueueItem[]; answered(item: QueueItem): void; stay(item: QueueItem): void; refresh(): void }) {
+export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem; answered(item: QueueItem, goesOn: boolean): void; stay(item: QueueItem): void; refresh(): void }) {
   const [replies, setReplies] = useState(loadReplies);
   const [sendings, setSendings] = useState<Record<string, Sending | undefined>>({});
   const box = useRef<HTMLTextAreaElement>(null);
@@ -65,61 +68,75 @@ export function useReply(queue: { items: readonly QueueItem[]; answered(item: Qu
   const keep = (id: string, change: (kept: Kept) => Kept) => setReplies((all) => ({ ...all, [id]: change(all[id] ?? { draft: "" }) }));
   const mark = (id: string, sending?: Sending) => setSendings((all) => ({ ...all, [id]: sending }));
 
-  async function deliver(item: QueueItem, go: () => Promise<Outcome>, text?: string): Promise<void> {
+  async function deliver(item: QueueItem, go: () => Promise<Outcome>, { said, text, goesOn = false }: { said?: string; text?: string; goesOn?: boolean }): Promise<void> {
     if (onTheWay.current.has(item.id)) return;
     onTheWay.current.add(item.id);
     mark(item.id, "sending");
-    box.current?.blur();
+    const from = Date.now();
+    const before = replies[item.id];
+    const typed = text !== undefined && before?.draft === text;
+    keep(item.id, (kept) => ({ draft: typed ? "" : kept.draft, sent: said === undefined ? kept.sent : { said, text, from } }));
+    if (!goesOn) {
+      latest.current.stay(item);
+      box.current?.focus();
+    }
     const outcome = await go();
     onTheWay.current.delete(item.id);
     if ("failure" in outcome) {
+      keep(item.id, ({ draft }) => ({ draft: typed ? broughtBack(draft, text) : draft, sent: before?.sent }));
       mark(item.id, outcome.failure);
       if (typeof outcome.failure === "object" && "over" in outcome.failure) latest.current.stay(item);
       latest.current.refresh();
       return;
     }
-    if (text !== undefined)
-      keep(item.id, ({ draft }) => ({ draft: draft === text ? "" : draft, ...(outcome.at !== undefined && { sent: { text, at: outcome.at } }) }));
+    if (said !== undefined) keep(item.id, ({ draft }) => ({ draft, sent: { said, text, from, at: outcome.at ?? from } }));
     mark(item.id, "sent");
     const timer = setTimeout(() => {
       timers.current.delete(timer);
       setSendings((all) => (all[item.id] === "sent" ? { ...all, [item.id]: undefined } : all));
     }, SENT_MS);
     timers.current.add(timer);
-    latest.current.answered(item);
+    // Or J and K, which move him on, would be typed into the next one's box.
+    if (goesOn && latest.current.front?.id === item.id) box.current?.blur();
+    latest.current.answered(item, goesOn);
   }
 
   return {
     box,
     draftOf: (id: string) => replies[id]?.draft ?? "",
+    sentOf: (id: string) => replies[id]?.sent,
     sendingOf: (id: string) => sendings[id],
     write(item: QueueItem, text: string) {
       const { id } = item;
-      // A hold can lapse at any moment, and the next item must not take the place of the one he is writing to.
-      if (heldOf(item)) latest.current.stay(item);
+      // Whoever starts waiting may sort first, and this one can stop waiting at any moment.
+      latest.current.stay(item);
       keep(id, (kept) => ({ ...kept, draft: text }));
       setSendings((all) => (all[id] === "sending" ? all : { ...all, [id]: undefined }));
     },
     async send(item: QueueItem, text: string, picks: readonly number[] = []) {
       if (text.trim() === "") return;
       const hold = heldOf(item);
-      if (hold) return deliver(item, () => toHold(hold.id, { answer: "reject", text }), text);
+      if (hold) return deliver(item, () => toHold(hold.id, { answer: "reject", text }), { said: text, text });
+      if (item.kind === "pull") return deliver(item, () => toPull(item, { action: "comment", text }), { said: text, text });
+      if (item.kind === "run") return deliver(item, () => toRun(item, text), { text, goesOn: true });
       const asked = askedOf(item);
+      if (asked) return deliver(item, () => toAgent(item.id, { call: asked.call, answer: "reject", text }), { said: text, text });
       const posed = posedOf(item);
-      const said = asked ? { call: asked.call, answer: "reject" as const, text } : posed ? { call: posed.call, picks, text } : { text };
-      await deliver(item, () => (item.kind === "pull" ? toPull(item, { action: "comment", text }) : item.kind === "run" ? toRun(item, text) : toAgent(item.id, said)), text);
+      if (posed) return deliver(item, () => toAgent(item.id, { call: posed.call, picks, text }), { said: [...picked(posed, picks), text].join("\n"), text });
+      await deliver(item, () => toAgent(item.id, { text }), { said: text, text });
     },
     async decide(item: QueueItem, answer: Decision) {
       const hold = heldOf(item);
       const asked = askedOf(item);
-      if (hold) await deliver(item, () => toHold(hold.id, { answer }));
-      else if (asked) await deliver(item, () => toAgent(item.id, { call: asked.call, answer }));
+      if (hold) await deliver(item, () => toHold(hold.id, { answer }), { goesOn: true });
+      else if (asked) await deliver(item, () => toAgent(item.id, { call: asked.call, answer }), { goesOn: true });
     },
-    async pick(item: QueueItem, call: string, picks: readonly number[]) {
-      await deliver(item, () => toAgent(item.id, { call, picks }));
+    async pick(item: QueueItem, picks: readonly number[]) {
+      const posed = posedOf(item);
+      if (posed) await deliver(item, () => toAgent(item.id, { call: posed.call, picks }), { said: picked(posed, picks).join("\n") });
     },
     async act(item: PullItem, action: PullAction) {
-      await deliver(item, () => toPull(item, { action }));
+      await deliver(item, () => toPull(item, { action }), { goesOn: true });
     },
   };
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Home } from "../../model/home";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { inProject, threadGroups, type Chosen, type HomedQueue } from "../../model/threads";
 import type { Village } from "../../model/village";
@@ -13,6 +14,7 @@ export function useQueue(village: Village | undefined) {
   const [full, setFull] = useState(false);
   const [chosen, setChosen] = useState<Chosen>();
   const [place, setPlace] = useState<Place>({});
+  const [aside, setAside] = useState<{ item: QueueItem; home?: Home }>();
   const asked = useRef(0);
   const shown = useRef(0);
   const up = village !== undefined;
@@ -43,9 +45,11 @@ export function useQueue(village: Village | undefined) {
   }, [up, read]);
 
   const items = queue?.items ?? [];
-  const homes = queue?.homes ?? {};
+  // GitHub's list drops a pull request once his word is the last, and he is still reading it.
+  const kept = aside && picked === aside.item.id && !items.some(({ id }) => id === picked) ? aside : undefined;
+  const homes = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }) };
   const shownItems = inProject(items, homes, chosen);
-  const front = frontOf(shownItems, place) ?? (chosen && shownItems[0]);
+  const front = (kept && inProject([kept.item], homes, chosen)[0]) ?? frontOf(shownItems, place) ?? (chosen && shownItems[0]);
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
@@ -53,6 +57,11 @@ export function useQueue(village: Village | undefined) {
     const stays = inQueue(shownItems).some(({ id }) => id !== front?.id);
     if (!stays) setChosen(undefined);
     setPlace({ id: besides(stays ? shownItems : items, front, step) });
+  };
+  const step = (by: 1 | -1) => {
+    if (open) return move(by);
+    setPlace({ id: besides(items, undefined, by) });
+    setOpen(true);
   };
   /** Whoever starts waiting meanwhile may sort first, and coming back must not land on them. */
   const hold = () => {
@@ -66,7 +75,7 @@ export function useQueue(village: Village | undefined) {
 
   return {
     ready: queue !== undefined,
-    waiting: queue?.waiting ?? 0,
+    waiting: inQueue(items).length,
     items,
     projects: queue?.projects ?? [],
     homes,
@@ -101,20 +110,17 @@ export function useQueue(village: Village | undefined) {
       closeFull();
       setOpen(false);
     },
-    next() {
-      if (open) move(1);
-      else setOpen(true);
-    },
-    previous: () => move(-1),
+    next: () => step(1),
+    previous: () => step(-1),
     refresh: () => void read(),
     stay(item: QueueItem) {
       if (front?.id === item.id && !place.picked) setPlace({ id: item.id, picked: true });
     },
-    answered(item: QueueItem) {
-      if (item.state === "waiting" && front?.id === item.id) {
-        const isLast = inQueue(shownItems).every(({ id }) => id === item.id);
-        if (isLast && item.kind === "session") setPlace({ id: item.id, picked: true });
-        else move(1);
+    answered(item: QueueItem, goesOn: boolean) {
+      if (front?.id === item.id) {
+        if (goesOn) move(1);
+        else setPlace({ id: item.id, picked: true });
+        if (!goesOn && item.kind === "pull") setAside({ item: { ...item, state: "working" }, home: homes[item.id] });
       }
       void read();
     },

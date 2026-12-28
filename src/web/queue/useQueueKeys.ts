@@ -12,16 +12,17 @@ export interface QueueMoves {
 const AWAKE = "?";
 
 /** Listens before the village does, whose own listeners sit on the same window and would otherwise answer too. */
-export function useQueueKeys(open: boolean, moves: QueueMoves) {
+export function useQueueKeys(up: boolean, open: boolean, moves: QueueMoves) {
   const latest = useRef(moves);
   latest.current = moves;
   useEffect(() => {
-    if (!open) return;
+    if (!up) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key.length !== 1 || event.key === AWAKE) return;
-      event.stopImmediatePropagation();
       const key = event.key.toLowerCase();
+      if (!open && key !== "j" && key !== "k") return;
+      event.stopImmediatePropagation();
       if (key === "j" || key === "n") latest.current.next();
       if (key === "k") latest.current.previous();
       if (key === "v" && !event.repeat) latest.current.toggleFull();
@@ -33,5 +34,5 @@ export function useQueueKeys(open: boolean, moves: QueueMoves) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
+  }, [up, open]);
 }

@@ -147,7 +147,7 @@ const render = (node: ReactNode) => act(async () => root.render(node));
 function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: Lang }) {
   queue = modules.useQueue(village);
   reply = modules.useReply(queue);
-  modules.useQueueKeys(queue.open, { ...queue, reply: () => reply.box.current?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
+  modules.useQueueKeys(true, queue.open, { ...queue, reply: () => reply.box.current?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
   const whoOf = ({ id }: QueueItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", deduced: queue.homes[id]?.deduced });
   if (queue.full)
     return (
@@ -197,7 +197,7 @@ async function press(key: string, more: { target?: Element; metaKey?: boolean; s
   return heard;
 }
 
-const front = () => host.querySelector("h2")?.firstChild?.nextSibling?.textContent;
+const front = () => (host.querySelector(".queue-head") ? queue.front?.id : undefined);
 
 describe("the queue's keys", () => {
   test("J and K move through the queue", async () => {
@@ -217,12 +217,11 @@ describe("the queue's keys", () => {
     expect(await press("?")).toBe(true);
   });
 
-  test("a closed queue leaves every key to the village", async () => {
+  test("a closed queue leaves to the village every key but the ones that open it", async () => {
     await render(<Rail />);
     await act(async () => queue.close());
-    expect(await press("r")).toBe(true);
-    expect(await press("j")).toBe(true);
-    expect(front()).toBe("a");
+    for (const key of ["r", "v", "n"]) expect(await press(key)).toBe(true);
+    expect(queue.open).toBe(false);
   });
 
   test("typing and the browser's own shortcuts move nothing", async () => {
@@ -234,24 +233,36 @@ describe("the queue's keys", () => {
 });
 
 describe("a closed queue", () => {
-  test("reopens on the agent that was in front, and only then moves on", async () => {
+  test("opens on the first one that waits, then goes on and round again", async () => {
     await render(<Rail />);
     await press("j");
     await act(async () => queue.close());
     await act(async () => queue.next());
-    expect(queue.open).toBe(true);
-    expect(front()).toBe("b");
-    await act(async () => queue.next());
-    expect(front()).toBe("c");
+    expect([queue.open, front()]).toEqual([true, "a"]);
+    const seen: (string | undefined)[] = [];
+    for (let n = 0; n < 3; n++) {
+      await act(async () => queue.next());
+      seen.push(front());
+    }
+    expect(seen).toEqual(["b", "c", "a"]);
   });
 
-  test("reopens on that agent though another now sorts first", async () => {
+  test("opens on the one that sorts first by now", async () => {
     await render(<Rail />);
     await act(async () => queue.close());
     answer = { items: [item("new"), item("a"), item("b")], waiting: 3 };
     await render(<Rail village={{ ...VILLAGE }} />);
     await act(async () => queue.next());
-    expect(front()).toBe("a");
+    expect(front()).toBe("new");
+  });
+
+  test("J opens it on the first and K on the last", async () => {
+    await render(<Rail />);
+    for (const [key, id] of [["j", "a"], ["k", "c"]] as const) {
+      await act(async () => queue.close());
+      expect(await press(key)).toBe(false);
+      expect([queue.open, front()]).toEqual([true, id]);
+    }
   });
 });
 
@@ -397,24 +408,48 @@ const line = () => host.querySelector(".queue-answered")?.textContent ?? undefin
 const waits = (...ids: string[]): Queue => ({ items: ids.map((id) => item(id)), waiting: ids.length });
 
 describe("answering", () => {
-  test("Enter sends the text and brings the next item, with the number already down", async () => {
+  test("Enter sends the text and stays in the thread, with the number already down and the box ready for more", async () => {
     await render(<Rail />);
     await type("Dale,\nseguí");
-    answer = waits("b", "c");
+    answer = { items: [item("b"), item("c"), item("a", WORKS)], waiting: 2 };
     await press("Enter", { target: box()! });
     expect(answers).toEqual([{ agent: "a", text: "Dale,\nseguí" }]);
-    expect(front()).toBe("b");
+    expect(front()).toBe("a");
     expect(queue.waiting).toBe(2);
     expect(box()!.value).toBe("");
+    expect(document.activeElement).toBe(box());
+  });
+
+  test("the thread he answered stays though it left the queue before the server answered him", async () => {
+    let arrive = (_: Response) => {};
+    onAnswer = () => new Promise((resolve) => (arrive = resolve));
+    await render(<Rail />);
+    await look();
+    await click("quickGoOn");
+    answer = { items: [item("new"), item("b"), item("a", WORKS)], waiting: 2 };
+    await beat();
+    expect(front()).toBe("a");
+    await act(async () => arrive(Response.json({ ok: true })));
+    expect(front()).toBe("a");
+  });
+
+  test("whoever sorts first meanwhile does not take the thread he is writing in", async () => {
+    await render(<Rail />);
+    await type("Da");
+    answer = { items: [item("new", { asks: true }), item("a"), item("b")], waiting: 3 };
+    await beat();
+    expect([front(), box()!.value]).toEqual(["a", "Da"]);
   });
 
   for (const lang of ["en", "es"] as const)
-    test(`after an answer the next item is in front and a line in ${lang} follows the agent he answered`, async () => {
+    test(`once he moves on, a line in ${lang} follows the agent he answered`, async () => {
       await render(<Rail lang={lang} />);
       expect(line()).toBeUndefined();
       await type("Dale");
       answer = { items: [item("b"), item("c"), item("a", { ...WORKS, sent: { at: 1, state: "sent" } })], waiting: 2 };
       await press("Enter", { target: box()! });
+      expect(line()).toBeUndefined();
+      await press("j");
       expect(front()).toBe("b");
       const steps = [
         [{ ...WORKS, sent: { at: 1, state: "sent" } }, "answerSent"],
@@ -492,9 +527,42 @@ describe("answering", () => {
     await look();
     await click("quickGoOn");
     expect(answers).toEqual([{ agent: "a", text: t("en", "quickGoOn") }]);
-    expect(front()).toBe("b");
-    await act(async () => queue.go("a"));
+    expect(front()).toBe("a");
+    expect(document.activeElement).toBe(box());
     expect(box()!.value).toBe("half a thought");
+  });
+
+  test("a second click on a quick reply does not send it again", async () => {
+    await render(<Rail />);
+    await look();
+    await click("quickGoOn");
+    await click("quickGoOn");
+    expect(answers).toHaveLength(1);
+    await look();
+    await click("quickGoOn");
+    expect(answers).toHaveLength(2);
+  });
+
+  test("the box empties at once, and a text that fails comes back over what he wrote meanwhile", async () => {
+    let arrive = (_: Response) => {};
+    onAnswer = () => new Promise((resolve) => (arrive = resolve));
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    expect(box()!.value).toBe("");
+    await type("and the docs");
+    await act(async () => arrive(new Response(null, { status: 502 })));
+    expect(box()!.value).toBe("Dale\nand the docs");
+  });
+
+  test("a text still on its way when the page is gone is back in the box", async () => {
+    onAnswer = () => new Promise(() => {});
+    await render(<Rail />);
+    await type("Dale");
+    await press("Enter", { target: box()! });
+    await render(null);
+    await render(<Rail />);
+    expect(box()!.value).toBe("Dale");
   });
 
   test("each agent keeps its own draft", async () => {
@@ -766,10 +834,11 @@ describe("a permission", () => {
     expect(answers).toHaveLength(1);
   });
 
-  test("a text rejects, whatever it says", async () => {
+  test("a text rejects, whatever it says, and the thread stays", async () => {
     await render(<Rail />);
     await type("1");
     await press("Enter", { target: box()! });
+    expect(front()).toBe("a");
     expect(answers).toEqual([{ agent: "a", call: "call-a", answer: "reject", text: "1" }]);
   });
 
@@ -912,27 +981,26 @@ describe("a question with options", () => {
       expect(button("quickGoOn", lang)).toBeUndefined();
     });
 
-  test("one click answers with its number, and a second one does not reach the next question", async () => {
+  test("one click answers with its number and the thread stays, where a second one does not reach the next question", async () => {
     await render(<Rail />);
     await look();
+    answer = { items: [poses("a", { question: { call: "next", parts: [GATE], answerable: true } }), poses("b")], waiting: 2 };
     await pick(2);
-    expect(front()).toBe("b");
+    expect(front()).toBe("a");
+    expect(document.activeElement).toBe(box());
     expect(options()[1]!.disabled).toBe(true);
     await pick(2);
     expect(answers).toEqual([{ agent: "a", call: "call-a", picks: [2] }]);
   });
 
-  test("a second click does not reach whoever comes next: an agent that ended its turn, or a pull request", async () => {
-    for (const [next, words] of [[item("b"), "quickGoOn"], [pull(7), "sendToFragua"]] as const) {
-      answers.length = 0;
-      answer = { items: [poses("a"), next], waiting: 2 };
-      await render(<Rail key={next.id} />);
-      await look();
-      await pick(1);
-      expect(button(words)!.disabled).toBe(true);
-      await look();
-      expect(button(words)!.disabled).toBe(false);
-    }
+  test("a second click does not reach what takes the question's place", async () => {
+    await render(<Rail />);
+    await look();
+    answer = { items: [poses("b"), item("a", { state: "working", why: undefined })], waiting: 1 };
+    await pick(1);
+    expect(button("quickGoOn")!.disabled).toBe(true);
+    await look();
+    expect(button("quickGoOn")!.disabled).toBe(false);
   });
 
   test("a text answers something else, though it reads as a number", async () => {
@@ -952,6 +1020,7 @@ describe("a question with options", () => {
     expect(options().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     expect(answers).toEqual([]);
     await act(async () => button("sendPicks")!.click());
+    await press("j", { target: document.body });
     expect(front()).toBe("b");
     expect(options().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
     await look();
@@ -1002,13 +1071,40 @@ describe("a pull request in the queue", () => {
     expect(asked.some((url) => url.startsWith("/api/talk"))).toBe(false);
   });
 
-  test("Enter comments, and brings the next one once GitHub confirms", async () => {
+  test("Enter comments, and the pull request stays in front though it left the list", async () => {
     await render(<Rail />);
     await type("Dale");
     answer = { items: [item("b")], waiting: 1 };
     await press("Enter", { target: box()! });
     expect(orders).toEqual([{ project: "forja", number: 7, action: "comment", text: "Dale" }]);
     expect(answers).toEqual([]);
+    expect([front(), queue.waiting, queue.items.length]).toEqual(["pull:forja#7", 1, 1]);
+    expect(host.querySelector(".queue-head p")!.textContent).toContain(t("en", "notWaiting"));
+    await press("j");
+    expect(front()).toBe("b");
+    await press("k");
+    expect(front()).toBe("b");
+  });
+
+  test("a pull request he commented on is still in front in the full view, but not under another project", async () => {
+    answer = { ...answer, projects: ["aldea", "forja"], homes: { "pull:forja#7": { project: "forja" }, b: { project: "aldea" } } };
+    await render(<Rail />);
+    await type("Dale");
+    answer = { ...answer, items: [item("b")], waiting: 1 };
+    await press("Enter", { target: box()! });
+    await press("v");
+    expect(front()).toBe("pull:forja#7");
+    await act(async () => queue.choose({ project: "forja" }));
+    expect(front()).toBe("pull:forja#7");
+    await act(async () => queue.choose({ project: "aldea" }));
+    expect(front()).toBe("b");
+  });
+
+  test("a merge goes on to the next one", async () => {
+    await render(<Rail />);
+    await look();
+    await click("mergePr");
+    await click("confirmMerge");
     expect(front()).toBe("b");
   });
 
@@ -1088,6 +1184,7 @@ describe("a run in the queue", () => {
     await press("Enter", { target: box()! });
     expect(orders).toEqual([{ folder: "forja", ticket: "f/01", stamp: "abc", text: "Two" }]);
     expect(front()).toBe("b");
+    expect(document.activeElement).not.toBe(box());
   });
 
   test("keeps his text when the log changed meanwhile", async () => {
@@ -1274,6 +1371,6 @@ describe("the full view", () => {
     expect(box()!.value).toBe("Dale");
     await press("Enter", { target: box()! });
     expect(answers).toEqual([{ agent: "a", text: "Dale" }]);
-    expect([full(), front()]).toEqual([true, "b"]);
+    expect([full(), front(), box()!.value]).toEqual([true, "a", ""]);
   });
 });

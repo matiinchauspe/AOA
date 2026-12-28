@@ -154,7 +154,7 @@ export function App() {
     queue.next();
     showConversation();
   };
-  useQueueKeys(queue.open && village !== undefined, {
+  useQueueKeys(village !== undefined, queue.open, {
     next: nextInQueue,
     previous: () => {
       queue.previous();
