@@ -6,8 +6,8 @@ const item = (id: string, state: QueueItem["state"] = "waiting", helpers: string
 const items = [item("a"), item("b"), item("c"), item("busy", "working", ["helper"])];
 
 describe("frontOf", () => {
-  test("is the first of the queue until one is chosen", () => {
-    expect(frontOf(items, {})?.id).toBe("a");
+  test("is nobody until one is chosen, whoever waits", () => {
+    expect(frontOf(items, {})).toBeUndefined();
     expect(frontOf(items, { id: "b" })?.id).toBe("b");
   });
 
@@ -26,7 +26,7 @@ describe("frontOf", () => {
     expect(frontOf(some, { id: "old" })?.id).toBe("a");
     expect(frontOf(some, { id: "old", picked: true })?.id).toBe("old");
     expect(besides(some, some[1], 1)).toBe("a");
-    expect(frontOf(some.slice(1), {})).toBeUndefined();
+    expect(frontOf(some.slice(1), { id: "a" })).toBeUndefined();
   });
 
   test("a subagent is looked at through its parent", () => {
@@ -35,7 +35,7 @@ describe("frontOf", () => {
   });
 
   test("is nothing when nobody waits", () => {
-    expect(frontOf([item("busy", "working")], {})).toBeUndefined();
+    expect(frontOf([item("busy", "working")], { id: "a" })).toBeUndefined();
   });
 });
 

@@ -51,14 +51,16 @@ export function useQueue(village: Village | undefined) {
   const kept = aside && picked === aside.item.id && !items.some(({ id }) => id === picked) ? aside : undefined;
   const homes = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }) };
   const absent = !kept && frontOf(items, place) === undefined ? picked : undefined;
-  const front = channels && place.none ? undefined : (kept?.item ?? frontOf(items, place));
+  const front = kept?.item ?? frontOf(items, place);
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
-  const move = (step: 1 | -1) => {
-    const id = besides(items, front, step);
-    setPlace({ id, none: id === undefined });
-  };
+  const left = queue !== undefined && place.id !== undefined && !place.picked && front === undefined;
+  useEffect(() => {
+    // Or whoever stops next would take the foreman's place.
+    if (left) setPlace({});
+  }, [left]);
+  const move = (step: 1 | -1) => setPlace({ id: besides(items, front, step) });
   const step = (by: 1 | -1) => {
     if (open) return move(by);
     setPlace({ id: besides(items, undefined, by) });
@@ -66,7 +68,7 @@ export function useQueue(village: Village | undefined) {
   };
   /** Whoever starts waiting meanwhile may sort first, and coming back must not land on them. */
   const hold = () => {
-    if (front) setPlace({ ...place, id: front.id, none: false });
+    if (front) setPlace({ ...place, id: front.id });
   };
   const closeFull = () => {
     hold();
@@ -94,16 +96,21 @@ export function useQueue(village: Village | undefined) {
     open,
     full: channels,
     channel,
-    setChannel,
-    openFull() {
-      const shown = open ? (front?.id ?? absent) : undefined;
+    openFull(id?: QueueItem["id"]) {
+      const shown = id ?? (open ? (front?.id ?? absent) : undefined);
       setChannel(shown === undefined ? undefined : homes[shown]?.project);
-      if (shown === undefined) setPlace({ none: true });
+      if (id !== undefined) setPlace({ id, picked: true });
+      else if (shown === undefined) setPlace({});
       else hold();
       setOpen(true);
       setFull(true);
     },
-    closeThread: () => setPlace({ none: true }),
+    openChannel(channel: Channel) {
+      setChannel(channel);
+      setOpen(true);
+      setFull(true);
+    },
+    closeThread: () => setPlace({}),
     closeFull,
     show(id?: string, owner?: string) {
       setOpen(true);

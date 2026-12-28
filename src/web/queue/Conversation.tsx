@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Channel } from "../../model/channels";
 import type { QueueItem, SessionItem } from "../../model/queue";
@@ -8,8 +9,10 @@ import type { Reply } from "./useReply";
 import "./queue.css";
 
 interface Props {
-  /** False until the first answer, when an empty queue would say nobody waits before anyone looked. */
-  ready: boolean;
+  /** Shown while no thread is open. */
+  foreman: ReactNode;
+  fresh: number;
+  onForeman(): void;
   front?: QueueItem;
   absent?: Absent;
   followed?: SessionItem;
@@ -23,30 +26,26 @@ interface Props {
   onChannel(): void;
 }
 
-export function Conversation({ ready, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow, channel, onChannel }: Props) {
+export function Conversation({ foreman, fresh, onForeman, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow, channel, onChannel }: Props) {
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
-  if (absent)
+  if (!absent && !front)
     return (
-      <section className="queue" aria-label={t(lang, "conversation")}>
+      <section className="queue" aria-label={t(lang, "foreman")}>
         {answered}
-        <Awaited {...absent} lang={lang} />
+        {foreman}
       </section>
     );
-  if (!front)
-    return ready ? (
-      <div className="queue-free">
-        {answered}
-        <h2>{t(lang, "queueEmpty")}</h2>
-        <p>{t(lang, "queueEmptyHint")}</p>
-      </div>
-    ) : null;
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
       {answered}
-      <button className="queue-channel" onClick={onChannel}>
-        {t(lang, "seeInChannel", { channel: channel ?? "general" })} ↗
-      </button>
-      <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} />
+      <div className="queue-bar">
+        <button onClick={onForeman}>
+          ← {t(lang, "foremanBack")}
+          {fresh > 0 && <b>{fresh === 1 ? t(lang, "foremanNewOne") : t(lang, "foremanNewMany", { n: fresh })}</b>}
+        </button>
+        {front && <button onClick={onChannel}>{t(lang, "seeInChannel", { channel: channel ?? "general" })} ↗</button>}
+      </div>
+      {front ? <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} /> : <Awaited {...absent!} lang={lang} />}
     </section>
   );
 }

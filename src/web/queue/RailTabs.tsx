@@ -1,20 +1,20 @@
 import { t, type Lang } from "../../i18n";
 
 interface Props {
-  tab: "conversation" | "terminal";
+  tab: "foreman" | "terminal";
   waiting: number;
   lang: Lang;
-  onConversation?(): void;
+  onForeman?(): void;
   onTerminal?(): void;
   onChannels?(): void;
   onClose(): void;
 }
 
-export function RailTabs({ tab, waiting, lang, onConversation, onTerminal, onChannels, onClose }: Props) {
+export function RailTabs({ tab, waiting, lang, onForeman, onTerminal, onChannels, onClose }: Props) {
   return (
     <div className="rail-tabs">
-      <button className="rail-tab" aria-pressed={tab === "conversation"} onClick={onConversation}>
-        {t(lang, "conversation")}
+      <button className="rail-tab" aria-pressed={tab === "foreman"} onClick={onForeman}>
+        {t(lang, "foreman")}
         {waiting > 0 && <b>{waiting}</b>}
       </button>
       <button className="rail-tab" aria-pressed={tab === "terminal"} disabled={tab !== "terminal" && !onTerminal} onClick={onTerminal}>

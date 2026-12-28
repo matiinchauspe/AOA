@@ -8,11 +8,12 @@ import { ReplyBox } from "./ReplyBox";
 import { RunTalk } from "./RunTalk";
 import { Talk } from "./Talk";
 import type { Reply } from "./useReply";
-import { arrivalKey, sinceWords, titleOf } from "./words";
+import { arrivalKey, commandOf, sinceWords, titleOf } from "./words";
 
 export interface Who {
   name: string;
   workshop: string;
+  project?: string;
   color?: string;
   deduced?: boolean;
 }
@@ -53,7 +54,7 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClos
   const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
   const since = sinceWords(lang, sentAt === undefined ? item.since : new Date(sentAt).toISOString(), now);
   const helper = session?.waitingHelper;
-  const title = (session?.hold ?? session?.permission)?.command ?? titleOf(item, who.name, lang);
+  const title = commandOf(item) ?? titleOf(item, who.name, lang);
   return (
     <>
       <header className="queue-head">

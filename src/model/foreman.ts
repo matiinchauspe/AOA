@@ -84,3 +84,31 @@ export function foremanHears(said: string, channel: Channel, village: Village): 
   if (names.length === 0 && / general$/.test(rest) && GO.test(rest.replace(/ general$/, ""))) return { does: "go" };
   return { does: "unclear" };
 }
+
+export interface Report {
+  does: "back" | "lost";
+  item: QueueItem["id"];
+}
+
+export type Followed = ReadonlyMap<QueueItem["id"], { at?: number; state: "awaited" | "lost" | "told" }>;
+
+/** With no `followed`, the first read, everything in it happened before he looked. */
+export function reportsOf(followed: Followed | undefined, items: readonly QueueItem[]): { followed: Followed; reports: Report[] } {
+  const next = new Map(followed);
+  const reports: Report[] = [];
+  for (const item of items) {
+    if (item.kind !== "session" || !item.wrote) continue;
+    const known = followed?.get(item.id);
+    const at = item.sent?.at ?? known?.at;
+    const arrival = item.sent?.state;
+    const awaited = known === undefined || known.at !== at || known.state !== "told";
+    if (arrival === "returned") {
+      if (known?.at !== at || known?.state !== "lost") reports.push({ does: "lost", item: item.id });
+      next.set(item.id, { at, state: "lost" });
+    } else if (item.state === "waiting" && arrival !== "sent" && arrival !== "queued") {
+      if (awaited) reports.push({ does: "back", item: item.id });
+      next.set(item.id, { at, state: "told" });
+    } else next.set(item.id, { at, state: awaited ? "awaited" : "told" });
+  }
+  return { followed: next, reports: followed ? reports : [] };
+}

@@ -1,18 +1,24 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 import { t, type Lang } from "../../i18n";
 import { messagesIn, postsOf, type Channel, type HomedQueue } from "../../model/channels";
 import type { QueueItem, SessionItem } from "../../model/queue";
+import { ForemanBox } from "../foreman/ForemanBox";
+import { ForemanLine } from "../foreman/ForemanLine";
+import type { Foreman } from "../foreman/useForeman";
+import { useStream } from "../foreman/useStream";
 import { Answered } from "../queue/Answered";
 import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
-import { plain, shortNameOf, sinceWords, titleOf } from "../queue/words";
+import { shortNameOf, sinceWords, subjectOf } from "../queue/words";
 import { ChannelList } from "./ChannelList";
 import "../queue/queue.css";
 import "./channels.css";
 
 interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   ready: boolean;
+  foreman: Foreman;
+  example?: string;
   channel: Channel;
   waiting: number;
   front?: QueueItem;
@@ -33,13 +39,6 @@ interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   onBack(): void;
 }
 
-function subjectOf(item: QueueItem, name: string, lang: Lang): string | undefined {
-  if (item.kind === "run") return item.parked ? plain(item.parked.question) : item.title;
-  const title = titleOf(item, name, lang);
-  if (item.kind === "pull" || title !== name) return title;
-  return item.talk?.ok && item.talk.count === 0 ? t(lang, "freshSession") : undefined;
-}
-
 function countWords(item: QueueItem, lang: Lang): string | undefined {
   const messages = messagesIn(item);
   if (!messages) return undefined;
@@ -49,19 +48,12 @@ function countWords(item: QueueItem, lang: Lang): string | undefined {
 }
 
 export function Channels(props: Props) {
-  const { ready, items, homes, channel, front, absent, after, followed, whoOf, nameOf, reply, now, lang, onShow, onNext, onCloseThread, onVillage } = props;
-  const stream = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const { ready, foreman, example, items, homes, channel, front, absent, after, followed, whoOf, nameOf, reply, now, lang, onShow, onNext, onChannel, onCloseThread, onVillage } = props;
   const posts = postsOf(items, homes, channel);
+  const messages = channel === undefined ? foreman.messages : [];
+  const stream = useStream(channel, posts.length + messages.length, foreman.messages);
   useLayoutEffect(() => {
-    atEnd.current = true;
-  }, [channel]);
-  useLayoutEffect(() => {
-    const box = stream.current!;
-    if (atEnd.current) box.scrollTop = box.scrollHeight;
-  }, [channel, posts.length]);
-  useLayoutEffect(() => {
-    stream.current!.querySelector("[aria-current]")?.closest(".post")!.scrollIntoView({ block: "nearest" });
+    stream.ref.current!.querySelector("[aria-current]")?.closest(".post")!.scrollIntoView({ block: "nearest" });
   }, [channel, front?.id]);
 
   const post = (item: QueueItem) => {
@@ -98,6 +90,13 @@ export function Channels(props: Props) {
     );
   };
 
+  const lines = [
+    // One with no opening time was here before he spoke.
+    ...posts.map((item) => ({ at: item.opened ?? messages[0]?.at, line: post(item) })),
+    ...messages.map((message) => ({ at: message.at, line: <ForemanLine key={message.id} message={message} now={now} items={items} whoOf={whoOf} lang={lang} onShow={onShow} /> })),
+  ];
+  if (messages.length > 0) lines.sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
+
   const jump = (
     <button className="channels-jump" onClick={onVillage}>
       {t(lang, "seeInVillage")} →
@@ -113,16 +112,20 @@ export function Channels(props: Props) {
           <h2># {channel ?? "general"}</h2>
           <p>{channel === undefined ? t(lang, "channelGeneral") : t(lang, "channelOf", { project: channel })}</p>
         </header>
-        <div
-          className="channel-stream"
-          ref={stream}
-          onScroll={({ currentTarget: box }) => {
-            atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-          }}
-        >
-          {ready && posts.length === 0 && <p className="channel-empty">{t(lang, "channelEmpty")}</p>}
-          {posts.map(post)}
+        <div className="channel-stream" {...stream}>
+          {ready && lines.length === 0 && <p className="channel-empty">{t(lang, "channelEmpty")}</p>}
+          {lines.map(({ line }) => line)}
         </div>
+        <ForemanBox
+          foreman={foreman}
+          channel={channel}
+          example={example}
+          lang={lang}
+          onSay={(text) => {
+            onChannel(undefined);
+            foreman.say(text, channel);
+          }}
+        />
       </div>
       {beside && (
         <div className="channel-thread queue">

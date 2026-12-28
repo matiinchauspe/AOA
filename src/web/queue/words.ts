@@ -42,3 +42,14 @@ export function titleOf(item: QueueItem, name: string, lang: Lang): string {
   if (!talk?.ok) return name;
   return plain((why && talk.question) ?? talk.request?.text.trim().split("\n")[0] ?? "") || name;
 }
+
+export function subjectOf(item: QueueItem, name: string, lang: Lang): string | undefined {
+  if (item.kind === "run") return item.parked ? plain(item.parked.question) : item.title;
+  const title = titleOf(item, name, lang);
+  if (item.kind === "pull" || title !== name) return title;
+  return item.talk?.ok && item.talk.count === 0 ? t(lang, "freshSession") : undefined;
+}
+
+export const commandOf = (item: QueueItem) => (item.kind === "session" ? (item.hold ?? item.permission)?.command : undefined);
+
+export const headingOf = (item: QueueItem, name: string, lang: Lang) => commandOf(item) ?? subjectOf(item, name, lang) ?? name;

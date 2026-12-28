@@ -29,14 +29,15 @@ describe("an open overlay closes before anything under it", () => {
 });
 
 describe("the open queue", () => {
-  test("closes whole, from either of its tabs, but after an overlay", () => {
-    expect(escapeStep({ queue: true, terminal: true, panel: true })).toBe("queue");
+  test("goes from a thread, on either of its tabs, to the foreman, and from him to the closed rail", () => {
+    expect(escapeStep({ queue: true, thread: true, terminal: true, panel: false })).toBe("thread");
+    expect(escapeStep({ queue: true, thread: true, terminal: false, panel: false })).toBe("thread");
     expect(escapeStep({ queue: true, terminal: false, panel: false })).toBe("queue");
     expect(escapeStep({ overlay: true, queue: true, terminal: false, panel: false })).toBe("overlay");
   });
 
   test("the full view steps back to the rail before the queue closes, but after an overlay", () => {
-    expect(escapeStep({ full: true, queue: true, terminal: false, panel: false })).toBe("full");
+    expect(escapeStep({ full: true, thread: true, queue: true, terminal: false, panel: false })).toBe("full");
     expect(escapeStep({ overlay: true, full: true, queue: true, terminal: false, panel: false })).toBe("overlay");
   });
 });

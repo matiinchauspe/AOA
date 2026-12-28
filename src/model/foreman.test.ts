@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { foremanBrief, foremanHears, type Village } from "./foreman";
+import { foremanBrief, foremanHears, reportsOf, type Followed, type Report, type Village } from "./foreman";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -150,4 +150,47 @@ describe("anything else is not clear", () => {
     "aldea",
     "?",
   ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "unclear" }));
+});
+
+describe("what he reports", () => {
+  const told = (state: SessionItem["state"], sent?: SessionItem["sent"], id = "nati") => session(id, { state, wrote: true, ...(sent && { sent }) });
+  const reads = (...frames: SessionItem[][]) => {
+    let followed: Followed | undefined;
+    return frames.map((items) => {
+      const { followed: next, reports } = reportsOf(followed, items);
+      followed = next;
+      return reports;
+    });
+  };
+  const back: Report[] = [{ does: "back", item: "nati" }];
+  const lost: Report[] = [{ does: "lost", item: "nati" }];
+
+  test("an agent he wrote to that comes back, once for each message", () => {
+    expect(reads([session("nati")], [told("working", { at: 1, state: "sent" })], [told("working", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], [], [], back, []]);
+    expect(reads([told("working", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })], [told("working", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], back, [], []]);
+    expect(reads([told("working", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })], [told("working", { at: 2, state: "taken" })], [told("waiting", { at: 2, state: "taken" })])).toEqual([[], back, [], back]);
+  });
+
+  test("one that came back between two reads", () => {
+    expect(reads([session("nati")], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], back]);
+  });
+
+  test("not before his message arrives, nor one he did not write to", () => {
+    expect(reads([session("nati")], [told("waiting", { at: 1, state: "sent" })])).toEqual([[], []]);
+    expect(reads([session("nati", { state: "working" })], [session("nati")])).toEqual([[], []]);
+  });
+
+  test("a message that did not arrive, once, and the agent's return if it arrived late", () => {
+    const missed = told("waiting", { at: 1, state: "returned" });
+    expect(reads([session("nati")], [missed], [missed], [told("working", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], lost, [], [], back]);
+  });
+
+  test("nothing of what had already happened when the page opened", () => {
+    expect(reads([told("waiting", { at: 1, state: "taken" })], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], []]);
+    expect(reads([told("waiting", { at: 1, state: "returned" })], [told("waiting", { at: 1, state: "returned" })])).toEqual([[], []]);
+  });
+
+  test("an agent missing from one read is still followed", () => {
+    expect(reads([told("working", { at: 1, state: "taken" })], [], [told("waiting", { at: 1, state: "taken" })])).toEqual([[], [], back]);
+  });
 });

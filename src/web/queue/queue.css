@@ -30,8 +30,6 @@
 .numbers > button { margin-left: auto; border: 0; background: none; color: var(--mute); font: 500 12.5px system-ui, sans-serif; padding: 0 4px; cursor: pointer; white-space: nowrap; }
 .numbers > button:hover { color: var(--text); }
 
-.queue-channel { flex: none; align-self: flex-end; max-width: 100%; overflow-wrap: anywhere; text-align: right; background: none; border: 0; padding: 16px 18px 0; color: var(--gold); font: 650 13px system-ui, sans-serif; cursor: pointer; }
-.queue-channel:hover { text-decoration: underline; text-underline-offset: 3px; }
 .queue-head { flex: none; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
 .queue-head > div { display: flex; align-items: center; gap: 10px; }
 .queue-head .close-button { margin-left: auto; }
@@ -98,9 +96,5 @@
 .reply-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 14px/1.45 system-ui, sans-serif; padding: 3px 5px; }
 .reply-box textarea::placeholder { color: #9b8a74; }
 
-.queue-free { padding: 26px 24px; overflow-y: auto; }
-.queue-free h2 { margin: 0 0 6px; font-size: 24px; }
-.queue-free p { color: var(--mute); margin: 0; }
-.queue-free .queue-answered { margin: -12px -24px 20px; padding: 8px 24px; }
 
-.rail-tabs button:focus-visible, .numbers button:focus-visible, .queue button:focus-visible, .queue-free button:focus-visible, .queue-paper:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.rail-tabs button:focus-visible, .numbers button:focus-visible, .queue button:focus-visible, .queue-paper:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
