@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "./board";
 import { computeContextTrack } from "./contextbar";
-import { contextBarOf, countStates, nextInState, stateOf } from "./states";
+import { contextBarOf, stateOf } from "./states";
 import { buildVillage } from "./village";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
@@ -53,35 +53,6 @@ describe("apprentice states over a board frame", () => {
   test("a board without a policy never stalls", () => {
     const bare = buildVillage({ sessions: board.sessions });
     expect(stateOf(bare.apprentices.find((a) => a.id === "d-stalled")!, bare, NOW)).toBe("working");
-  });
-
-  test("the counters are the working and waiting sessions of the payload", () => {
-    expect(countStates(village, NOW)).toEqual({ working: 2, waiting: 2 });
-  });
-});
-
-describe("next in a state", () => {
-  test("reaches each waiting apprentice in turn and wraps around", () => {
-    const first = nextInState(village, NOW, "waiting");
-    const second = nextInState(village, NOW, "waiting", first?.id);
-    const third = nextInState(village, NOW, "waiting", second?.id);
-    expect([first?.id, second?.id, third?.id]).toEqual(["b-waiting", "c-native", "b-waiting"]);
-  });
-
-  test("is undefined when nobody waits", () => {
-    expect(nextInState(buildVillage({ sessions: [{ id: "x", project: "p" }] }), NOW, "waiting")).toBeUndefined();
-  });
-
-  test("walks the working apprentices the same way, leaving the stalled out", () => {
-    const first = nextInState(village, NOW, "working");
-    const second = nextInState(village, NOW, "working", first?.id);
-    const third = nextInState(village, NOW, "working", second?.id);
-    expect([first?.id, second?.id, third?.id]).toEqual(["a-working", "e-fresh", "a-working"]);
-  });
-
-  test("continues past a current that stopped waiting", () => {
-    expect(nextInState(village, NOW, "waiting", "a-working")?.id).toBe("b-waiting");
-    expect(nextInState(village, NOW, "waiting", "z-gone")?.id).toBe("b-waiting");
   });
 });
 

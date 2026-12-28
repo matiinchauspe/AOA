@@ -3,11 +3,11 @@ import { flushSync } from "react-dom";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model/plates";
-import { contextBarOf, countStates, stateOf } from "../model/states";
+import { contextBarOf, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
 import { projectRows, type Channel } from "../model/channels";
 import { homeOfTicket } from "../model/backlog";
-import { ownerOf, type SessionItem, type ThreadItem } from "../model/queue";
+import { agentsWorking, ownerOf, type SessionItem, type ThreadItem } from "../model/queue";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
@@ -116,7 +116,6 @@ export function App() {
   };
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
-  const counts = village ? countStates(village, new Date(now)) : undefined;
   const log = useJournal(village, now);
   const turned = queue.became[terminal.open?.apprenticeId ?? ""];
   const terminalOf = turned && "session" in turned ? turned.session : terminal.open?.apprenticeId;
@@ -204,15 +203,12 @@ export function App() {
   const jump = useRef((_counter: Counter) => {});
   jump.current = (counter) => {
     if (!village) return;
-    const clock = Date.now();
-    setNow(clock);
-    const agents = counter === "waiting" || counter === "working";
-    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (terminalOf ?? queue.picked ?? frontId) : selection?.project);
-    if (target?.kind === "agent") openConversation(target.apprentice);
+    const target = cycleTarget(counter, { village, plates, items: queue.items }, counter === "working" ? (terminalOf ?? queue.picked ?? frontId) : selection?.project);
+    if (target?.kind === "agent") showConversation(target.id);
     if (target?.kind === "workshop") {
       terminal.close();
-      select(target.selection);
-      goTo({ project: target.selection.project! });
+      select({ project: target.project });
+      goTo({ project: target.project });
     }
   };
   const escape = useRef(() => {});
@@ -261,7 +257,7 @@ export function App() {
   const panelTitle =
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
 
-  const working = counts?.working ?? 0;
+  const working = agentsWorking(queue.items).length;
   const ready = pullCount(plates, "ready");
   const failing = pullCount(plates, "failing");
   const { panelOpen, forgeShown, conversationShown, railOpen } = railViews({ village, selection, forgeOpen, terminalOpen: terminal.open !== undefined, queueOpen: queue.open });
@@ -344,11 +340,13 @@ export function App() {
         </span>
         {village && (
           <div className="chips">
-            <button className="chip" disabled={working === 0} title={t(lang, "tipNextWorking")} onClick={() => jump.current("working")}>
-              <span aria-hidden="true">🔨</span>
-              <b>{working}</b>
-              {t(lang, "working")}
-            </button>
+            {queue.ready && (
+              <button className="chip" disabled={working === 0} title={t(lang, "tipNextWorking")} onClick={() => jump.current("working")}>
+                <span aria-hidden="true">🔨</span>
+                <b>{working}</b>
+                {t(lang, "working")}
+              </button>
+            )}
             <button className="chip" disabled={ready === 0} title={t(lang, "tipNextReady")} onClick={() => jump.current("ready")}>
               <span aria-hidden="true">⇄</span>
               <b>{ready}</b>
