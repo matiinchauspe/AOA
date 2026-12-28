@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TicketItem } from "../../model/backlog";
 import type { TicketText } from "../../model/runs";
 
-/** Read again with each poll of the backlog, which brings a new item, and once a note of his ends: the next one needs the new stamp. */
+/** Read again once a note of his ends, since the next one needs the new stamp. */
 export function useTicketText(item: TicketItem, sending: boolean) {
   const { folder, ticket } = item;
   const [text, setText] = useState<TicketText>();
