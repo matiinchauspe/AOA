@@ -1,19 +1,21 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { Brief, Kept, Move, NotOpened, Working } from "../../model/foreman";
+import type { Brief, Kept, Move, NotOpened, Unstarted, Working } from "../../model/foreman";
 import type { Message, Stage } from "./useForeman";
 
 const inProject = (lang: Lang, project: string | undefined) => (project === undefined ? "" : t(lang, "foremanIn", { project }));
 
-function briefWords({ project, waiting, working, first }: Brief, lang: Lang): string {
+function briefWords({ project, waiting, working, first, start }: Brief, lang: Lang): string {
   const where = inProject(lang, project);
   const waits = waiting === 0 ? t(lang, "briefNone", { where }) : waiting === 1 ? t(lang, "briefOne", { where }) : t(lang, "briefMany", { n: waiting, where });
   const works = working === 0 ? "" : working === 1 ? t(lang, "briefWorksOne") : t(lang, "briefWorksMany", { n: working });
-  return `${waits}${works}.${waiting > first.length ? ` ${t(lang, "briefFirst")}` : ""}`;
+  return `${waits}${works}.${waiting > first.length ? ` ${t(lang, "briefFirst")}` : ""}${start ? `\n\n${t(lang, "briefStart", { title: start.title })}` : ""}`;
 }
 
 const KEEPS: Record<Kept["why"], Key> = { asks: "keepsAsks", outside: "keepsOutside", unknown: "keepsUnknown", helper: "keepsHelper", gone: "keepsGone", failed: "keepsFailed" };
 
 const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", workspace: "unopenedWorkspace", closed: "unopenedClosed", failed: "unopenedFailed", changed: "unopenedChanged" };
+
+const UNSTARTED: Record<Unstarted["why"], Key> = { left: "startLeft", blocked: "startBlocked", unread: "startUnread", closed: "startClosed", failed: "startFailed" };
 
 const UNNOTED = { changed: "ideaChanged", workspace: "ideaWorkspace", failed: "ideaFailed" } as const;
 
@@ -47,6 +49,12 @@ function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
       return t(lang, "passWhat", { name: move.name });
     case "work":
       return workWords(move, stage, lang);
+    case "start":
+      return stage?.is === "done" ? t(lang, "startDone", { title: move.ticket.title }) : t(lang, "startGoes", { project: move.ticket.home });
+    case "unstarted":
+      return t(lang, UNSTARTED[move.why], { title: move.ticket.title, detail: move.detail === undefined ? "" : `: ${move.detail}` });
+    case "unadvised":
+      return t(lang, "startNone");
     case "where":
       return t(lang, "workWhere");
     case "whatFor":

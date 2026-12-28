@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { anyoneToTell, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
-import type { TicketItem } from "./backlog";
+import { anyoneToTell, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanStarts, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import type { Backlog, TicketItem } from "./backlog";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -88,6 +88,63 @@ describe("the ticket he would start", () => {
     expect(starts([one, two], "diseño")).toBeUndefined();
     const heard = foremanHears("¿Cómo viene aldea?", undefined, { ...VILLAGE, tickets: [one, two] });
     expect(heard).toMatchObject({ does: "brief", project: "aldea", start: { ticket: "v8/01" } });
+  });
+});
+
+describe("taking his recommendation", () => {
+  const advised = ticket("web/02", { home: "forja" });
+  const answer = (said: string, village: Partial<Village> = { advised }, channel?: string) => foremanHears(said, channel, { ...VILLAGE, ...village });
+
+  test.each([
+    "dale",
+    "Dale!",
+    "Sí, dale",
+    "dale, arrancá",
+    "Dale con eso",
+    "Arrancalo",
+    "Arrancá ese ticket",
+    "Arrancá lo que recomendás",
+    "Che, arrancá lo que me recomendaste",
+    "Hacé lo que recomendás",
+    "Arrancá el que recomendás",
+    "Arrancá el ticket que recomendás",
+    "Arrancá lo que recomendás en forja",
+    "Go ahead",
+    "Yes, start it",
+    "Start what you recommend",
+    "Start the ticket you recommended",
+    "Do what you recommend",
+  ])("%s", (said) => expect(answer(said)).toEqual({ does: "start", ticket: advised }));
+
+  test("starts the one he named last, whatever channel is open", () => {
+    expect(answer("dale", { advised }, "aldea")).toEqual({ does: "start", ticket: advised });
+  });
+
+  test("with nothing recommended he says so", () => {
+    for (const said of ["dale", "Arrancá lo que recomendás", "Start it"]) expect(answer(said, {})).toEqual({ does: "unadvised" });
+  });
+
+  test("naming another project gets that project's recommendation, and starts nothing", () => {
+    const other = ticket("v8/01");
+    expect(answer("Arrancá lo que recomendás en aldea", { advised, tickets: [other, advised] })).toMatchObject({ does: "brief", project: "aldea", start: other });
+  });
+
+  test.each(["No arranques lo que recomendás", "¿Qué es lo que recomendás?", "Dale, seguí mañana", "No, dale", "dale una vuelta al menú"])("not %s", (said) => {
+    expect(["start", "unadvised"]).not.toContain(answer(said).does);
+  });
+
+  test("while he waits for an idea, a bare dale is neither the idea nor an order", () => {
+    expect(foremanIsTold("dale", "aldea", { ...VILLAGE, advised })).toEqual({ does: "tellIdea", project: "aldea" });
+  });
+
+  test("when the wait ends only one still ready starts", () => {
+    const read = (items: TicketItem[], unavailable: Backlog["unavailable"] = []) => foremanStarts(advised, { items, unavailable });
+    const fresh = { ...advised, title: "Renamed" };
+    expect(read([fresh])).toEqual({ does: "start", ticket: fresh });
+    expect(read([])).toEqual({ does: "unstarted", ticket: advised, why: "left" });
+    expect(read([{ ...advised, state: "blocked" }])).toMatchObject({ does: "unstarted", why: "blocked" });
+    expect(read([], [{ home: "forja", source: "artifacts", reason: "locked" }])).toEqual({ does: "unstarted", ticket: advised, why: "unread", detail: "locked" });
+    expect(read([], [{ home: "forja", source: "linear", reason: "down" }])).toMatchObject({ why: "left" });
   });
 });
 
@@ -510,7 +567,6 @@ describe("an idea", () => {
 describe("anything else is not clear", () => {
   test.each([
     "¿Hay una idea en aldea?",
-    "dale",
     "No apruebes nada",
     "No arregles los títulos",
     "Los turnos de aldea",
@@ -518,8 +574,6 @@ describe("anything else is not clear", () => {
     "Hace dos días que falla aldea",
     "¿Cambió algo en aldea?",
     "¿Cambia algo si saco el menú?",
-    "Arrancá lo que recomendás",
-    "Hacé lo que recomendás",
     "Arreglá",
     "Pasale el linter a aldea",
     "How do I reject a permission?",
@@ -530,7 +584,7 @@ describe("anything else is not clear", () => {
   ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "unclear", project: "aldea" }));
 
   test("and in no channel it has no project", () => {
-    expect(hears("dale")).toEqual({ does: "unclear" });
+    expect(hears("mmm")).toEqual({ does: "unclear" });
   });
 });
 

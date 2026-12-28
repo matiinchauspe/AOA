@@ -1,4 +1,4 @@
-import type { TicketItem } from "./backlog";
+import type { Backlog, TicketItem } from "./backlog";
 import { projectRows, type Channel, type HomedQueue } from "./channels";
 import { isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
 import { ideaIn } from "./idea";
@@ -8,6 +8,8 @@ import { workIn, type Work } from "./work";
 export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
   names: Readonly<Record<QueueItem["id"], string>>;
   tickets?: readonly TicketItem[];
+  /** The one he recommended last, while it stands. */
+  advised?: TicketItem;
 };
 
 export interface Brief {
@@ -39,6 +41,11 @@ export type What = Addressee & { does: "what" };
 /** `near`: one already there who could take it instead. */
 export type Working = Work & { does: "work"; project?: string; near?: Addressee; thread?: QueueItem["id"]; idea?: IdeaItem["id"] };
 
+export type Starting = { does: "start"; ticket: TicketItem; thread?: QueueItem["id"] };
+
+/** `left`: someone took it, or it closed. The page alone finds out that it `failed`. */
+export type Unstarted = { does: "unstarted"; ticket: TicketItem; why: "left" | "blocked" | "unread" | "closed" | "failed"; detail?: string };
+
 /** The page only finds these out from the server. */
 export type NotOpened = "long" | "workspace" | "closed" | "failed" | "changed";
 
@@ -60,6 +67,9 @@ export type Move =
   | { does: "permissions"; project?: string; items: QueueItem["id"][] }
   | { does: "go"; channel?: Channel }
   | Working
+  | Starting
+  | Unstarted
+  | { does: "unadvised" }
   | (Work & { does: "where"; projects: string[]; idea?: true })
   | Noted
   | { does: "tellIdea"; project?: string }
@@ -89,6 +99,18 @@ const HOW = whole(
 );
 const GO = whole("llevame|abrime|abri|abre|anda|vamos|ir|quiero ir|mostrame|take me|bring me|go|open|show me");
 const DECIDE = new RegExp(`^${LEAD}(?:aprob|aprueb|rechaz|autoriz|approv|reject|deny)`);
+
+const PICKED = "(?:lo|la|el|ese|este|the|that|your)?(?: ?(?:ticket|one))?";
+const START = whole(
+  [
+    "dale",
+    `(?:arranca|arranque|empeza|empieza|hace|delega|lanza)(?:lo|la)?(?: con)?(?: (?:ese|este|eso))?(?: ticket)?`,
+    `(?:arranca|arranque|empeza|empieza|hace|delega|lanza)(?: con)? ${PICKED}(?: ?(?:que|what))?(?: (?:me|vos))* ?recom\\S*(?: vos)?`,
+    "go ahead|go for it|(?:start|do|delegate|launch|begin)(?: with)? (?:it|that|this)(?: one| ticket)?",
+    `(?:start|do|delegate|launch|begin|go)(?: with)? (?:what|${PICKED})(?: (?:that|you|me))* ?recom\\S*`,
+  ].join("|"),
+);
+const BARE_YES = whole("dale");
 
 /** The longest name goes first, since it can hold another project's. */
 function named(words: string, projects: readonly string[]): { names: string[]; rest: string } {
@@ -153,6 +175,13 @@ function passOn(said: string, village: Village): Move | undefined {
   return agents.length > 1 ? { does: "which", name, agents, text } : foremanPasses(only, text, village);
 }
 
+export function foremanStarts(ticket: TicketItem, { items, unavailable }: Backlog): Starting | Unstarted {
+  const now = items.find(({ id }) => id === ticket.id);
+  if (now) return now.state === "ready" ? { does: "start", ticket: now } : { does: "unstarted", ticket: now, why: "blocked" };
+  const unread = unavailable.find(({ home, source }) => home === ticket.home && source === ticket.source);
+  return unread ? { does: "unstarted", ticket, why: "unread", detail: unread.reason } : { does: "unstarted", ticket, why: "left" };
+}
+
 const GOES_BY_NAME = /^\p{L}+( · .*)?$/u;
 
 export function anyoneToTell(channel: Channel, village: Village): string | undefined {
@@ -191,6 +220,7 @@ export function foremanNotes(text: string, project: string | undefined, channel:
 /** After "dale, contámela": what he says is the idea, whatever it looks like. */
 export function foremanIsTold(said: string, project: string | undefined, village: Village): Move {
   const idea = ideaIn(said, projectsOf(village));
+  if (BARE_YES.test(wordsOf(said))) return { does: "tellIdea", ...(project !== undefined && { project }) };
   if (idea?.text === "") return { does: "tellIdea", ...((idea.project ?? project) !== undefined && { project: idea.project ?? project }) };
   return foremanNotes(idea?.text ?? said, idea?.project ?? project, undefined, village);
 }
@@ -208,6 +238,11 @@ export function foremanHears(said: string, channel: Channel, village: Village): 
   const work = workIn(said, rest, projects);
   if (names.length > 1) return typeof work === "object" ? asksWhere(work, village, names.toSorted()) : { does: "unclear" };
   if (HOW.test(rest)) return foremanBrief(village, project);
+  if (START.test(rest)) {
+    const { advised } = village;
+    if (names[0] !== undefined && advised?.home !== names[0]) return foremanBrief(village, names[0]);
+    return advised ? { does: "start", ticket: advised } : { does: "unadvised" };
+  }
   if (DECIDE.test(rest)) {
     const items = village.items.filter((item) => isPermission(item) && (project === undefined || village.homes[item.id]?.project === project));
     return { does: "permissions", ...its, items: items.map(({ id }) => id) };
