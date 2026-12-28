@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { projectRows, threadGroups, type Chosen, type HomedQueue, type ThreadGroup } from "../../model/threads";
@@ -37,11 +37,15 @@ function snippetOf(item: QueueItem, name: string, lang: Lang): string {
   if (item.kind === "pull" || !item.talk?.ok) return status;
   const { question, closing, request } = item.talk;
   if (question ?? closing) return `${name}: ${plain(question ?? closing!.text)}`;
-  return request ? `${t(lang, "you")}: ${plain(request.text)}` : status;
+  return request && item.state !== "waiting" ? `${t(lang, "you")}: ${plain(request.text)}` : status;
 }
 
 export function AllThreads({ items, homes, projects, chosen, front, followed, whoOf, nameOf, colorOf, reply, now, lang, onChoose, onShow, onBack }: Props) {
   const [unfolded, setUnfolded] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [front?.id, chosen]);
   const rows = projectRows(items, homes, projects);
   const groups = threadGroups(items, homes, chosen);
   const needs = rows.reduce((sum, row) => sum + row.needs, 0);
@@ -90,7 +94,7 @@ export function AllThreads({ items, homes, projects, chosen, front, followed, wh
           </button>
         ))}
       </nav>
-      <div className="threads-list">
+      <div className="threads-list" ref={list}>
         {groups.map(({ state, threads, forgotten }) => {
           const open = unfolded || forgotten.some(({ id }) => id === front?.id);
           return (

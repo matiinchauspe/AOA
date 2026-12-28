@@ -1111,6 +1111,26 @@ describe("the full view", () => {
     expect([...host.querySelectorAll(".threads-top small")].map((mark) => mark.textContent)).toEqual([t("en", "deduced")]);
   });
 
+  test("the list scrolls to the thread in front when it opens and when he moves", async () => {
+    const scrolled: (string | null)[] = [];
+    dom.Element.prototype.scrollIntoView = function () {
+      scrolled.push(this.querySelector("b")!.textContent);
+    };
+    await render(<Rail />);
+    await press("j");
+    await press("v");
+    await press("j");
+    expect(scrolled).toEqual(["b", "c"]);
+  });
+
+  test("a waiting thread with no words of its agent says why it waits, not what he asked", async () => {
+    const talk = { ok: true as const, request: { text: "Set up the backups", at: "" }, steps: [] };
+    answer = { ...HOMED, items: [item("a", { why: "question", talk: talk as never }), item("busy", { state: "working", why: undefined, talk: talk as never })] };
+    await render(<Rail />);
+    await press("v");
+    expect([...host.querySelectorAll(".threads-snippet")].map((line) => line.textContent)).toEqual([t("en", "waitsQuestion"), `${t("en", "you")}: Set up the backups`]);
+  });
+
   test("a chosen project filters the list and shows its first thread; going back keeps that thread", async () => {
     await render(<Rail />);
     await press("v");
