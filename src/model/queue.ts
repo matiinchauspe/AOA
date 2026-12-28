@@ -10,8 +10,6 @@ import { whereabouts, type Whereabouts } from "./whereabouts";
 
 interface Waiter {
   id: string;
-  /** Per wait, not per waiter, so what he left for later comes back when it moves again. */
-  key: string;
   project: string;
   state: Exclude<SessionState, "ended">;
   asks: boolean;
@@ -98,7 +96,6 @@ export interface QueueSources {
   pulls: readonly PullSource[];
   runs: readonly RunSource[];
   windows: readonly TerminalWindow[];
-  later: readonly string[];
   sent: ReadonlyMap<SessionItem["id"], Sent>;
   screens?: ReadonlyMap<SessionItem["id"], ScreenRead>;
   now: number;
@@ -232,7 +229,6 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   return {
     kind: "session",
     id: session.id,
-    key: `${session.id}@${since ?? ""}`,
     project: session.project,
     state: sessionState({ ended: false, waitingForHuman: waiting, lastEventTs }, new Date(now), stallMs) as SessionItem["state"],
     ...(waiting && moved.length > 0 && arrival !== "returned" && forgottenAt(Math.max(...moved), now)),
@@ -258,7 +254,7 @@ function pullItems({ pulls, now }: QueueSources): PullItem[] {
     if (pull.draft || (!pull.running && his !== undefined && (moved === undefined || his >= moved))) return [];
     const id = `pull:${project}#${pull.number}`;
     const since = moved === undefined ? undefined : new Date(moved).toISOString();
-    return [{ kind: "pull", id, key: `${id}@${since ?? ""}`, project, state: pull.running ? "working" : "waiting", asks: false, ...(since !== undefined && { since }), ...(!pull.running && forgottenAt(moved, now)), pull, hasFragua }];
+    return [{ kind: "pull", id, project, state: pull.running ? "working" : "waiting", asks: false, ...(since !== undefined && { since }), ...(!pull.running && forgottenAt(moved, now)), pull, hasFragua }];
   });
 }
 
@@ -273,7 +269,6 @@ function runItems({ runs, now }: QueueSources): RunItem[] {
       {
         kind: "run",
         id,
-        key: `${id}@${parked ? log!.stamp : moved}`,
         project,
         state: "waiting",
         asks: parked !== undefined,
@@ -307,7 +302,6 @@ export function buildQueue(sources: QueueSources): Queue {
     .filter((item) => item.state === "waiting")
     .sort(
       (a, b) =>
-        sources.later.indexOf(a.key) - sources.later.indexOf(b.key) ||
         Number(isReturned(b)) - Number(isReturned(a)) ||
         Number(b.asks) - Number(a.asks) ||
         (startOf(a.since) === startOf(b.since) ? 0 : startOf(a.since) - startOf(b.since)),

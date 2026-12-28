@@ -19,7 +19,7 @@ describe("one table names every shortcut", () => {
   test("the sheet lists the keys handled elsewhere too: the queue, training and the zoom", () => {
     const shown = SHORTCUTS.map((s) => s.shown);
     expect(shown).toContain(TRAIN_KEY.toUpperCase());
-    expect(shown).toEqual(expect.arrayContaining(["J / K", "S", "R", "+ / −", "0"]));
+    expect(shown).toEqual(expect.arrayContaining(["J / K", "R", "+ / −", "0"]));
   });
 
   test("every row has words in both languages", () => {

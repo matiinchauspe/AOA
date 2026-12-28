@@ -3,7 +3,7 @@ import type { Home } from "./home";
 import type { QueueItem, SessionItem } from "./queue";
 import { projectRows, threadGroups } from "./threads";
 
-const item = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, key: id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
+const item = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
 const at = (hour: number) => new Date(Date.UTC(2026, 11, 27, hour)).toISOString();
 
 const ITEMS: QueueItem[] = [

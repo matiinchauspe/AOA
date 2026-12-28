@@ -942,11 +942,6 @@ describe("the queue", () => {
     expect((await busy("?agent=s-helper"))!.talk).toMatchObject({ ok: true });
   });
 
-  test("an item left for later goes last", async () => {
-    const queue = (await (await fetch(`${await queueUrl(talksFolder())}?later=${encodeURIComponent(`s-asks@${since}`)}`)).json()) as Queue;
-    expect(queue.items.slice(0, queue.waiting).map((i) => i.id)).toEqual(["s-no-talk", "s-asks"]);
-  });
-
   test("with no folder given, no talk is read", async () => {
     const queue = (await (await fetch(await queueUrl())).json()) as Queue;
     expect((queue.items[0] as SessionItem).talk).toEqual({ ok: false, reason: "missing" });

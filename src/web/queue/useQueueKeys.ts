@@ -4,7 +4,6 @@ import { typing } from "../skin/canvas";
 export interface QueueMoves {
   next(): void;
   previous(): void;
-  leaveForLater(): void;
   reply(): void;
   toggleFull(): void;
 }
@@ -25,7 +24,6 @@ export function useQueueKeys(open: boolean, moves: QueueMoves) {
       const key = event.key.toLowerCase();
       if (key === "j" || key === "n") latest.current.next();
       if (key === "k") latest.current.previous();
-      if (key === "s" && !event.repeat) latest.current.leaveForLater();
       if (key === "v" && !event.repeat) latest.current.toggleFull();
       if (key === "r") {
         // Or the box, focused by now, would take the letter too.

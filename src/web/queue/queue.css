@@ -90,8 +90,6 @@
 .reply-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 14px/1.45 system-ui, sans-serif; padding: 3px 5px; }
 .reply-box textarea::placeholder { color: #9b8a74; }
 
-.queue-foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 11px 18px 13px; color: var(--mute); font-size: 12.5px; }
-.queue-foot .btn { font-size: 12.5px; padding: 6px 11px; }
 
 .queue-free { padding: 26px 24px; overflow-y: auto; }
 .queue-free h2 { margin: 0 0 6px; font-size: 24px; }

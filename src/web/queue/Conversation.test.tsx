@@ -16,7 +16,6 @@ const VILLAGE = {} as Village;
 const item = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({
   kind: "session",
   id,
-  key: `${id}@1`,
   project: "/code/forja",
   state: "waiting",
   why: "done",
@@ -29,7 +28,6 @@ const item = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({
 const pull = (number: number, more: Partial<OpenPull> = {}): PullItem => ({
   kind: "pull",
   id: `pull:forja#${number}`,
-  key: `pull:forja#${number}@1`,
   project: "forja",
   state: "waiting",
   asks: false,
@@ -40,7 +38,6 @@ const pull = (number: number, more: Partial<OpenPull> = {}): PullItem => ({
 const run = (more: Partial<RunItem> = {}): RunItem => ({
   kind: "run",
   id: "run:forja/f/01",
-  key: "run:forja/f/01@1",
   project: "forja",
   state: "waiting",
   asks: more.parked !== undefined,
@@ -182,7 +179,6 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         lang={lang}
         onGo={queue.go}
         onShow={queue.show}
-        onLater={queue.leaveForLater}
       />
       <input />
     </>
@@ -211,14 +207,6 @@ describe("the queue's keys", () => {
     expect(front()).toBe("b");
     await press("K");
     expect(front()).toBe("a");
-  });
-
-  test("S asks for the item last and shows the next one", async () => {
-    await render(<Rail />);
-    answer = { items: [item("b"), item("c"), item("a")], waiting: 3 };
-    await press("s");
-    expect(asked.findLast((url) => url.startsWith("/api/queue"))).toContain(`later=${encodeURIComponent("a@1")}`);
-    expect(front()).toBe("b");
   });
 
   test("the village's shortcuts sleep while the queue is open, but not Esc or the shortcut sheet", async () => {
@@ -471,16 +459,6 @@ describe("answering", () => {
     await beat();
     expect(front()).toBe("a");
     expect(host.querySelector(".queue-head p")!.textContent).toBe(`${t("en", "answerTaken")} · ${t("en", "agoNow")}`);
-  });
-
-  test("an answer to an agent he had left for later no longer sends it last", async () => {
-    await render(<Rail />);
-    await press("s");
-    await act(async () => queue.go("a"));
-    await look();
-    await click("quickGoOn");
-    await beat();
-    expect(asked.findLast((url) => url.startsWith("/api/queue"))).not.toContain("later=");
   });
 
   test("Shift+Enter, and Enter while composing, send nothing", async () => {

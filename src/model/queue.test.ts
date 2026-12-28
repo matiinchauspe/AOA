@@ -31,11 +31,11 @@ const pr = (number: number, minutes: number, more: Partial<OpenPull> = {}): Open
 const from = (pull: OpenPull, more: Partial<PullSource> = {}): PullSource => ({ project: "aldea", hasFragua: false, pull, ...more });
 const closing = (text: string) => said(["you", "do it"], ["agent", text]);
 
-function queue(b: Board, talks: Record<string, Talk> = {}, later: string[] = [], pulls: PullSource[] = [], runs: RunSource[] = []) {
-  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls, runs, windows: [], later, sent: new Map(), now: NOW });
+function queue(b: Board, talks: Record<string, Talk> = {}, pulls: PullSource[] = [], runs: RunSource[] = []) {
+  const { items, waiting } = buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls, runs, windows: [], sent: new Map(), now: NOW });
   return { items, waiting, front: items.slice(0, waiting).map((i) => i.id), forgotten: items.filter((i) => i.forgotten).map((i) => i.id) };
 }
-const pulled = (...pulls: PullSource[]) => queue(board(), {}, [], pulls);
+const pulled = (...pulls: PullSource[]) => queue(board(), {}, pulls);
 
 describe("what enters the queue", () => {
   test("a session whose turn ended, or with a prompt up, waits; a working one does not", () => {
@@ -72,7 +72,7 @@ describe("a run", () => {
     log: { ...readLog(`# T\n\n## Log\n\n${entries}\n`), stamp: `s-${entries.length}`, fileAt: NOW - minutes * 60_000 },
     ...more,
   });
-  const ran = (...runs: RunSource[]) => queue(board(), {}, [], [], runs);
+  const ran = (...runs: RunSource[]) => queue(board(), {}, [], runs);
 
   test("that parked a question asks it, whether or not its session is known", () => {
     const { items, waiting } = ran(run("f/01", PARKED));
@@ -110,14 +110,6 @@ describe("a run", () => {
     expect(waiting).toBe(1);
     expect(forgotten.toSorted()).toEqual(["run:aldea/f/01", "run:aldea/f/02"]);
   });
-
-  test("left for later comes back when its log moves", () => {
-    const [first] = ran(run("f/01", PARKED)).items;
-    const [touched] = ran(run("f/01", PARKED, { minutes: 1 })).items;
-    const [moved] = ran(run("f/01", `${PARKED}\n\nMore.`)).items;
-    expect(touched!.key).toBe(first!.key);
-    expect(moved!.key).not.toBe(first!.key);
-  });
 });
 
 describe("a pull request", () => {
@@ -147,13 +139,10 @@ describe("a pull request", () => {
     expect(pulled(from(pr(1, 90, { checkedAt: NOW - 1 }), { actedAt: NOW - 2 })).waiting).toBe(1);
   });
 
-  test("sorts with the agents: after what asks, by age, and left for later until it moves", () => {
+  test("sorts with the agents: after what asks, by age", () => {
     const agents = board(ended("done", 5), prompted("prompt", 1));
     const pulls = [from(pr(1, 9)), from(pr(2, 3))];
-    expect(queue(agents, {}, [], pulls).front).toEqual(["prompt", "pull:aldea#1", "done", "pull:aldea#2"]);
-    const later = [`pull:aldea#1@${ago(9)}`];
-    expect(queue(agents, {}, later, pulls).front).toEqual(["prompt", "done", "pull:aldea#2", "pull:aldea#1"]);
-    expect(queue(agents, {}, later, [from(pr(1, 9, { remarks: [theirs(4)] })), from(pr(2, 3))]).front).toEqual(["prompt", "done", "pull:aldea#1", "pull:aldea#2"]);
+    expect(queue(agents, {}, pulls).front).toEqual(["prompt", "pull:aldea#1", "done", "pull:aldea#2"]);
   });
 
   test("shown by two workshops of one repo, waits once", () => {
@@ -168,7 +157,7 @@ describe("what is forgotten", () => {
   test("is anything quiet for three days, to the millisecond, and it is outside the number", () => {
     expect(LIMIT).toBe(3 * 24 * 60);
     const agents = board(ended("old", LIMIT), ended("fresh", LIMIT - MOMENT));
-    expect(queue(agents, {}, [], [from(pr(1, LIMIT)), from(pr(2, LIMIT - MOMENT))])).toMatchObject({
+    expect(queue(agents, {}, [from(pr(1, LIMIT)), from(pr(2, LIMIT - MOMENT))])).toMatchObject({
       waiting: 2,
       front: ["fresh", "pull:aldea#2"],
       forgotten: ["old", "pull:aldea#1"],
@@ -195,8 +184,8 @@ describe("what is forgotten", () => {
 
 describe("what he answered", () => {
   const MOMENT = 1;
-  const after = (ms: number, b: Board, sent: Record<string, Sent>, talks: Record<string, Talk> = {}, later: string[] = []) =>
-    buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls: [], runs: [], windows: [], later, sent: new Map(Object.entries(sent)), now: NOW + ms });
+  const after = (ms: number, b: Board, sent: Record<string, Sent>, talks: Record<string, Talk> = {}) =>
+    buildQueue({ board: b, talks: new Map(Object.entries(talks)), pulls: [], runs: [], windows: [], sent: new Map(Object.entries(sent)), now: NOW + ms });
   const states = ({ items }: ReturnType<typeof after>) => Object.fromEntries(items.map((i) => [i.id, (i as SessionItem).sent?.state]));
 
   describe("an agent that was waiting", () => {
@@ -230,12 +219,6 @@ describe("what he answered", () => {
       const { items, waiting } = after(15_000, board(ended("a", days)), { a: { at: NOW, wait: ago(days) } });
       expect(waiting).toBe(1);
       expect(items[0]).not.toHaveProperty("forgotten");
-    });
-
-    test("can be left for later after it came back", () => {
-      const b = board(ended("a", 5), ended("b", 3));
-      const { key } = after(15_000, b, answered).items[0]!;
-      expect(after(15_000, b, answered, {}, [key]).items.map((i) => i.id)).toEqual(["b", "a"]);
     });
 
     test("took it even when the sign came late", () => {
@@ -294,7 +277,6 @@ describe("a permission", () => {
       pulls: [],
       runs: [],
       windows: [],
-      later: [],
       sent: new Map(did && [["a", { at: NOW, wait: ago(5), prompt: { call: "t1", did } }]]),
       screens: new Map(screen && [["a", screen]]),
       now: NOW + ms,
@@ -372,7 +354,6 @@ describe("an action Tenaza holds", () => {
       pulls: [],
       runs: [],
       windows: [],
-      later: [],
       sent: new Map(more.sent && [["a", more.sent]]),
       now: more.now ?? NOW,
     });
@@ -463,18 +444,6 @@ describe("the order", () => {
     const b = board(ended("done-new", 5), ended("done-old", 50), ended("asks-new", 2), prompted("prompt-old", 9));
     const talks = { "asks-new": closing("Shall I merge it?"), "done-old": closing("Merged.") };
     expect(queue(b, talks).front).toEqual(["prompt-old", "asks-new", "done-old", "done-new"]);
-  });
-
-  test("an item left for later goes last, in the order they were left, and still counts", () => {
-    const b = board(prompted("a", 9), ended("b", 5), ended("c", 3));
-    const keys = Object.fromEntries(queue(b).items.map((i) => [i.id, i.key]));
-    expect(queue(b, {}, [keys.a!])).toMatchObject({ front: ["b", "c", "a"], waiting: 3 });
-    expect(queue(b, {}, [keys.c!, keys.a!]).front).toEqual(["b", "c", "a"]);
-  });
-
-  test("a session left for later that moves on and waits again is back in its place", () => {
-    const { key } = queue(board(prompted("a", 9), ended("b", 5))).items[0]!;
-    expect(queue(board(prompted("a", 1), ended("b", 5)), {}, [key]).front).toEqual(["a", "b"]);
   });
 
   test("a wait with no readable start goes after the dated ones", () => {

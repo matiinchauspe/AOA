@@ -160,10 +160,6 @@ export function App() {
       queue.previous();
       showConversation();
     },
-    leaveForLater: () => {
-      queue.leaveForLater();
-      showConversation();
-    },
     reply: () => {
       // The box has to be on the page before it can take the focus.
       if (terminal.open) flushSync(() => showConversation(terminal.open?.apprenticeId));
@@ -467,7 +463,6 @@ export function App() {
                   lang={lang}
                   onGo={queue.go}
                   onShow={queue.show}
-                  onLater={queue.leaveForLater}
                 />
               </div>
             )}

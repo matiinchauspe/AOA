@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isQueued, type QueueItem, type SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem } from "../../model/queue";
 import { inProject, threadGroups, type Chosen, type HomedQueue } from "../../model/threads";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, type Place } from "./place";
@@ -13,7 +13,6 @@ export function useQueue(village: Village | undefined) {
   const [full, setFull] = useState(false);
   const [chosen, setChosen] = useState<Chosen>();
   const [place, setPlace] = useState<Place>({});
-  const [later, setLater] = useState<string[]>([]);
   const asked = useRef(0);
   const shown = useRef(0);
   const up = village !== undefined;
@@ -21,10 +20,8 @@ export function useQueue(village: Village | undefined) {
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
-    const query = new URLSearchParams(later.map((key) => ["later", key]));
-    if (picked !== undefined) query.set("agent", picked);
     try {
-      const response = await fetch(`/api/queue?${query}`);
+      const response = await fetch(`/api/queue${picked === undefined ? "" : `?agent=${encodeURIComponent(picked)}`}`);
       if (!response.ok) return;
       const next = (await response.json()) as HomedQueue;
       // Answers can come back out of order, and an older one would undo what he just did.
@@ -34,7 +31,7 @@ export function useQueue(village: Village | undefined) {
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
-  }, [later, picked]);
+  }, [picked]);
 
   useEffect(() => {
     if (up) void read();
@@ -114,19 +111,12 @@ export function useQueue(village: Village | undefined) {
       if (front?.id === item.id && !place.picked) setPlace({ id: item.id, picked: true });
     },
     answered(item: QueueItem) {
-      if (later.includes(item.key)) setLater(later.filter((key) => key !== item.key));
       if (item.state === "waiting" && front?.id === item.id) {
         const isLast = inQueue(shownItems).every(({ id }) => id === item.id);
         if (isLast && item.kind === "session") setPlace({ id: item.id, picked: true });
         else move(1);
       }
       void read();
-    },
-    leaveForLater() {
-      if (!front || !isQueued(front)) return;
-      const waiting = new Set(inQueue(items).map((item) => item.key));
-      setLater([...later.filter((key) => key !== front.key && waiting.has(key)), front.key]);
-      move(1);
     },
   };
 }

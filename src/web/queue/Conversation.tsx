@@ -1,9 +1,9 @@
 import { t, type Lang } from "../../i18n";
-import { isQueued, type QueueItem, type SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem } from "../../model/queue";
 import { Answered } from "./Answered";
 import { Forgotten } from "./Forgotten";
 import { OpenThread, type Who } from "./OpenThread";
-import { takesText, type Reply } from "./useReply";
+import type { Reply } from "./useReply";
 import "./queue.css";
 
 interface Props {
@@ -20,10 +20,9 @@ interface Props {
   lang: Lang;
   onGo(id: string): void;
   onShow(id: string): void;
-  onLater(): void;
 }
 
-export function Conversation({ ready, queue, forgotten, front, followed, whoOf, nameOf, reply, now, lang, onGo, onShow, onLater }: Props) {
+export function Conversation({ ready, queue, forgotten, front, followed, whoOf, nameOf, reply, now, lang, onGo, onShow }: Props) {
   const old = <Forgotten items={forgotten} current={front?.id} whoOf={whoOf} now={now} lang={lang} onShow={onShow} />;
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
   if (!front)
@@ -52,19 +51,6 @@ export function Conversation({ ready, queue, forgotten, front, followed, whoOf, 
       )}
       {old}
       <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} />
-      <footer className="queue-foot">
-        <button className="btn" disabled={!isQueued(front)} onClick={onLater}>
-          {t(lang, "queueLater")} <kbd>S</kbd>
-        </button>
-        <span>
-          {takesText(front) && (
-            <>
-              <kbd>R</kbd> {t(lang, "queueReply")} ·{" "}
-            </>
-          )}
-          <kbd>J</kbd> <kbd>K</kbd> {t(lang, "queueMove")}
-        </span>
-      </footer>
     </section>
   );
 }
