@@ -14,7 +14,6 @@ export interface ThreadGroup {
   forgotten: QueueItem[];
 }
 
-/** Without a `project`, the threads that have none. */
 export type Chosen = Pick<Home, "project">;
 
 const lastMoved = ({ since }: QueueItem) => Date.parse(since ?? "") || 0;

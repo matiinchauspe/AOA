@@ -2,16 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { NoTalk, TalkPage } from "../../model/talk";
 import { joined, type ReadPage } from "./thread";
 
-/** An answer holds only what is new, and the server reads only the bytes added since. */
+/** Affordable this often because the server reads and sends only what is new. */
 const POLL_MS = 2_000;
 
 export interface HeldTalk {
   thread?: ReadPage;
-  /** Why the last read failed; what was read before it stays. */
   failed?: NoTalk["reason"];
 }
 
-/** For one agent only: whoever shows another one has to mount this again. */
+/** Nothing resets when `agent` changes, so whoever shows another one has to mount this again. */
 export function useTalk(agent: string) {
   const [held, setHeld] = useState<HeldTalk>({});
   const last = useRef<number | undefined>(undefined);
@@ -29,7 +28,6 @@ export function useTalk(agent: string) {
         setHeld(({ thread }) => (next.ok ? { thread: thread ? joined(thread, next) : next } : { ...(thread && { thread }), failed: next.reason }));
         return next.ok;
       } catch {
-        // aldea's own server is unreachable; the village's connecting state already says so.
         return false;
       }
     },

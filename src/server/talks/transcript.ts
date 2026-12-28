@@ -231,7 +231,6 @@ export interface Talks {
   thread(session: string, stretch?: Stretch): TalkPage;
   /** Any message said from now on has this place or a later one. */
   end(session: string): number;
-  /** How many calls named each path. */
   touched(session: string): ReadonlyMap<string, number>;
 }
 

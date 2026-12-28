@@ -91,7 +91,6 @@ interface Props {
   onSelectForge?(): void;
   /** `seq` changes on every jump, so asking for the same target twice still re-centres. */
   focus?: { id: string; seq: number } | { project: string; seq: number };
-  /** Nothing is drawn while another view hides the map. */
   covered?: boolean;
 }
 
@@ -107,7 +106,6 @@ interface Live {
   hover: string | undefined;
   hoverApprentice: string | undefined;
   hoverEntrance: boolean;
-  /** Where the pointer rests over the canvas; undefined while it is away or dragging. */
   pointer: { x: number; y: number } | undefined;
   hovered: Hovered | undefined;
   selected: string | undefined;

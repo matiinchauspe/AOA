@@ -60,7 +60,6 @@ export interface RunItem extends Waiter {
   title: string;
   url?: string;
   folder?: string;
-  /** What he read, so an answer is refused if the log moved since. */
   stamp?: string;
   parked?: Parked;
   last?: TicketLog["last"];
@@ -87,7 +86,6 @@ export interface RunSource {
   ticket: string;
   title: string;
   url?: string;
-  /** Only a ticket in a file has a folder and a log aldea can read. */
   folder?: string;
   log?: TicketLog & { stamp: string; fileAt: number };
   endedAt?: number;

@@ -28,7 +28,6 @@ function underWorkspace(path: string, { workspaces }: HomeFacts): string | undef
   return workspaces.map((root) => inside(root, path)).find((rest) => rest !== undefined);
 }
 
-/** The folder's project, when the path is inside a repo, a worktree or a project's artifacts. */
 function projectAt(rest: string): string | undefined {
   const parts = rest.split("/");
   if (parts[0] === REPOS || parts[0] === ".worktrees") return parts[1];

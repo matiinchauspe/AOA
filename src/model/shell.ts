@@ -1,10 +1,8 @@
 import { join, relative } from "node:path";
 import { projectName } from "./village";
 
-/** The folder of the synced repos in a workspace. */
 export const REPOS = "repos";
 
-/** The project a workspace's own files are. */
 export const HARNESS = "yunque";
 
 const PREFIX = "sh:";
