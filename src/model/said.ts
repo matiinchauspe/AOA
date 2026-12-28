@@ -51,7 +51,6 @@ const ASKS = /^pregunt/;
 const leads = (words: string, start: string) => words === start || words.startsWith(`${start} `);
 
 export interface Address {
-  /** As he wrote it. */
   name: string;
   named: string[];
   project?: string;
@@ -63,7 +62,6 @@ export interface Known {
   projects: readonly string[];
 }
 
-/** Whom a message is for, and the message without the words that say so. `several` when he names more than one agent. */
 export function addressOf(said: string, { names, projects }: Known): Address | "several" | undefined {
   const words = wordsIn(said);
   const from = (at: number) =>

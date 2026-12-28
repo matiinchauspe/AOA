@@ -6,10 +6,8 @@ import { broughtBack } from "../queue/kept";
 import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 
-/** Where an order that waits before it goes is. */
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
 
-/** `back`: his text is in the box again. */
 export type Message = { id: number; at: string } & (
   | { who: "you"; text: string }
   | { who: "foreman"; move: Move; to?: string; stage?: Stage; back?: true }
@@ -34,7 +32,6 @@ interface Around extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   onGo(channel: Channel): void;
 }
 
-/** What he passed on, until the agent takes it. */
 interface Passed {
   agent: string;
   at: number;
@@ -86,7 +83,6 @@ export function useForeman(around: Around) {
   const drop = (id: number) => setMessages((all) => all.filter((message) => message.id !== id));
   const change = (id: number, more: { move?: Move; stage: Stage }) => setMessages((all) => all.map((message) => (message.id === id ? ({ ...message, ...more } as Message) : message)));
 
-  /** Waits in the line `id`, and then does `go`, which answers with what he says instead when it could not be done. */
   const order = (id: number, said: string, move: Move, go: () => Promise<Move | undefined>) => {
     change(id, { move, stage: { is: "waits", until: Date.now() + WAIT_MS } });
     countdowns.start(id, WAIT_MS, async () => {

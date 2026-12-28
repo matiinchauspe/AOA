@@ -59,7 +59,6 @@ function SecondsLeft({ until }: { until: number }) {
 
 type Hands = Pick<Foreman, "hurry" | "stop" | "pick">;
 
-/** What waits before it goes: `text` in sight, and the ways to stop it or not wait. */
 function OnItsWay({ id, text, stage, foreman, lang }: { id: number; text: string; stage: Stage; foreman: Hands; lang: Lang }) {
   return (
     <div className="order">

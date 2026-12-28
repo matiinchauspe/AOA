@@ -13,7 +13,6 @@ export function createCountdowns() {
       waiting.set(id, { go, timer: setTimeout(() => take(id)?.(), ms) });
     },
     hurry: (id: number) => take(id)?.(),
-    /** False when it already went. */
     stop: (id: number) => take(id) !== undefined,
     stopAll: () => [...waiting.keys()].forEach(take),
   };

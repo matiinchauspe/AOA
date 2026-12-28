@@ -3,7 +3,6 @@ import { isQueued, type QueueItem } from "./queue";
 import { addressOf, wordsOf } from "./said";
 
 export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
-  /** By id, subagents too. */
   names: Readonly<Record<QueueItem["id"], string>>;
 };
 
@@ -29,7 +28,6 @@ export type Pass = Addressee & { does: "pass"; text: string };
 /** `failed` comes only from the page, when a send went wrong. */
 export type Kept = Addressee & { does: "keeps"; why: Obstacle | "failed" };
 
-/** He named the agent and said nothing for it. */
 export type What = Addressee & { does: "what" };
 
 export type Move =
@@ -122,7 +120,6 @@ function passOn(said: string, village: Village): Move | undefined {
 
 const GOES_BY_NAME = /^\p{L}+( · .*)?$/u;
 
-/** Someone he can be told to pass a message to right now, by a name that is only theirs. */
 export function anyoneToTell(channel: Channel, village: Village): string | undefined {
   const { items, homes, names } = village;
   const order = (id: QueueItem["id"]) => Number(!GOES_BY_NAME.test(names[id]!)) * 2 + Number(channel !== undefined && homes[id]?.project !== channel);
