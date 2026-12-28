@@ -49,7 +49,7 @@ export class HostTooOld extends Error {}
 /** Only a shell is left in the pane, and it would run a message as commands. */
 export class AgentGone extends Error {}
 
-export type AgentKey = "1" | "Escape";
+export type AgentKey = `${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}` | "Escape" | "Tab" | "Enter";
 
 export interface TerminalHost {
   /** Absent means the host cannot tell, and is taken as there. */

@@ -138,7 +138,8 @@ interface Menu {
 }
 
 const FREE_ENTRY = "Type something else";
-const OPTION = /^ {2}([ ❯↑↓]) (\d+)\. (?:\[(.)\] )?(.*)$/;
+/** One digit, since one key picks it. */
+const OPTION = /^ {2}([ ❯↑↓]) (\d)\. (?:\[(.)\] )?(.*)$/;
 const SUBMIT = /^ {2}([ ❯]) {4}Submit\s*$/;
 
 /** An agent's question, which has its own layout. */

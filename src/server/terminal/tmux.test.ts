@@ -523,7 +523,7 @@ describe("sending a message to an agent", () => {
   for (const mode of ["copy-mode", "clock-mode"])
     test(`a key alone reaches an agent whose pane was left in ${mode}, whose screen can still be read`, async () => {
       const { window, pane, got } = await agent(`key-in-${mode}`);
-      for (const [key, bytes] of [["1", "1"], ["Escape", "1\x1b"]] as const) {
+      for (const [key, bytes] of [["1", "1"], ["4", "14"], ["Tab", "14\t"], ["Escape", "14\t\x1b"]] as const) {
         tmux(mode, "-t", pane);
         expect(await host.screen(window.id, pane)).toContain("ready");
         await host.press(window.id, pane, key);
@@ -536,7 +536,7 @@ describe("sending a message to an agent", () => {
     const [pane] = window.tmux!.panes as [string];
     await until(() => tmux("capture-pane", "-p", "-t", pane).includes("$"), "the shell to start");
     const before = await host.screen(window.id, pane);
-    for (const key of ["1", "Escape"] as const) await expect(host.press(window.id, pane, key)).rejects.toThrow(AgentGone);
+    for (const key of ["1", "4", "Tab", "Enter", "Escape"] as const) await expect(host.press(window.id, pane, key)).rejects.toThrow(AgentGone);
     await Bun.sleep(200);
     expect(await host.screen(window.id, pane)).toBe(before);
     await expect(host.screen(window.id, "%9999")).rejects.toThrow();

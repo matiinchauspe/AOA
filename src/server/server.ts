@@ -2,10 +2,10 @@ import type { Board } from "../model/board";
 import { buildQueue, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
-import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
+import { AgentGone, HostTooOld, type AgentKey, type TerminalHost, type TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
-import { hasInputBox, hasPrompt, shows } from "./talks/screen";
+import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
@@ -45,7 +45,12 @@ interface TerminalSocket {
 
 const HEARTBEAT_MS = 15_000;
 /** Far more than a prompt takes to close; after it, another one is up. */
-const PROMPT_CLOSES_MS = 3_000;
+const SCREEN_MS = 3_000;
+
+async function untilScreen(terminals: TerminalHost, window: string, pane: string, ready: (screen: string) => boolean): Promise<void> {
+  for (const end = Date.now() + SCREEN_MS; !ready(await terminals.screen(window, pane)); await Bun.sleep(100))
+    if (Date.now() > end) throw new Error("the agent's screen did not follow");
+}
 
 /** A browser page on another origin could otherwise read the village through DNS rebinding. */
 function foreignOrigin(request: Request, port: number): boolean {
@@ -124,33 +129,80 @@ export function startServer(options: ServerOptions) {
   }
 
   /** No `await` before the answer is recorded, or two answers reach two prompts. */
+  function recorder({ id, since }: SessionItem, call: string) {
+    const before = sent.get(id);
+    return {
+      record(did: PromptAnswer["did"]) {
+        const at = Date.now();
+        sent.set(id, { at, wait: since!, prompt: { call, did } });
+        return at;
+      },
+      undo() {
+        if (before) sent.set(id, before);
+        else sent.delete(id);
+      },
+    };
+  }
+
   async function answerPermission(terminals: TerminalHost, { item, window, pane }: Asked, call: string, answer: "approve" | "reject", text: string): Promise<Response> {
     if (!item.permission?.answerable || item.permission.call !== call) return refuse("changed");
-    const before = sent.get(item.id);
-    const wait = item.since!;
-    const record = (did: PromptAnswer["did"]) => {
-      const at = Date.now();
-      sent.set(item.id, { at, wait, prompt: { call, did } });
-      return at;
-    };
+    const { record, undo } = recorder(item, call);
     const at = record(answer === "approve" ? "answered" : "rejected");
     try {
       await terminals.press(window, pane, answer === "approve" ? "1" : "Escape");
     } catch (error) {
-      if (before) sent.set(item.id, before);
-      else sent.delete(item.id);
+      undo();
       return typingFailed(error);
     }
     if (text === "") return Response.json({ ok: true, at });
     // Enter on another prompt would approve it, and one can come up at once when the agent had a message queued.
-    const closed = async () => hasInputBox(await terminals.screen(window, pane));
     try {
-      for (const end = Date.now() + PROMPT_CLOSES_MS; !(await closed()); await Bun.sleep(100)) if (Date.now() > end) return refuse("untold");
+      await untilScreen(terminals, window, pane, hasInputBox);
       await terminals.send(window, pane, text);
     } catch {
       return refuse("untold");
     }
     return Response.json({ ok: true, at: record("told") });
+  }
+
+  async function answerQuestion(terminals: TerminalHost, { item, window, pane }: Asked, call: string, picks: readonly number[], text: string): Promise<Response> {
+    const { question } = item;
+    if (!question?.answerable || question.call !== call) return refuse("changed");
+    const { many, options: offered } = question.parts[0]!;
+    if (picks.some((n) => n > offered.length) || (!many && picks.length + Number(text !== "") !== 1)) return refuse("Expected what the question offers", 400);
+    const { record, undo } = recorder(item, call);
+    const at = record("answered");
+    const free = offered.length + 1;
+    let begun = false;
+    const press = async (key: number | "Tab" | "Enter") => {
+      await terminals.press(window, pane, String(key) as AgentKey);
+      begun = true;
+    };
+    const until = (ready: (screen: string) => boolean) => untilScreen(terminals, window, pane, ready);
+    try {
+      if (many) {
+        const before = ticked(await terminals.screen(window, pane));
+        for (const n of offered.map((_, i) => i + 1)) if (picks.includes(n) !== before.includes(n)) await press(n);
+        await until((screen) => ticked(screen).join() === picks.toSorted().join());
+        await press(text === "" ? "Tab" : free);
+        if (text !== "") {
+          await until((screen) => ticked(screen).includes(free));
+          await terminals.send(window, pane, text);
+        }
+        await until(onSubmit);
+        await press("Enter");
+      } else {
+        await press(picks[0] ?? free);
+        if (text !== "") {
+          await until(freeEntryOpen);
+          await terminals.send(window, pane, text);
+        }
+      }
+    } catch (error) {
+      undo();
+      return begun && !(error instanceof AgentGone) ? refuse("unfinished") : typingFailed(error);
+    }
+    return Response.json({ ok: true, at });
   }
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
@@ -301,8 +353,10 @@ export function startServer(options: ServerOptions) {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         const text = typeof body?.text === "string" ? body.text.trim() : "";
-        const { agent, call, answer } = body ?? {};
-        if (answer === undefined ? text === "" : typeof call !== "string" || (answer !== "reject" && (answer !== "approve" || body?.text !== undefined)))
+        const { agent, call, answer, picks = [] } = body ?? {};
+        const chosen = Array.isArray(picks) && picks.every((n) => Number.isInteger(n) && n > 0) && new Set(picks).size === picks.length ? (picks as number[]) : undefined;
+        if (chosen === undefined || (chosen.length > 0 && (typeof call !== "string" || answer !== undefined))) return refuse("Expected the options he chose, and the call that offers them", 400);
+        if (answer === undefined ? text === "" && chosen.length === 0 : typeof call !== "string" || (answer !== "reject" && (answer !== "approve" || body?.text !== undefined)))
           return refuse("Expected a text, or a call to approve or reject, with a text only to reject", 400);
         const windows = await terminals.windows();
         const board = world.snapshot()?.board;
@@ -315,6 +369,7 @@ export function startServer(options: ServerOptions) {
         if (item?.kind !== "session" || !place) return refuse("No such agent", 404);
         if (place.runs !== "here") return refuse(place.runs);
         if (typeof call === "string" && (answer === "approve" || answer === "reject")) return answerPermission(terminals, { ...place, item }, call, answer, text);
+        if (typeof call === "string") return answerQuestion(terminals, { ...place, item }, call, chosen, text);
         // Tenaza hears of a prompt seconds after it is up, and Enter would pick one of its options.
         if (item.why === "prompt" || hasPrompt(await terminals.screen(place.window, place.pane).catch(() => ""))) return refuse("prompt");
         const before = sent.get(item.id);

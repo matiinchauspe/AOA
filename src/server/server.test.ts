@@ -1087,7 +1087,7 @@ describe("answering an agent", () => {
   });
 });
 
-describe("answering a permission", () => {
+describe("answering a prompt", () => {
   const since = "2026-12-27T10:00:00.000Z";
   const capture = (name: string) => readFileSync(join(import.meta.dir, `talks/fixtures/screens/${name}.txt`), "utf8");
   const PROMPT = capture("bash");
@@ -1095,14 +1095,26 @@ describe("answering a permission", () => {
   const approve = { agent: "s-asks", call: "t2", answer: "approve" };
   const reject = { ...approve, answer: "reject" };
 
-  async function start({ onKey = () => BOX, more = {} }: { onKey?: (key: string) => string | Promise<string>; more?: object } = {}) {
+  interface Start {
+    prompt?: string;
+    onKey?: (key: string) => string | Promise<string>;
+    onText?: () => string;
+    more?: object;
+    questions?: object[];
+  }
+
+  async function start({ prompt = PROMPT, onKey = () => BOX, onText, more = {}, questions }: Start = {}) {
     const folder = mkdtempSync(join(tmpdir(), "aldea-permission-"));
     cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
     mkdirSync(join(folder, "-demo-yunque"));
     const file = join(folder, "-demo-yunque", "s-asks.jsonl");
     copyFileSync(join(import.meta.dir, "talks/fixtures/permission.jsonl"), file);
+    if (questions) {
+      const content = [{ type: "tool_use", id: "t2", name: "AskUserQuestion", input: { questions } }];
+      writeFileSync(file, `${JSON.stringify({ type: "assistant", uuid: "q", timestamp: since, message: { role: "assistant", content } })}\n`);
+    }
     const socket = "/tmp/tmux-1/aldea";
-    const pane = { screen: PROMPT };
+    const pane = { screen: prompt };
     const got: string[] = [];
     const sessions = [{ id: "s-asks", project: "yunque", nativeWait: { kind: "permission_prompt", since }, tmux: { pane: "%1", socket }, ...more }];
     const running = aldea(fakeTenaza({ sessions }), undefined, {
@@ -1113,7 +1125,10 @@ describe("answering a permission", () => {
         got.push(key);
         pane.screen = await onKey(key);
       },
-      send: async (_window, _pane, text) => void got.push(text),
+      send: async (_window, _pane, text) => {
+        got.push(text);
+        if (onText) pane.screen = onText();
+      },
     }, folder);
     const base = `http://127.0.0.1:${running.port}`;
     await nextMessage(await fetch(`${base}/api/village`));
@@ -1230,6 +1245,124 @@ describe("answering a permission", () => {
     expect(await item()).toMatchObject({ runs: "outside", permission: { tool: "Bash", answerable: false } });
     expect(await answer(approve)).toEqual(refused("outside"));
     expect(got).toEqual([]);
+  });
+
+  describe("a question", () => {
+    const options = (pairs: Record<string, string>) => Object.entries(pairs).map(([label, description]) => ({ label, description }));
+    const GATE = {
+      question: "Which color should the garden gate be? It faces the street, so the neighbours will see it every day of the year, and the paint must last through a wet winter.",
+      header: "Gate",
+      multiSelect: false,
+      options: options({
+        "Green (Recommended)": "Blends with the hedge, and hides the dirt that the rain throws up from the path, so it needs washing only once a year.",
+        "Ñandú blue": "Bright.",
+        "Leave it": "Bare wood; it costs nothing.",
+      }),
+    };
+    const SHED = { question: "Which tools should go in the shed?", header: "Shed", multiSelect: true, options: options({ Rake: "For the leaves.", Spade: "For the beds.", Hose: "Twenty metres long." }) };
+    const asked = { agent: "s-asks", call: "t2" };
+    const one = (more: Start = {}) => start({ prompt: capture("question"), questions: [GATE], ...more });
+
+    /** Draws what Claude Code drew for each key. */
+    function several(more: Start = {}) {
+      const ticks = new Set<string>();
+      const draw = () => capture("choices").replace(/(\d)\. \[ \]/g, (row, n: string) => (ticks.has(n) ? `${n}. [✔]` : row));
+      const onKey = (key: string) => {
+        if (key === "Enter") return BOX;
+        if (key === "Tab") return capture("choices-submit");
+        if (!ticks.delete(key)) ticks.add(key);
+        return draw();
+      };
+      return start({ prompt: capture("choices"), questions: [SHED], onKey, onText: () => capture("choices-typed"), ...more });
+    }
+
+    test("picking an option presses its number, and is confirmed when the question leaves the pane", async () => {
+      const { got, answer, item, queue } = await one();
+      expect(await item()).toMatchObject({ why: "prompt", question: { call: "t2", answerable: true } });
+      expect((await answer({ ...asked, picks: [2] })).status).toBe(200);
+      expect(got).toEqual(["2"]);
+      expect((await item()).sent?.state).toBe("taken");
+      expect((await queue()).waiting).toBe(0);
+    });
+
+    test("a text opens the free entry, whatever its number, and is sent once it is open", async () => {
+      const { pane, got, answer } = await one({ onKey: () => capture("question"), onText: () => BOX });
+      const answered = answer({ ...asked, text: " 1 y medio " });
+      await Bun.sleep(250);
+      expect(got).toEqual(["4"]);
+      pane.screen = capture("question-free");
+      expect((await answered).status).toBe(200);
+      expect(got).toEqual(["4", "1 y medio"]);
+    });
+
+    test("several choices are ticked, checked, and sent from Submit", async () => {
+      const { got, answer } = await several();
+      expect((await answer({ ...asked, picks: [1, 3] })).status).toBe(200);
+      expect(got).toEqual(["1", "3", "Tab", "Enter"]);
+    });
+
+    test("a text goes with the ticked choices", async () => {
+      const { got, answer } = await several();
+      expect((await answer({ ...asked, picks: [3], text: "1 lamp" })).status).toBe(200);
+      expect(got).toEqual(["3", "4", "1 lamp", "Enter"]);
+    });
+
+    test("what was ticked in the terminal is unticked when he did not choose it", async () => {
+      const { got, answer } = await several({ prompt: capture("choices-ticked"), onKey: (key) => (key === "Tab" ? capture("choices-submit") : key === "Enter" ? BOX : capture("choices").replace("3. [ ]", "3. [✔]")) });
+      expect((await answer({ ...asked, picks: [3] })).status).toBe(200);
+      expect(got).toEqual(["1", "Tab", "Enter"]);
+    });
+
+    test("an answer that could not be completed never sends, says so, and still waits", async () => {
+      const text = await one({ onKey: () => capture("question") });
+      expect(await text.answer({ ...asked, text: "Otra" })).toEqual(refused("unfinished"));
+      expect(text.got).toEqual(["4"]);
+      const ticks = await several({ onKey: () => capture("choices") });
+      expect(await ticks.answer({ ...asked, picks: [1] })).toEqual(refused("unfinished"));
+      expect(ticks.got).toEqual(["1"]);
+      for (const { item } of [text, ticks]) {
+        expect(await item()).toMatchObject({ state: "waiting", question: { answerable: true } });
+        expect(await item()).not.toHaveProperty("sent");
+      }
+    }, 10_000);
+
+    test("a key that could not be pressed says so, and the question still waits", async () => {
+      const { answer, item } = await one({ onKey: () => Promise.reject(new AgentGone("only a shell")) });
+      expect(await answer({ ...asked, picks: [1] })).toEqual(refused("gone"));
+      expect(await item()).toMatchObject({ state: "waiting", question: { answerable: true } });
+    });
+
+    test("a question that changed gets no key", async () => {
+      const gone = await one({ prompt: BOX });
+      const another = await one({ prompt: capture("question-cut") });
+      const started = await one({ prompt: capture("question-typed") });
+      const parts = await one({ prompt: capture("question-parts"), questions: [GATE, SHED] });
+      const permission = await start();
+      for (const { got, answer } of [gone, another, started, parts, permission]) {
+        for (const body of [{ picks: [1] }, { text: "Otra" }]) expect(await answer({ ...asked, ...body })).toEqual(refused("changed"));
+        expect(got).toEqual([]);
+      }
+      const { got, answer } = await one();
+      expect(await answer({ ...asked, call: "t1", picks: [1] })).toEqual(refused("changed"));
+      expect(await answer({ ...asked, answer: "approve" })).toEqual(refused("changed"));
+      expect(await answer({ agent: "s-asks", text: "1" })).toEqual(refused("prompt"));
+      expect(got).toEqual([]);
+    });
+
+    test("two presses at once send one key", async () => {
+      const { got, answer } = await one({ onKey: () => capture("question") });
+      expect((await Promise.all([1, 2].map((n) => answer({ ...asked, picks: [n] })))).map(({ status }) => status).toSorted()).toEqual([200, 409]);
+      expect(got).toHaveLength(1);
+    });
+
+    test("an answer the question does not offer gets no key", async () => {
+      const single = await one();
+      for (const body of [{}, { picks: [] }, { picks: [4] }, { picks: [0] }, { picks: [1.5] }, { picks: ["1"] }, { picks: "1" }, { picks: [1, 2] }, { picks: [1], text: "Otra" }])
+        expect((await single.answer({ ...asked, ...body })).status).toBe(400);
+      const many = await several();
+      for (const body of [{ picks: [] }, { picks: [4] }, { picks: [1, 1] }]) expect((await many.answer({ ...asked, ...body })).status).toBe(400);
+      expect([...single.got, ...many.got]).toEqual([]);
+    });
   });
 });
 
