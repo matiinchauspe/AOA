@@ -37,8 +37,8 @@ export interface ViewerEvents {
 export interface OpenWindow {
   name: string;
   cwd: string;
-  /** Absent runs the host's default shell. */
-  command?: string;
+  /** Absent runs the host's default shell. A string is read by a shell; a list is a program and its arguments, and no shell reads it. */
+  command?: string | readonly string[];
   /** A window already open under this name is returned as it is, so what runs in it survives. */
   reuse?: boolean;
 }
@@ -46,8 +46,13 @@ export interface OpenWindow {
 /** The host's running version can lose every window it holds while a terminal is open. */
 export class HostTooOld extends Error {}
 
+export class CommandTooLong extends Error {}
+
 /** Only a shell is left in the pane, and it would run a message as commands. */
 export class AgentGone extends Error {}
+
+/** Not every tmux takes control characters out of a paste, where one could end it early and press keys. */
+export const plainText = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 
 export type AgentKey = `${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}` | "Escape" | "Tab" | "Enter";
 

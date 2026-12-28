@@ -1,4 +1,4 @@
-import type { TerminalHost, TerminalWindow } from "../terminal/host";
+import { CommandTooLong, plainText, type OpenWindow, type TerminalHost, type TerminalWindow } from "../terminal/host";
 import type { Spawn } from "../model/village";
 import { batonFiles } from "./handoffs";
 
@@ -11,7 +11,7 @@ export interface ApprenticeOptions {
 
 export type CreateResult =
   | { ok: true; window: TerminalWindow; spawn: Spawn }
-  | { ok: false; status: 400 | 404 | 502 | 503; error: string };
+  | { ok: false; status: 400 | 404 | 413 | 502 | 503; error: string };
 
 /** Asked before any press, so the button can say why it is off rather than fail when used. */
 export type Readiness = { ready: true } | { ready: false; reason: "workspace" | "tmux" };
@@ -44,6 +44,24 @@ export function resumePrompt({ project, folder }: Where, file: string): string {
   return `Your first shell command must be exactly: tenaza label project=${project}. ${harness(folder)} Then read the baton .yun/handoffs/${file}, the saved state of an unfinished session (it is not a ticket). Check its world-state against git, report where the work was left, and wait for instructions: do not start its next step until you are told to.`;
 }
 
+export interface Work {
+  text: string;
+  /** Without one, the agent works at the workspace's root and carries no label. */
+  where?: Where;
+  /** For something big or new: it talks it over with him and builds nothing. */
+  think?: boolean;
+}
+
+export function workPrompt({ text, where, think }: Work): string {
+  const label = where
+    ? `Your first shell command must be exactly: tenaza label project=${where.project}. ${harness(where.folder)}`
+    : "This belongs to no project yet, so do not label this session with one.";
+  const how = think
+    ? "The message below is something big or new. Think it through with the human first: ask one question at a time, starting now with the most important one, and build nothing until they tell you to."
+    : "The message below is the work the human wants done. Act on it now: do not wait for more instructions, and take no ticket.";
+  return `${label} ${how} Answer in the language of the message.\n\n${plainText(text)}`;
+}
+
 function quote(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
@@ -56,11 +74,12 @@ export function launchCommand(claude: string, prompt: string): string {
 export function createApprentices(terminals: TerminalHost, options: ApprenticeOptions) {
   const { workspace, claude = "claude" } = options;
 
-  async function open(workspace: string, project: string, ticket: string | undefined, prompt: string, liveIds: string[]): Promise<CreateResult> {
+  async function open(workspace: string, project: string, ticket: string | undefined, command: OpenWindow["command"], liveIds: string[]): Promise<CreateResult> {
     try {
-      const window = await terminals.open({ name: ticket ?? project, cwd: workspace, command: launchCommand(claude, prompt) });
+      const window = await terminals.open({ name: ticket ?? project, cwd: workspace, command });
       return { ok: true, window, spawn: { dir: workspace, project, ...(ticket !== undefined && { ticket }), before: liveIds } };
     } catch (error) {
+      if (error instanceof CommandTooLong) return { ok: false, status: 413, error: "long" };
       return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };
     }
   }
@@ -78,14 +97,21 @@ export function createApprentices(terminals: TerminalHost, options: ApprenticeOp
         return { ok: false, status: 400, error: "The project and ticket must each be one word, with no spaces or quotes" };
       }
       const prompt = ticket === undefined ? freePrompt(where) : apprenticePrompt(where, ticket);
-      return open(workspace, where.project, ticket, prompt, liveIds);
+      return open(workspace, where.project, ticket, launchCommand(claude, prompt), liveIds);
+    },
+
+    async work(work: Work, liveIds: string[] = []): Promise<CreateResult> {
+      const { where } = work;
+      if (workspace === undefined) return { ok: false, status: 503, error: "workspace" };
+      if (where && !WORD.test(where.project)) return { ok: false, status: 400, error: "The project must be one word, with no spaces or quotes" };
+      return open(workspace, where?.project ?? workspace, undefined, [claude, workPrompt(work)], liveIds);
     },
 
     async resume(where: Where, file: string, liveIds: string[]): Promise<CreateResult> {
       if (workspace === undefined) return { ok: false, status: 503, error: "ALDEA_WORKSPACE is not set" };
       if (!WORD.test(where.project)) return { ok: false, status: 400, error: "The project must be one word, with no spaces or quotes" };
       if (!batonFiles(workspace).includes(file)) return { ok: false, status: 404, error: "No such baton" };
-      return open(workspace, where.project, undefined, resumePrompt(where, file), liveIds);
+      return open(workspace, where.project, undefined, launchCommand(claude, resumePrompt(where, file)), liveIds);
     },
   };
 }

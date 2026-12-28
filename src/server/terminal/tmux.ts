@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
-import { AgentGone, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
+import { AgentGone, CommandTooLong, HostTooOld, plainText, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
 import { BAR_FORMAT, MOUSE_FORMAT, mouseBytes, parseInput, type Input } from "./input";
 
-type Result = { ok: boolean; out: string };
+type Result = { ok: boolean; out: string; err?: string };
 
 export interface TmuxOptions {
   session?: string;
@@ -165,8 +165,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   async function run(args: string[], stdin?: string): Promise<Result> {
     try {
       const proc = Bun.spawn([...base, ...args], { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe", env });
-      const [out, , code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      return { ok: code === 0, out: out.trim() };
+      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+      return { ok: code === 0, out: out.trim(), err: err.trim() };
     } catch {
       // Bun throws when tmux is not installed.
       return { ok: false, out: "" };
@@ -195,11 +195,13 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       if (open) return open;
     }
     const exists = (await run(["has-session", "-t", exact])).ok;
-    const program = command === undefined ? [] : [command];
+    // tmux takes a `;` that ends an argument as the end of its own command.
+    const program = typeof command === "string" ? [command] : (command ?? []).map((word) => word.replace(/;$/, "\\;"));
     const created = exists
       ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program])
       : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program, ";", ...outlivesClients]);
     const [window] = parseWindows(created.out);
+    if (/too long/.test(created.err ?? "")) throw new CommandTooLong(created.err);
     if (!created.ok || !window) throw new Error("tmux could not open the window");
     // tmux reads the path off the pane's process, which on Linux may not have entered `cwd` yet when tmux
     // answers. Resolved, it reads as the window list will (macOS's /tmp is /private/tmp).
@@ -240,10 +242,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
 
     async send(windowId, pane, text) {
       const buffer = `aldea-send-${process.pid}-${++sent}`;
-      // Not every tmux takes these out of a paste, and one of them could end it early and press keys.
-      const plain = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
       try {
-        await toAgent(windowId, pane, (at) => [["paste-buffer", "-p", "-d", "-b", buffer, "-t", at], ["send-keys", "-t", at, "Enter"]], { buffer, text: plain });
+        await toAgent(windowId, pane, (at) => [["paste-buffer", "-p", "-d", "-b", buffer, "-t", at], ["send-keys", "-t", at, "Enter"]], { buffer, text: plainText(text) });
       } catch (error) {
         await run(["delete-buffer", "-b", buffer]);
         throw error;
