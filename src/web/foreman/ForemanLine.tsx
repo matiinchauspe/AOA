@@ -36,7 +36,7 @@ function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item
   );
 }
 
-function ThreadCard({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem }) {
+function ThreadCard({ item, asked = item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem; asked?: QueueItem }) {
   const who = whoOf(item);
   return (
     <div className="card" data-state={item.state}>
@@ -50,7 +50,7 @@ function ThreadCard({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item
           {[shortNameOf(item, who.name), ...statusOf(item).map((key) => t(lang, key))].join(" · ")}
           {who.deduced && <span title={t(lang, "deducedHint")}> · {t(lang, "deduced")}</span>}
         </span>
-        <b>{headingOf(item, who.name, lang)}</b>
+        <b>{headingOf(asked, who.name, lang)}</b>
       </button>
       <ThreadWays item={item} whoOf={whoOf} lang={lang} onShow={onShow} onSeeInChannel={onSeeInChannel} />
     </div>
@@ -93,7 +93,7 @@ function SecondsLeft({ until }: { until: number }) {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-type Hands = Pick<Foreman, "hurry" | "stop" | "pick" | "open" | "askWhere" | "note" | "undo" | "ideas" | "tickets" | "readTickets">;
+type Hands = Pick<Foreman, "hurry" | "stop" | "pick" | "open" | "askWhere" | "note" | "undo" | "ideas" | "asked" | "tickets" | "readTickets">;
 
 interface Order {
   id: number;
@@ -241,7 +241,7 @@ export function ForemanLine({ message, foreman, now, items, onSeeIdea, onCreate,
         {move?.does === "which" && <WhichAgent id={message.id} to={to} move={move} foreman={foreman} items={items} whoOf={ways.whoOf} />}
         {taken && <ThreadWays item={taken} {...ways} />}
         {cards.map((item) => (
-          <ThreadCard key={item.id} item={item} {...ways} />
+          <ThreadCard key={item.id} item={item} asked={foreman.asked[item.id]} {...ways} />
         ))}
         {move?.does === "brief" && move.start && <TicketCard ticket={move.start} foreman={foreman} colorOf={ways.colorOf} lang={lang} onShow={ways.onShow} onCreate={onCreate} />}
       </div>

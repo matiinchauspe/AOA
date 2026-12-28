@@ -93,6 +93,10 @@ describe("where the reader is left when the talk grows", () => {
     expect(settle({ top: 900, end: 900, marks: marks([1, 0]) }, { top: 900, end: 924, marks: marks([1, 0]) })).toBe(924);
   });
 
+  test("one with no marks stays where he left it", () => {
+    expect(settle({ top: 60, end: 124, marks: [] }, { top: 60, end: 124, marks: [] })).toBe(60);
+  });
+
   test("a talk that just arrived opens on the start of its last block", () => {
     const opens = (end: number) => settle({ top: 0, end: 0, marks: [] }, { top: 0, end, marks: marks([1, 0], [2, 600]) });
     expect(opens(400)).toBe(400);

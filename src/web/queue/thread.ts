@@ -41,7 +41,10 @@ const ROOM_ABOVE = 14;
 
 export function settle(before: View, after: View): number {
   const last = before.marks.at(-1);
-  if (last === undefined) return Math.min(after.end, (after.marks.at(-1)?.top ?? 0) - ROOM_ABOVE);
+  if (last === undefined) {
+    const newest = after.marks.at(-1);
+    return newest ? Math.min(after.end, newest.top - ROOM_ABOVE) : after.top;
+  }
   if (before.end - before.top <= AT_END) {
     const added = after.marks.find((mark) => mark.pos > last.pos);
     return added ? Math.min(after.end, added.top - ROOM_ABOVE) : after.end;

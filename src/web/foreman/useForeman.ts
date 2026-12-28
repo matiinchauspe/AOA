@@ -11,6 +11,7 @@ import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 import { openWork } from "./openWork";
 import { startTicket } from "./startTicket";
+import { lastAsked, type Asked } from "./titles";
 import { tellIdea } from "./toldIdeas";
 
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
@@ -80,6 +81,7 @@ export function useForeman(around: Around) {
   const box = useRef<HTMLTextAreaElement>(null);
   const nextId = useRef(1);
   const read = useRef(-1);
+  const asked = useRef<Asked>({});
   const greeted = useRef(false);
   const followed = useRef<Followed>(undefined);
   const passed = useRef<readonly Passed[]>([]);
@@ -267,11 +269,13 @@ export function useForeman(around: Around) {
     if (told.length > 0) add(...told);
   }, [ready, items]);
 
+  asked.current = lastAsked(asked.current, items);
   if (seen) read.current = messages.at(-1)?.id ?? -1;
 
   return {
     ready,
     messages,
+    asked: asked.current,
     tickets,
     day: backlog?.day,
     readTickets,

@@ -350,7 +350,7 @@ export function App() {
             <button className="chip" disabled={ready === 0} title={t(lang, "tipNextReady")} onClick={() => jump.current("ready")}>
               <span aria-hidden="true">⇄</span>
               <b>{ready}</b>
-              {t(lang, "readyPrs")}
+              {t(lang, ready === 1 ? "readyPrsOne" : "readyPrsMany")}
             </button>
             {failing > 0 && (
               <button className="chip chip-fail" title={t(lang, "tipNextFailing")} onClick={() => jump.current("failing")}>
