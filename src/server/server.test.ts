@@ -4,7 +4,9 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
+import type { Backlog } from "../model/backlog";
 import type { HomedQueue } from "../model/channels";
+import type { TicketText } from "../model/runs";
 import type { Queue, SessionItem } from "../model/queue";
 import type { TalkPage } from "../model/talk";
 import type { ShellDir } from "../model/shell";
@@ -1249,6 +1251,103 @@ describe("the project of each thread", () => {
       { labelled: ["repos/horno/a.ts"], told: ["repos/horno/a.ts"], untold: [".yun/handoffs/x.md"] },
     );
     expect(homes).toEqual({ labelled: { project: "telar" }, told: { project: "horno", deduced: true }, untold: {} });
+  });
+});
+
+describe("the tickets of the channels", () => {
+  const OVEN = "# 01 — Oven\n\n**Status:** open\n\nBuild it round.\n\n## Log\n\n**2026-12-27.** Clay is here.\n";
+
+  async function start({ sessions = [], workshop = {}, terminals }: { sessions?: Board["sessions"]; workshop?: ServerOptions["workshop"]; terminals?: TerminalHost } = {}) {
+    const root = tempHome();
+    const put = (file: string, text: string) => {
+      mkdirSync(join(root, file, ".."), { recursive: true });
+      writeFileSync(join(root, file), text);
+    };
+    mkdirSync(join(root, "repos", "horno"), { recursive: true });
+    put(".yun/artifacts/horno/v1/01-oven.md", OVEN);
+    put(".yun/artifacts/horno/v1/02-door.md", "# 02 — Door\n\n**Status:** open\n\n**Blocked by:** 01\n");
+    put(".yun/artifacts/horno/v1/03-roof.md", "# 03 — Roof\n\n**Status:** resolved\n");
+    put(".yun/artifacts/telar/v1/01-loom.md", "# 01 — Loom\n\n**Status:** open\n");
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza({ sessions }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, terminals, apprentice: { workspace: root }, workshop: { workspace: root, ...workshop } });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const tickets = async (project = "horno") => (await (await fetch(`${base}/api/tickets?project=${project}`)).json()) as Backlog;
+    return { base, put, tickets, oven: () => readFileSync(join(root, ".yun/artifacts/horno/v1/01-oven.md"), "utf8") };
+  }
+
+  test("a project whose workshop does not stand has its tickets: ready, and blocked by what", async () => {
+    const { items, unavailable } = await (await start()).tickets();
+    expect(items).toMatchObject([
+      { id: "ticket:horno/v1/01", state: "ready", home: "horno", folder: "horno", title: "Oven", unblocks: 1 },
+      { id: "ticket:horno/v1/02", state: "blocked", waitsFor: [{ ticket: "v1/01", title: "Oven", opens: "ticket:horno/v1/01" }] },
+    ]);
+    expect(unavailable).toEqual([]);
+  });
+
+  test("its GitHub issues are read too, and a list that fails says so beside the files", async () => {
+    const origin = async (dir: string) => (dir.endsWith("/repos/horno") ? "https://github.com/x/horno.git" : undefined);
+    const issue = { number: 7, title: "Smoke", url: "https://github.com/x/horno/issues/7" };
+    const listed = await (await start({ workshop: { origin, listIssues: async (repo) => (repo === "x/horno" ? [issue] : []) } })).tickets();
+    expect(listed.items.find(({ source }) => source === "github")).toMatchObject({ id: "ticket:horno/GH-7", state: "ready", url: issue.url });
+    const failed = await (await start({ workshop: { origin } })).tickets();
+    expect(failed.items).toHaveLength(2);
+    expect(failed.unavailable).toEqual([{ home: "horno", source: "github", reason: "gh is not available" }]);
+  });
+
+  test("a ticket an agent or a run has is not offered, and what it blocks opens that thread", async () => {
+    const live = { project: "horno", ticket: "v1/01", startedAt: new Date().toISOString() };
+    const held = await (await start({ sessions: [{ id: "helper", parentId: "agent", ...live }, { id: "agent", ...live }] })).tickets();
+    expect(held.items).toMatchObject([{ ticket: "v1/02", state: "blocked", waitsFor: [{ ticket: "v1/01", opens: "agent" }] }]);
+    const ended = await (await start({ sessions: [{ id: "agent", ...live, endedAt: new Date().toISOString() }] })).tickets();
+    expect(ended.items).toMatchObject([{ ticket: "v1/02", waitsFor: [{ opens: "run:horno/v1/01" }] }]);
+  });
+
+  test("ready tickets never enter the queue, so they never count", async () => {
+    const { base, tickets } = await start();
+    expect((await tickets()).items.some(({ state }) => state === "ready")).toBe(true);
+    expect(await (await fetch(`${base}/api/queue`)).json()).toMatchObject({ items: [], waiting: 0 });
+  });
+
+  test("without a project it reads every channel's, and another origin gets nothing", async () => {
+    const { base } = await start({ sessions: [{ id: "s", project: "telar" }] });
+    const { items } = (await (await fetch(`${base}/api/tickets`)).json()) as Backlog;
+    expect(items.map(({ id }) => id)).toEqual(["ticket:horno/v1/01", "ticket:horno/v1/02", "ticket:telar/v1/01"]);
+    for (const path of ["tickets", "ticket?folder=horno&ticket=v1/01"]) expect((await fetch(`${base}/api/${path}`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+  });
+
+  test("Delegate opens an agent in a project whose workshop does not stand, only for a ticket and a project of the channels", async () => {
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = { ...fakeTerminals().host, windows: async () => [], open: async (window) => (opened.push(window), { id: "@7", name: window.name, command: "claude", path: window.cwd }) };
+    const { base, tickets } = await start({ terminals });
+    const post = async (body: object) => (await fetch(`${base}/api/apprentice`, { method: "POST", body: JSON.stringify(body) })).status;
+    expect(await post({ project: "horno" })).toBe(404);
+    expect(await post({ project: "nadie", ticket: "v1/01" })).toBe(404);
+    expect(await post({ project: "horno", ticket: "v1/01" })).toBe(200);
+    expect(opened.map(({ name }) => name)).toEqual(["v1/01"]);
+    expect((await tickets()).items).toMatchObject([{ ticket: "v1/02", waitsFor: [{ ticket: "v1/01", title: "Oven" }] }]);
+  });
+
+  test("a note goes dated to the end of the log, and the rest of the file stays as it was", async () => {
+    const { base, oven, put } = await start();
+    const read = async (ticket = "v1/01") => (await (await fetch(`${base}/api/ticket?folder=horno&ticket=${ticket}`)).json()) as TicketText;
+    const post = (body: object, headers: Record<string, string> = {}) => fetch(`${base}/api/ticket`, { method: "POST", body: JSON.stringify(body), headers });
+    const { text, log, stamp } = await read();
+    expect(text).toBe("**Status:** open\n\nBuild it round.");
+    expect(log).toEqual([{ day: "2026-12-27", text: "Clay is here." }]);
+    const note = { folder: "horno", ticket: "v1/01", stamp, text: " Use the red clay. \n" };
+    expect((await post(note, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await post({ ...note, text: " " })).status).toBe(400);
+    expect((await post({ ...note, ticket: "v1/09" })).status).toBe(404);
+    expect(oven()).toBe(OVEN);
+    expect((await post(note)).status).toBe(200);
+    expect(oven()).toStartWith(OVEN);
+    expect(oven().slice(OVEN.length)).toMatch(/^\n\*\*\d{4}-\d\d-\d\d\*\* — note\n\nUse the red clay\.\n$/);
+    expect((await read()).log.at(-1)).toMatchObject({ kind: "note", text: "Use the red clay." });
+    expect((await post(note)).status).toBe(409);
+    put(".yun/artifacts/horno/v1/01-oven.md", OVEN.replace("open", "resolved"));
+    expect((await post({ ...note, stamp: (await read()).stamp })).status).toBe(409);
+    expect((await fetch(`${base}/api/ticket?folder=..&ticket=v1/01`)).status).toBe(404);
   });
 });
 

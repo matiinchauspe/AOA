@@ -66,6 +66,9 @@ export interface FileTicket {
   afk: boolean;
 }
 
+/** `<feature>/<number>`, the shape no tracker's id has. */
+export const FILE_TICKET = /^([^/]+)\/D?\d+$/;
+
 const TERMINAL = new Set(["resolved", "out-of-scope"]);
 
 function field(text: string, name: string): string | undefined {

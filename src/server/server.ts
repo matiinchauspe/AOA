@@ -8,10 +8,11 @@ import { firstSay } from "../model/starts";
 import { projectRows } from "../model/channels";
 import { ideaRef } from "../model/ideas";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
+import { readBacklog } from "./backlog";
 import { homed } from "./homes";
 import { canHoldIdeas, createIdeas } from "./ideas";
 import { createStarts } from "./starts";
-import { createShells, type ShellOptions } from "./shell";
+import { createShells, hasWorkshop, type ShellOptions } from "./shell";
 import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
 import { answerHold, watchBoard } from "./tenaza";
@@ -143,9 +144,17 @@ export function startServer(options: ServerOptions) {
     return projectRows(items, homes, projects).some((row) => row.project === project);
   }
 
+  const labelOf = ({ village }: Snapshot, channel: string) => village.workshops.find((w) => w.project === channel || w.name === channel)?.project ?? channel;
+
+  async function backlog(snapshot: Snapshot, only: string | null) {
+    const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
+    const channels = projectRows(items, homes, projects).flatMap(({ project: name }) => (only === null || name === only ? [{ name, label: labelOf(snapshot, name) }] : []));
+    return readBacklog(snapshot, channels, workshops, world.waitingSpawns(), items.filter((item) => item.kind === "run"));
+  }
+
   async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean, idea?: string): Promise<{ status: number; body: object }> {
     if (project !== undefined && !(await hasChannel(snapshot, project))) return { status: 404, body: { error: "No such project" } };
-    const label = snapshot.village.workshops.find((w) => w.project === project || w.name === project)?.project ?? project;
+    const label = project === undefined ? undefined : labelOf(snapshot, project);
     const where = label === undefined ? undefined : { project: label, folder: workshops.folder(snapshot.sheet.get(label), label) };
     return serial(async () => {
       if (idea !== undefined && (starts.hasIdea(idea) || !ideas?.items().some(({ id, project: of }) => id === idea && of === project))) return { status: 409, body: { error: "changed" } };
@@ -159,6 +168,14 @@ export function startServer(options: ServerOptions) {
   }
 
   const refuse = (error: string, status = 409) => Response.json({ error }, { status });
+
+  async function toLog(request: Request, write: typeof workshops.runs.answer): Promise<Response> {
+    const { folder, ticket, stamp, text } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+    if (typeof folder !== "string" || typeof ticket !== "string" || typeof stamp !== "string" || typeof text !== "string" || text.trim() === "")
+      return refuse("Expected a ticket, the log he read and a text", 400);
+    const result = write(folder, ticket, stamp, text.trim());
+    return result.ok ? Response.json({ ok: true }) : refuse(result.error, result.status);
+  }
 
   const typingFailed = (error: unknown) =>
     error instanceof AgentGone ? refuse("gone") : refuse(error instanceof Error ? error.message : String(error), 502);
@@ -277,7 +294,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/work" | "/api/idea" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/work" | "/api/idea" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/hold" | "/api/baton" | "/api/pull" | "/api/run" | "/api/tickets" | "/api/ticket" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -324,7 +341,7 @@ export function startServer(options: ServerOptions) {
           (baton !== undefined && (typeof baton !== "string" || ticket !== undefined))
         )
           return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
-        if (!snapshot.village.workshops.some((w) => w.project === project))
+        if (!hasWorkshop(snapshot, project) && !(ticket !== undefined && (await hasChannel(snapshot, project))))
           return Response.json({ error: "No such workshop" }, { status: 404 });
         const where = { project, folder: workshops.folder(snapshot.sheet.get(project), project) };
         if (baton !== undefined) {
@@ -518,11 +535,27 @@ export function startServer(options: ServerOptions) {
       "/api/run": async (request) => {
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        const { folder, ticket, stamp, text } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
-        if (typeof folder !== "string" || typeof ticket !== "string" || typeof stamp !== "string" || typeof text !== "string" || text.trim() === "")
-          return refuse("Expected a ticket, the log he read and a text", 400);
-        const result = workshops.runs.answer(folder, ticket, stamp, text.trim());
-        return result.ok ? Response.json({ ok: true }) : refuse(result.error, result.status);
+        return toLog(request, workshops.runs.answer);
+      },
+      "/api/tickets": async (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
+        return Response.json(await backlog(snapshot, new URL(request.url).searchParams.get("project")));
+      },
+      "/api/ticket": async (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        if (request.method === "GET") {
+          const params = new URL(request.url).searchParams;
+          try {
+            const ticket = workshops.runs.open(params.get("folder") ?? "", params.get("ticket") ?? "");
+            return ticket ? Response.json(ticket) : refuse("No such ticket", 404);
+          } catch (error) {
+            return refuse(error instanceof Error ? error.message : String(error), 502);
+          }
+        }
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        return toLog(request, workshops.runs.note);
       },
       "/api/baton": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

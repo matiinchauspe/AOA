@@ -4,7 +4,7 @@ import type { Board } from "../model/board";
 import { NO_PROJECT } from "../model/home";
 import { endedRuns, parseMemory, seenRuns, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, waitingSpawns, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 import type { Snapshot } from "./workshop";
 
@@ -159,6 +159,8 @@ export function createWorld(options: WorldOptions) {
     onChange({ status: "up", village, ...(sheetError ? { sheetError } : {}) });
   }
 
+  const freshSpawns = () => spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS).map(({ spawn }) => spawn);
+
   const commitTtl = options.commitTtlMs ?? 15 * 60_000;
   const countedAt: Record<string, number> = {};
 
@@ -251,8 +253,9 @@ export function createWorld(options: WorldOptions) {
     ticketsHeld: () =>
       ticketsHeld(
         (board?.sessions ?? []).filter((s) => s.endedAt === undefined),
-        spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS).map(({ spawn }) => spawn),
+        freshSpawns(),
       ),
+    waitingSpawns: () => waitingSpawns((board?.sessions ?? []).filter((s) => s.endedAt === undefined), freshSpawns()),
     addSpawn(spawn: Spawn) {
       spawns.push({ spawn, at: now() });
       rebuild();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { backlogOf, lastDay, ticketGroups, type FiledTicket, type ProjectTickets } from "./backlog";
+import { backlogOf, lastDay, ticketGroups, type DayTickets, type FiledTicket, type ProjectTickets } from "./backlog";
 
 const NOW = new Date("2026-12-27T15:00:00").getTime();
 const HOUR = 60 * 60_000;
@@ -10,7 +10,9 @@ const filed = (number: string, { feature = "pan", namespace = "implementation", 
   fileAt,
 });
 
-const project = (files: FiledTicket[], rest: Partial<ProjectTickets> = {}): ProjectTickets => ({ project: "horno", home: "horno", folder: "horno", files, listed: [], placed: new Map(), ended: [], ...rest });
+const project = (files: FiledTicket[], rest: Partial<ProjectTickets & DayTickets> = {}): ProjectTickets & DayTickets => ({ project: "horno", home: "horno", folder: "horno", files, listed: [], threadOf: () => undefined, ended: [], ...rest });
+
+const threads = (of: Record<string, { id?: string }>): Partial<ProjectTickets> => ({ threadOf: (ticket) => of[ticket] });
 
 const find = (projects: ProjectTickets[], ticket: string) => backlogOf(projects).find((item) => item.ticket === ticket);
 
@@ -21,7 +23,7 @@ test("an open ticket with nothing before it is ready, and says how many wait for
 
 test("a blocked ticket names what it waits for, with the thread that opens it", () => {
   const files = [filed("01"), filed("02"), filed("03", { status: "resolved" }), filed("04", { blockedBy: ["01", "02", "03", "09"] })];
-  expect(find([project(files, { placed: new Map([["pan/02", "agent-7"]]) })], "pan/04")).toMatchObject({
+  expect(find([project(files, threads({ "pan/02": { id: "agent-7" } }))], "pan/04")).toMatchObject({
     state: "blocked",
     waitsFor: [
       { ticket: "pan/01", title: "Ticket 01", opens: "ticket:horno/pan/01" },
@@ -44,11 +46,7 @@ test("a decision and an implementation ticket with one number are two tickets", 
 
 test("a ticket shown elsewhere, with its agent or as a run, is not offered", () => {
   const files = [filed("01"), filed("02")];
-  const placed = new Map([
-    ["pan/01", "agent-7"],
-    ["pan/02", undefined],
-  ]);
-  expect(backlogOf([project(files, { placed })])).toEqual([]);
+  expect(backlogOf([project(files, threads({ "pan/01": { id: "agent-7" }, "pan/02": {} }))])).toEqual([]);
 });
 
 test("a tracker's ticket is ready, with its address and no folder", () => {
@@ -101,6 +99,10 @@ test("a run that ended in the last day is progress, and closes a tracker's ticke
     ["pan/01", "Ticket 01", false],
     ["GH-7", "Encender", false],
   ]);
+});
+
+test("a label whose ticket file does not exist is not a ticket that closed", () => {
+  expect(lastDay([project([filed("01")], { ended: [{ ticket: "pan/99", at: NOW - HOUR, open: false }] })], NOW)).toEqual([]);
 });
 
 test("a run that ended on a ticket already closed counts it once", () => {

@@ -1,5 +1,5 @@
 import { movedAt, type TicketLog } from "./runs";
-import { blockersOf, isClosed, ticketId, type FileTicket, type Ticket } from "./tickets";
+import { blockersOf, FILE_TICKET, isClosed, ticketId, type FileTicket, type Ticket, type TicketList } from "./tickets";
 
 export interface FiledTicket {
   ticket: FileTicket;
@@ -8,15 +8,25 @@ export interface FiledTicket {
 }
 
 export interface ProjectTickets {
-  /** What Delegate labels the agent with: a git root path, for the workshop of an unlabelled session. */
+  /** The label Delegate gives its agent. `home` is the channel. */
   project: string;
   home: string;
   folder: string;
   files: readonly FiledTicket[];
-  /** What the trackers list, which is only what is open. */
+  /** Trackers list only what is open. */
   listed: readonly Ticket[];
-  /** Tickets that already have a thread, their agent's or their run's; undefined while a new agent has not said who it is. */
-  placed: ReadonlyMap<string, string | undefined>;
+  /** The thread of the agent or the run that has the ticket. It has no id until a new agent's session appears. */
+  threadOf(ticket: string): { id?: string } | undefined;
+}
+
+export type UnreadSource = TicketList["unavailable"][number] & { home: string };
+
+export interface Backlog {
+  items: TicketItem[];
+  unavailable: UnreadSource[];
+}
+
+export interface DayTickets extends Pick<ProjectTickets, "home" | "files"> {
   ended: readonly { ticket: string; title?: string; at: number; open: boolean | undefined }[];
 }
 
@@ -53,11 +63,11 @@ const itemId = (home: string, ticket: string) => `ticket:${home}/${ticket}`;
 
 const isOpen = ({ status }: FileTicket) => status === "open";
 
-function filedItems({ project, home, folder, files, placed }: ProjectTickets): TicketItem[] {
+function filedItems({ project, home, folder, files, threadOf }: ProjectTickets): TicketItem[] {
   const tickets = files.map(({ ticket }) => ticket);
   const open = tickets.filter(isOpen).map((ticket) => ({ ticket, id: ticketId(ticket), blockers: blockersOf(ticket, tickets) }));
   return open
-    .filter(({ id }) => !placed.has(id))
+    .filter(({ id }) => !threadOf(id))
     .map(({ ticket, id, blockers }) => ({
       kind: "ticket",
       id: itemId(home, id),
@@ -71,15 +81,15 @@ function filedItems({ project, home, folder, files, placed }: ProjectTickets): T
       folder,
       unblocks: open.filter((other) => other.blockers.some((blocker) => blocker.id === id)).length,
       waitsFor: blockers.map(({ id: blocker, ticket: found }) => {
-        const opens = !found || !isOpen(found) ? undefined : placed.has(blocker) ? placed.get(blocker) : itemId(home, blocker);
+        const opens = !found || !isOpen(found) ? undefined : (threadOf(blocker) ?? { id: itemId(home, blocker) }).id;
         return { ticket: blocker, ...(found && { title: found.title }), ...(opens !== undefined && { opens }) };
       }),
     }));
 }
 
-function listedItems({ project, home, listed, placed }: ProjectTickets): TicketItem[] {
+function listedItems({ project, home, listed, threadOf }: ProjectTickets): TicketItem[] {
   return listed
-    .filter(({ id }) => !placed.has(id))
+    .filter(({ id }) => !threadOf(id))
     .map(({ id, title, source, url, afk }) => ({
       kind: "ticket",
       id: itemId(home, id),
@@ -117,7 +127,7 @@ export function ticketGroups(items: readonly TicketItem[], project: string): Tic
   return groups.filter(({ tickets }) => tickets.length > 0);
 }
 
-export function lastDay(projects: readonly ProjectTickets[], now: number): DayEntry[] {
+export function lastDay(projects: readonly DayTickets[], now: number): DayEntry[] {
   const entries = projects.flatMap(({ home, files, ended }) => {
     const found = new Map<string, DayEntry>();
     const add = (ticket: string, title: string, closed: boolean, at: number) => {
@@ -131,7 +141,8 @@ export function lastDay(projects: readonly ProjectTickets[], now: number): DayEn
     }
     for (const { ticket, title, at, open } of ended) {
       const file = inFiles.get(ticket);
-      if (file ? isOpen(file) : open !== undefined) add(ticket, file?.title ?? title ?? "", file === undefined && open === false, at);
+      // A label with a typo, or of a deleted file, is no ticket that closed.
+      if (file ? isOpen(file) : open !== undefined && !FILE_TICKET.test(ticket)) add(ticket, file?.title ?? title ?? "", file === undefined && open === false, at);
     }
     return [...found.values()];
   });

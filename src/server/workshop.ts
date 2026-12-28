@@ -34,7 +34,7 @@ import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
 import { gitCommonDir, gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
 import { createRuns } from "./runs";
-import { repoDir } from "./shell";
+import { hasWorkshop, repoDir } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
 export interface WorkshopPayload {
@@ -184,7 +184,6 @@ export function createWorkshopService(options: WorkshopOptions) {
       return wrapped;
     };
     const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot, skipRoot });
-    if (dir === undefined) return { reason: "no-repo" };
     // A wrapper worktree is no repo of its own, which is none rather than a lookup that failed.
     if ("reason" in dir) return skipped ? undefined : { reason: dir.reason };
     return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
@@ -213,7 +212,7 @@ export function createWorkshopService(options: WorkshopOptions) {
 
   async function actionRepo(snapshot: Snapshot, project: string): Promise<{ repo: string } | Extract<ActionResult, { ok: false }>> {
     try {
-      const repo = await githubRepo(snapshot, project, false);
+      const repo = hasWorkshop(snapshot, project) ? await githubRepo(snapshot, project, false) : undefined;
       return typeof repo === "string" ? { repo } : { ok: false, status: 404, error: "no GitHub repo for this project" };
     } catch (error) {
       return { ok: false, status: 502, error: unavailable(error).reason };
@@ -245,6 +244,24 @@ export function createWorkshopService(options: WorkshopOptions) {
 
   const lists = new Map<string, TicketList>();
 
+  async function trackers(snapshot: Snapshot, project: string, refresh: boolean) {
+    const repo = await githubRepo(snapshot, project, refresh).catch((error: unknown) => ({ reason: unavailable(error).reason }));
+    const team = snapshot.sheet.get(project)?.linear;
+    const linear = {
+      source: "linear" as const,
+      list: team === undefined ? { status: "none" as const } : await cached(`linear:${team}`, refresh, () => fetchOpenIssues(team, options.linearKey, fetcher)),
+    };
+    const github = {
+      source: "github" as const,
+      list: await fromRepo(repo, "issues", refresh, async (repo) => {
+        if (!options.listIssues) throw new Error("gh is not available");
+        return parseIssues(await options.listIssues(repo));
+      }),
+    };
+    lists.set(project, unite([linear, github]));
+    return { repo, team, linear, github };
+  }
+
   const service = {
     folder: artifactsFolder,
     runs: createRuns({ workspace, folderOf: artifactsFolder, listOf: (project) => lists.get(project) }),
@@ -271,27 +288,9 @@ export function createWorkshopService(options: WorkshopOptions) {
       const next: Source<NextTicket | undefined> =
         files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
-      const repo = await githubRepo(snapshot, project, refresh).catch((error: unknown) => ({ reason: unavailable(error).reason }));
-      const team = entry?.linear;
-      const tickets = markAgents(unite([
-        {
-          source: "linear",
-          list:
-            team === undefined
-              ? { status: "none" }
-              : await cached(`linear:${team}`, refresh, () => fetchOpenIssues(team, options.linearKey, fetcher)),
-        },
-        { source: "artifacts", list: files instanceof Error ? unavailable(files) : { status: "ok", items: files.open } },
-        {
-          source: "github",
-          list: await fromRepo(repo, "issues", refresh, async (repo) => {
-            if (!options.listIssues) throw new Error("gh is not available");
-            return parseIssues(await options.listIssues(repo));
-          }),
-        },
-      ]), snapshot.board.sessions, project);
-
-      lists.set(project, tickets);
+      const { repo, team, linear, github } = await trackers(snapshot, project, refresh);
+      const filed = { source: "artifacts" as const, list: files instanceof Error ? unavailable(files) : { status: "ok" as const, items: files.open } };
+      const tickets = markAgents(unite([linear, filed, github]), snapshot.board.sessions, project);
 
       const pulls = await fromRepo(repo, "pulls", refresh, async (repo) => {
         if (!options.listPulls) throw new Error("gh is not available");
@@ -327,6 +326,11 @@ export function createWorkshopService(options: WorkshopOptions) {
           ...(team !== undefined && { linear: team }),
         },
       };
+    },
+
+    async tracked(snapshot: Snapshot, project: string): Promise<TicketList> {
+      const { linear, github } = await trackers(snapshot, project, false);
+      return unite([linear, github]);
     },
 
     async repo(snapshot: Snapshot, project: string): Promise<string | undefined> {

@@ -11,10 +11,24 @@ export interface TicketLog {
   last?: { day?: string; text: string };
 }
 
+type Kind = "parked" | "answered" | "note";
+
 interface Entry {
-  kind?: "parked" | "answered";
+  kind?: Kind;
   day?: string;
   lines: string[];
+}
+
+export interface LogEntry {
+  kind?: Kind;
+  day?: string;
+  text: string;
+}
+
+export interface TicketText {
+  text: string;
+  log: LogEntry[];
+  stamp: string;
 }
 
 const LEAD = String.raw`^(?:#{2,6}\s+|[-*]\s+)?`;
@@ -23,6 +37,8 @@ const DATED = new RegExp(`${LEAD}\\**(\\d{4}-\\d{2}-\\d{2})\\**\\s*(?=$|[—–,
 const KIND_LED = new RegExp(`${LEAD}\\*\\*\`?(parked|answered)\`?\\*\\*(?:\\s*[—–,-]?\\s*(\\d{4}-\\d{2}-\\d{2}))?\\s*$`, "i");
 /** Punctuation or a name must follow, or an entry that opens with "parked tickets now…" would count as one. */
 const KIND = /^[*_`]*(parked|answered)(?=[*_`]*\s*(?:$|[(:.,;—–-])|\s+(?:by|on)\s)[*_`]*[:.,;—–\s-]*/i;
+/** Alone on its line, as `noteEntry` writes it: agents open entries of their own with the word. */
+const NOTE = /^(note)\s*$/;
 
 const kindOf = (word: string) => word.toLowerCase() as Entry["kind"];
 
@@ -42,7 +58,7 @@ function entriesOf(log: string): Entry[] {
     const led = fenced || dated ? null : line.match(KIND_LED);
     if (dated) {
       const rest = line.slice(dated[0].length);
-      const kind = rest.match(KIND);
+      const kind = rest.match(NOTE) ?? rest.match(KIND);
       entries.push({ day: dated[1]!, ...(kind && { kind: kindOf(kind[1]!) }), lines: [unbold(kind ? rest.slice(kind[0].length) : rest)] });
     } else if (led) {
       const previous = entries.at(-1);
@@ -79,12 +95,23 @@ function parkedOf({ day, lines }: Entry): Parked {
 
 export function readLog(text: string): TicketLog {
   const entries = entriesOf(logOf(text));
-  const asked = entries.findLast(({ kind }) => kind !== undefined);
+  const asked = entries.findLast(({ kind }) => kind === "parked" || kind === "answered");
   const last = entries.at(-1);
   return {
     ...(asked?.kind === "parked" && { parked: parkedOf(asked) }),
-    answered: last?.kind === "answered",
-    ...(last && { last: { ...(last.day !== undefined && { day: last.day }), text: last.lines.join("\n").trim() } }),
+    answered: entries.findLast(({ kind }) => kind !== "note")?.kind === "answered",
+    ...(last && { last: { ...(last.day !== undefined && { day: last.day }), text: textOf(last) } }),
+  };
+}
+
+const textOf = ({ lines }: Entry) => lines.join("\n").trim();
+
+/** The title is left out: the thread already shows it. */
+export function ticketText(text: string): Omit<TicketText, "stamp"> {
+  const log = logOf(text);
+  return {
+    text: text.slice(0, text.length - log.length).replace(/^# .*$/m, "").trim(),
+    log: entriesOf(log).map((entry) => ({ ...(entry.kind && { kind: entry.kind }), ...(entry.day !== undefined && { day: entry.day }), text: textOf(entry) })),
   };
 }
 
@@ -96,7 +123,8 @@ export function movedAt(day: string | undefined, fileAt: number, now: number): n
   return Math.min(end, now);
 }
 
-export function answerEntry(text: string, day: string, answer: string): string {
-  const gap = text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-  return `${gap}**${day}** — answered\n\n${answer}\n`;
-}
+const gapAfter = (text: string) => (text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n");
+
+export const answerEntry = (text: string, day: string, answer: string) => `${gapAfter(text)}**${day}** — answered\n\n${answer}\n`;
+
+export const noteEntry = (text: string, day: string, note: string) => `${gapAfter(text)}${logOf(text) === "" ? "## Log\n\n" : ""}**${day}** — note\n\n${note}\n`;

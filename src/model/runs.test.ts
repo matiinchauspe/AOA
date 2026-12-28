@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerEntry, movedAt, readLog } from "./runs";
+import { answerEntry, movedAt, noteEntry, readLog } from "./runs";
 
 const ticket = (log: string) => `# 03 — Paint the sign\n\n**Status:** open\n\n- [ ] A \`parked\` entry is shown.\n\n## Log\n\n${log}`;
 const parked = (log: string) => readLog(ticket(log)).parked;
@@ -105,5 +105,23 @@ describe("an answer written in the log", () => {
   test("starts on a line of its own whatever the file ends with", () => {
     expect(answerEntry("text", "2026-12-27", "Yes")).toBe("\n\n**2026-12-27** — answered\n\nYes\n");
     expect(answerEntry("text\n\n", "2026-12-27", "Yes")).toBe("**2026-12-27** — answered\n\nYes\n");
+  });
+});
+
+describe("a note he leaves", () => {
+  const noted = (text: string, note: string) => text + noteEntry(text, "2026-12-28", note);
+
+  test("opens the log of a ticket that has none", () => {
+    expect(noted("# 01 — Oven\n\n**Status:** open\n", "Red clay.")).toBe("# 01 — Oven\n\n**Status:** open\n\n## Log\n\n**2026-12-28** — note\n\nRed clay.\n");
+  });
+
+  test("neither answers a parked question nor asks one, whatever it says", () => {
+    const parked = "## Log\n\n**2026-12-27** — parked\n\nOne or two?\n";
+    expect(readLog(noted(parked, "answered: two")).parked?.question).toBe("One or two?");
+    expect(readLog(noted("## Log\n", "parked: one or two?")).parked).toBeUndefined();
+  });
+
+  test("leaves an answered question answered", () => {
+    expect(readLog(noted("## Log\n\n**2026-12-27** — answered\n\nTwo.\n", "Hurry.")).answered).toBe(true);
   });
 });
