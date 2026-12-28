@@ -72,6 +72,8 @@ export function Talk({ agent, name, question, permission, now, lang }: Props) {
   // Beside a new message the question belongs to that message, not to the one the talk opened on.
   const leads = question !== undefined && !expanded && shown.length < 2;
 
+  const work = permission ? thread?.done : thread?.doing;
+
   const toggle = async () => {
     if (!expanded && thread?.older) {
       setReading(true);
@@ -110,7 +112,7 @@ export function Talk({ agent, name, question, permission, now, lang }: Props) {
         );
       })}
       {thread && shown.length === 0 && <p className="talk-note">{t(lang, "talkSilent")}</p>}
-      {thread?.doing && <StepLine steps={thread.doing} lang={lang} />}
+      {work && <StepLine steps={work} lang={lang} />}
       {thread?.queued?.map((text, i) => (
         <div key={i} data-queued>
           <Message who="you" name={t(lang, "you")} when={t(lang, "answerQueued")} text={text} />

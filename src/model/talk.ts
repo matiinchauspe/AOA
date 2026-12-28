@@ -23,6 +23,8 @@ interface Said {
   ok: true;
   says: readonly Say[];
   doing?: Steps;
+  /** `doing` without the pending calls. */
+  done?: Steps;
   queued?: readonly string[];
 }
 

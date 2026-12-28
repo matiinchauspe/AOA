@@ -45,6 +45,17 @@ describe("parseTalk", () => {
     });
   });
 
+  test("what is done leaves out a call that waits, and a refused command never ran", () => {
+    const refusal = { type: "tool_result", tool_use_id: "t2", is_error: true, content: "The user doesn't want to proceed with this tool use. The tool use was rejected" };
+    const failure = { ...refusal, content: "Exit code 1" };
+    const result = (part: object) => `${jsonl("permission")}${JSON.stringify({ type: "user", message: { role: "user", content: [part] } })}\n`;
+    expect(parseTalk(jsonl("permission"))).toMatchObject({ doing: { read: 1, ran: 1 }, done: { read: 1 } });
+    expect(parseTalk(result(refusal))).toMatchObject({ doing: { read: 1 } });
+    expect(parseTalk(result(refusal))).not.toHaveProperty("doing.ran");
+    expect(parseTalk(result(failure))).toMatchObject({ doing: { read: 1, ran: 1 } });
+    expect(parseTalk(result(failure))).not.toHaveProperty("done");
+  });
+
   test("a call is pending with its whole input until it starts or has its result", () => {
     const pending = (text: string) => {
       const talk = parseTalk(text);

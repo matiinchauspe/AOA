@@ -9,8 +9,8 @@ export function joined(held: ReadThread, next: ReadThread): ReadThread {
   if (first === undefined || last === undefined) return { ...next, says: held.says, older: held.older };
   const before = held.says.filter((say) => say.pos < first.pos);
   const past = held.says.filter((say) => say.pos > last.pos);
-  const { doing, queued } = past.length > 0 ? held : next;
-  return { ok: true, says: [...before, ...next.says, ...past], older: before.length > 0 ? held.older : next.older, ...(doing && { doing }), ...(queued && { queued }) };
+  const { doing, done, queued } = past.length > 0 ? held : next;
+  return { ok: true, says: [...before, ...next.says, ...past], older: before.length > 0 ? held.older : next.older, ...(doing && { doing }), ...(done && { done }), ...(queued && { queued }) };
 }
 
 export interface Opening {

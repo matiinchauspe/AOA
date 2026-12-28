@@ -10,6 +10,8 @@ const FIRST_READ = 2_000_000;
 /** The harness writes notices as user messages; only how the unflagged ones open tells them from a person's. */
 const NOTICE = /^(<[a-z]+(-[a-z]+)+[\s>]|\[SYSTEM|\[Request interrupted|Base directory for this skill|Another Claude session)/;
 
+const REFUSED = "The user doesn't want to proceed with this tool use.";
+
 function typed(text: string): string | undefined {
   const said = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
   const command = said.match(/<command-name>([\s\S]*?)<\/command-name>/)?.[1];
@@ -149,8 +151,11 @@ function takeLine(reading: Reading, line: string, pos: number): void {
       takeCall(reading, part);
     }
     if (part?.type === "tool_result") reading.pending.delete(part.tool_use_id);
-    // A command that failed still ran, but an edit that failed or was refused changed no file.
-    if (part?.type === "tool_result" && part.is_error) reading.steps = reading.steps.filter((step) => step.kind !== "edited" || step.id !== part.tool_use_id);
+    // A command that failed still ran, but an edit that failed changed no file.
+    if (part?.type === "tool_result" && part.is_error) {
+      const refused = textOf(part.content)?.startsWith(REFUSED);
+      reading.steps = reading.steps.filter(({ id, kind }) => id !== part.tool_use_id || (kind !== "edited" && !refused));
+    }
   }
 }
 
@@ -166,11 +171,13 @@ function take(reading: Reading, bytes: Buffer): void {
 
 const talkOf = ({ says, steps, queued, pending, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
   const doing = countSteps(steps);
+  const done = pending.size > 0 ? countSteps(steps.filter(({ id }) => !pending.has(id))) : undefined;
   if (broken) return { ok: false, reason: "unreadable" };
   return {
     ok: true,
     says,
     ...(doing && { doing }),
+    ...(done && { done }),
     ...(queued.length > 0 && { queued: [...queued] }),
     ...(pending.size > 0 && { pending: [...pending.values()] }),
   };

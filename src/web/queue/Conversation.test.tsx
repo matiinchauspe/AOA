@@ -719,6 +719,13 @@ describe("a permission", () => {
       expect(host.querySelector("[role=status]")!.textContent).toBe(t(lang, "permissionHint"));
     });
 
+  test("the command that waits is not counted among those that ran", async () => {
+    talks.a = { ...talked(), doing: { ran: 3 }, done: { ran: 2 } };
+    await render(<Rail />);
+    expect(host.textContent).toContain(t("en", "stepsRan", { n: 2 }));
+    expect(host.textContent).not.toContain(t("en", "stepsRan", { n: 3 }));
+  });
+
   test("each button answers the request on the page, and brings the next item", async () => {
     await render(<Rail />);
     await look();
