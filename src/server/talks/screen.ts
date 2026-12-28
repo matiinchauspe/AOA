@@ -50,19 +50,57 @@ function unnumber(body: readonly string[]): string[] {
   });
 }
 
+interface Change {
+  before: string;
+  after: string;
+  /** How many untouched lines the screen shows on each side. */
+  lead: number;
+  trail: number;
+}
+
+function changeIn(lines: readonly string[]): Change {
+  const change: Change = { before: "", after: "", lead: 0, trail: 0 };
+  let side = " ";
+  let touched = false;
+  for (const line of lines) {
+    if (/^\s*\\ No newline at end of file/.test(line)) continue;
+    // The terminal trims a blank line down to its number.
+    const row = line.match(/^\s*\d+(?: ([ +-])(.*))?$/);
+    if (row) {
+      side = row[1] ?? " ";
+      if (side !== " ") [touched, change.trail] = [true, 0];
+      else change[touched ? "trail" : "lead"] += 1;
+    }
+    const text = squash(row ? (row[2] ?? "") : line);
+    if (side !== "+") change.before += text;
+    if (side !== "-") change.after += text;
+  }
+  return change;
+}
+
+/** Around each change Claude Code shows this many lines; fewer means the file starts or ends there. */
+const AROUND = 3;
+
+function sameOverwrite({ body, cut }: Prompt, content: string): boolean {
+  if (cut) return false;
+  const text = squash(content);
+  const parts: string[][] = [[]];
+  for (const line of body) {
+    if (/^\s*\.\.\.\s*$/.test(line)) parts.push([]);
+    else parts.at(-1)!.push(line);
+  }
+  let from = 0;
+  return parts.map(changeIn).every(({ after, lead, trail }) => {
+    const at = trail < AROUND ? text.length - after.length : text.indexOf(after, from);
+    if (after === "" || at < from || !text.startsWith(after, at) || (lead < AROUND && at !== 0)) return false;
+    from = at + after.length;
+    return true;
+  });
+}
+
 function sameEdit({ body, cut }: Prompt, from: string, to: string): boolean {
   if (cut) return false;
-  let before = "";
-  let after = "";
-  let side = " ";
-  for (const line of body) {
-    if (/^\s*\\ No newline at end of file/.test(line)) continue;
-    const row = line.match(/^\s*\d+ ([ +-])(.*)$/);
-    side = row?.[1] ?? side;
-    const text = squash(row?.[2] ?? line);
-    if (side !== "+") before += text;
-    if (side !== "-") after += text;
-  }
+  const { before, after } = changeIn(body);
   const [gone, come] = [squash(from), squash(to)];
   if (before.replaceAll(gone, () => come) === after && before.includes(gone)) return true;
   for (let at = before.indexOf(gone); at !== -1 && at < before.length; at = before.indexOf(gone, at + 1)) {
@@ -90,7 +128,11 @@ export function shows(screen: string, { tool, input }: Call): boolean {
   if (prompt === undefined) return false;
   const body = prompt.body.map(ungutter);
   if (tool === "Bash") return sameText({ ...prompt, body }, String(input.command));
-  if (tool === "Write") return asksFor(prompt, input.file_path) && sameText({ ...prompt, body: unnumber(body) }, String(input.content));
+  if (tool === "Write") {
+    if (!asksFor(prompt, input.file_path)) return false;
+    const content = String(input.content);
+    return /^\s*Do you want to overwrite /.test(prompt.question) ? sameOverwrite(prompt, content) : sameText({ ...prompt, body: unnumber(body) }, content);
+  }
   if (tool === "Edit") return asksFor(prompt, input.file_path) && sameEdit(prompt, String(input.old_string), String(input.new_string));
   const texts = stringsIn(input);
   return !prompt.cut && texts.length > 0 && texts.every((text) => holds(body.join("\n"), text));

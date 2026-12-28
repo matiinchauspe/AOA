@@ -18,6 +18,7 @@ const LONG_LINES = Array.from(
 );
 const LONG = ["cat > long.txt <<'EOF'", ...LONG_LINES, "EOF", 'echo "done | $(wc -l < long.txt)"'].join("\n");
 const write = (content: string, file = "/demo/note.txt") => call("Write", { file_path: file, content });
+const LIST = Array.from({ length: 60 }, (_, i) => (i === 4 ? "five" : i === 49 ? "fifty" : `row ${i + 1} of the list`));
 const edit = (old_string: string, new_string: string, file = "/demo/note.txt") => call("Edit", { file_path: file, old_string, new_string });
 
 describe("shows", () => {
@@ -27,6 +28,8 @@ describe("shows", () => {
     ["narrow", bash(WRAPPED)],
     ["cut", bash(LONG)],
     ["write", write("uno\ndos")],
+    ["overwrite", write("cuatro\ncinco")],
+    ["parts", write(LIST.join("\n"), "/demo/list.txt")],
     ["edit", edit("dos", "dos y medio\n  cuatro")],
     ["read", call("Read", { file_path: "/etc/hosts" })],
   ])("the prompt of %s is recognised as the call that opened it", (name, asked) => {
@@ -42,6 +45,11 @@ describe("shows", () => {
     ["another tool", "bash", write(TOUCH)],
     ["the same content for another file", "write", write("uno\ndos", "/demo/other.txt")],
     ["more content for the same file", "write", write("uno\ndos\ntres")],
+    ["an overwrite that goes on", "overwrite", write("cuatro\ncinco\nseis")],
+    ["an overwrite that starts before", "overwrite", write("tres\ncuatro\ncinco")],
+    ["the content an overwrite takes away", "overwrite", write("uno\ndos\ntres")],
+    ["an overwrite without one of its changes", "parts", write(LIST.with(49, "row 50 of the list").join("\n"), "/demo/list.txt")],
+    ["the same overwrite of another file", "parts", write(LIST.join("\n"))],
     ["an edit that leaves something else", "edit", edit("dos", "dos y medio")],
     ["an edit of something else", "edit", edit("uno", "dos y medio\n  cuatro")],
     ["a file whose name goes on", "read", call("Read", { file_path: "/etc/host" })],
@@ -51,6 +59,11 @@ describe("shows", () => {
     ["a call that already runs", "running", bash(TOUCH)],
   ])("%s is not what the screen asks", (_, name, asked) => {
     expect(shows(screen(name), asked)).toBe(false);
+  });
+
+  test("blank lines around a change, which the terminal trims to their number, do not hide an overwrite", () => {
+    const blank = screen("parts").replace(/^( +4) .*$/m, "$1").replace(/^( +6) .*$/m, "$1");
+    expect(shows(blank, write(LIST.with(3, "").with(5, "").join("\n"), "/demo/list.txt"))).toBe(true);
   });
 
   test("a prompt whose first option is no longer a plain yes is not answered", () => {
