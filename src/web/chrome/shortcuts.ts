@@ -6,7 +6,7 @@ export type Action = "next" | "fullView" | "queueMove" | "queueReply" | "train" 
 /** A row without `keys` is only listed here: `actionOf` never returns it, and its key is handled separately. */
 export const SHORTCUTS: readonly { action: Action; shown: string; label: Key; keys?: readonly string[] }[] = [
   { action: "next", shown: "N", label: "nextWaiting", keys: ["n", "N"] },
-  { action: "fullView", shown: "V", label: "allThreads", keys: ["v", "V"] },
+  { action: "fullView", shown: "V", label: "channels", keys: ["v", "V"] },
   { action: "queueMove", shown: "J / K", label: "keyQueueMove" },
   { action: "queueReply", shown: "R", label: "keyQueueReply" },
   { action: "train", shown: TRAIN_KEY.toUpperCase(), label: "trainAgent" },

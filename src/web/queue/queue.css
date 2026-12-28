@@ -30,14 +30,11 @@
 .numbers > button { margin-left: auto; border: 0; background: none; color: var(--mute); font: 500 12.5px system-ui, sans-serif; padding: 0 4px; cursor: pointer; white-space: nowrap; }
 .numbers > button:hover { color: var(--text); }
 
-.queue-forgotten { flex: none; padding: 8px 18px 0; }
-.queue-forgotten button { border: 0; background: none; color: var(--mute); font: 600 12.5px system-ui, sans-serif; padding: 3px 0; cursor: pointer; }
-.queue-forgotten button:hover { color: var(--text); }
-.queue-forgotten > button::before { content: "▸"; display: inline-block; width: 14px; }
-.queue-forgotten > button[aria-expanded="true"]::before { content: "▾"; }
-
+.queue-channel { flex: none; align-self: flex-end; max-width: 100%; overflow-wrap: anywhere; text-align: right; background: none; border: 0; padding: 16px 18px 0; color: var(--gold); font: 650 13px system-ui, sans-serif; cursor: pointer; }
+.queue-channel:hover { text-decoration: underline; text-underline-offset: 3px; }
 .queue-head { flex: none; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
 .queue-head > div { display: flex; align-items: center; gap: 10px; }
+.queue-head .close-button { margin-left: auto; }
 .queue-head small { min-width: 0; color: var(--mute); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-head h2 { margin: 11px 0 6px; font-size: 18px; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .queue-head p { margin: 0; font-size: 13px; color: var(--mute); }
@@ -100,7 +97,6 @@
 .reply-box:focus-within { border-color: var(--gold-deep); }
 .reply-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 14px/1.45 system-ui, sans-serif; padding: 3px 5px; }
 .reply-box textarea::placeholder { color: #9b8a74; }
-
 
 .queue-free { padding: 26px 24px; overflow-y: auto; }
 .queue-free h2 { margin: 0 0 6px; font-size: 24px; }

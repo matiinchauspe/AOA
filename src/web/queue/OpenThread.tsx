@@ -25,6 +25,7 @@ interface Props {
   now: number;
   lang: Lang;
   action?: ReactNode;
+  onClose?(): void;
 }
 
 const WHY: Record<NonNullable<SessionItem["why"]>, Key> = { prompt: "waitsPrompt", question: "waitsQuestion", done: "waitsDone", hold: "waitsHold" };
@@ -40,7 +41,13 @@ export const statusOf = (item: QueueItem): Key[] => {
   return [sent ? arrivalKey(item, sent) : STATE_KEY[item.state]];
 };
 
-export function OpenThread({ item, who, nameOf, reply, now, lang, action }: Props) {
+export const CloseThread = ({ lang, onClose }: { lang: Lang; onClose(): void }) => (
+  <button className="close-button" onClick={onClose} aria-label={t(lang, "closeThread")}>
+    ✕
+  </button>
+);
+
+export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClose }: Props) {
   const session = item.kind === "session" ? item : undefined;
   const sent = session?.why === undefined ? session?.sent : undefined;
   const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
@@ -56,6 +63,7 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action }: Prop
             {who.workshop}
           </span>
           {title !== who.name && <small>{who.name}</small>}
+          {onClose && <CloseThread lang={lang} onClose={onClose} />}
         </div>
         <h2>{title}</h2>
         <p data-state={item.state}>

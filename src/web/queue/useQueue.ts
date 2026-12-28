@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Home } from "../../model/home";
 import type { QueueItem, SessionItem } from "../../model/queue";
-import type { HomedQueue } from "../../model/channels";
-import { inProject, threadGroups, type Chosen } from "../../model/threads";
+import type { Channel, HomedQueue } from "../../model/channels";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, type Place } from "./place";
 
@@ -13,18 +12,20 @@ export function useQueue(village: Village | undefined) {
   const [queue, setQueue] = useState<HomedQueue | undefined>();
   const [open, setOpen] = useState(true);
   const [full, setFull] = useState(false);
-  const [chosen, setChosen] = useState<Chosen>();
+  const [channel, setChannel] = useState<Channel>();
   const [place, setPlace] = useState<Place>({});
   const [aside, setAside] = useState<{ item: QueueItem; home?: Home }>();
   const asked = useRef(0);
   const shown = useRef(0);
   const up = village !== undefined;
   const picked = place.picked ? (place.owner ?? place.id) : undefined;
+  const channels = open && full;
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
+    const wanted = [picked !== undefined && `agent=${encodeURIComponent(picked)}`, channels && "talks"].filter(Boolean).join("&");
     try {
-      const response = await fetch(`/api/queue${picked === undefined ? "" : `?agent=${encodeURIComponent(picked)}`}`);
+      const response = await fetch(`/api/queue${wanted && `?${wanted}`}`);
       if (!response.ok) return;
       const next = (await response.json()) as HomedQueue;
       // Answers can come back out of order, and an older one would undo what he just did.
@@ -34,7 +35,7 @@ export function useQueue(village: Village | undefined) {
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
-  }, [picked]);
+  }, [picked, channels]);
 
   useEffect(() => {
     if (up) void read();
@@ -49,16 +50,14 @@ export function useQueue(village: Village | undefined) {
   // GitHub's list drops a pull request once his word is the last, and he is still reading it.
   const kept = aside && picked === aside.item.id && !items.some(({ id }) => id === picked) ? aside : undefined;
   const homes = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }) };
-  const shownItems = inProject(items, homes, chosen);
   const absent = !kept && frontOf(items, place) === undefined ? picked : undefined;
-  const front = (kept && inProject([kept.item], homes, chosen)[0]) ?? frontOf(shownItems, place) ?? (absent === undefined && chosen ? shownItems[0] : undefined);
+  const front = channels && place.none ? undefined : (kept?.item ?? frontOf(items, place));
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
   const move = (step: 1 | -1) => {
-    const stays = inQueue(shownItems).some(({ id }) => id !== front?.id);
-    if (!stays) setChosen(undefined);
-    setPlace({ id: besides(stays ? shownItems : items, front, step) });
+    const id = besides(items, front, step);
+    setPlace({ id, none: id === undefined });
   };
   const step = (by: 1 | -1) => {
     if (open) return move(by);
@@ -67,18 +66,20 @@ export function useQueue(village: Village | undefined) {
   };
   /** Whoever starts waiting meanwhile may sort first, and coming back must not land on them. */
   const hold = () => {
-    if (front) setPlace({ ...place, id: front.id });
+    if (front) setPlace({ ...place, id: front.id, none: false });
   };
   const closeFull = () => {
     hold();
     setFull(false);
-    setChosen(undefined);
   };
+  const after = items.find(({ id }) => id === besides(items, front, 1));
 
   return {
     ready: queue !== undefined,
     waiting: inQueue(items).length,
     items,
+    /** With the pull request that left the queue at his comment, whose post would vanish beside its open thread. */
+    threads: kept ? [...items, { ...kept.item, wrote: true as const }] : items,
     projects: queue?.projects ?? [],
     homes,
     queue: inQueue(items),
@@ -86,27 +87,26 @@ export function useQueue(village: Village | undefined) {
     front,
     /** The one he picked, when it is not among the items: it has not loaded, or it is gone. */
     absent,
+    after: after?.id === front?.id ? undefined : after,
     followed,
     /** For a subagent this is not the item in front. */
     picked: place.picked ? place.id : undefined,
     open,
-    full: open && full,
-    chosen,
+    full: channels,
+    channel,
+    setChannel,
     openFull() {
-      hold();
+      const shown = open ? (front?.id ?? absent) : undefined;
+      setChannel(shown === undefined ? undefined : homes[shown]?.project);
+      if (shown === undefined) setPlace({ none: true });
+      else hold();
       setOpen(true);
       setFull(true);
     },
+    closeThread: () => setPlace({ none: true }),
     closeFull,
-    choose(next: Chosen | undefined) {
-      setChosen(next);
-      const threads = threadGroups(items, homes, next);
-      const first = threads.flatMap((group) => group.threads)[0] ?? threads[0]?.forgotten[0];
-      if (first && !(front && inProject([front], homes, next).length > 0)) setPlace({ id: first.id, picked: true });
-    },
     show(id?: string, owner?: string) {
       setOpen(true);
-      if (id !== undefined && !shownItems.some((item) => item.id === (owner ?? id))) setChosen(undefined);
       if (id !== undefined) setPlace({ id, picked: true, owner });
     },
     close() {

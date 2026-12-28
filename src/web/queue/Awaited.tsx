@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { t, type Lang } from "../../i18n";
-import type { Who } from "./OpenThread";
+import { CloseThread, type Who } from "./OpenThread";
 
 /** `left` is for a pull request or a run. */
 export interface Absent {
@@ -9,7 +10,13 @@ export interface Absent {
 
 const WHY = { loading: "loading", ended: "agentEnded", left: "leftQueue" } as const;
 
-export function Awaited({ who, why, lang }: Absent & { lang: Lang }) {
+interface Props extends Absent {
+  lang: Lang;
+  action?: ReactNode;
+  onClose?(): void;
+}
+
+export function Awaited({ who, why, lang, action, onClose }: Props) {
   return (
     <header className="queue-head">
       <div>
@@ -17,9 +24,11 @@ export function Awaited({ who, why, lang }: Absent & { lang: Lang }) {
           <i style={{ background: who.color }} aria-hidden="true" />
           {who.workshop}
         </span>
+        {onClose && <CloseThread lang={lang} onClose={onClose} />}
       </div>
       <h2>{who.name}</h2>
       <p role="status">{t(lang, WHY[why])}</p>
+      {action}
     </header>
   );
 }

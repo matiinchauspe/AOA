@@ -5,6 +5,7 @@ import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
+import type { Channel } from "../model/channels";
 import { ownerOf, type QueueItem } from "../model/queue";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
@@ -22,6 +23,7 @@ import { ForgePanel } from "./workshop/ForgePanel";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
+import { Channels } from "./channels/Channels";
 import { Conversation } from "./queue/Conversation";
 import type { Absent } from "./queue/Awaited";
 import type { Who } from "./queue/OpenThread";
@@ -43,7 +45,6 @@ import { QUEUE_DEFAULT, QUEUE_STORAGE_KEY } from "./rail/width";
 import { AgentCard } from "./terminal/AgentCard";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
-import { AllThreads } from "./threads/AllThreads";
 import { usePlates } from "./usePlates";
 import { useSelection } from "./useSelection";
 import { escapeStep } from "./escape";
@@ -164,11 +165,29 @@ export function App() {
     toggleFull,
   });
   const frontId = queue.open && village !== undefined && terminal.open === undefined ? (queue.absent ?? queue.front?.id) : undefined;
-  useEffect(() => {
+  const goTo = (target: { id: string } | { project: string }) => setFocus((last) => ({ ...target, seq: (last?.seq ?? 0) + 1 }));
+  const goToFront = () => {
     const project = queue.front && workshopOf(queue.front);
-    if (frontId === undefined || (project === undefined && agentOf(frontId) === undefined)) return;
-    setFocus((last) => ({ ...(project === undefined ? { id: frontId } : { project }), seq: (last?.seq ?? 0) + 1 }));
+    if (project !== undefined) goTo({ project });
+    else if (frontId !== undefined && agentOf(frontId) !== undefined) goTo({ id: frontId });
+  };
+  const wasFull = useRef(false);
+  useEffect(() => {
+    // With no thread open, the rail puts somebody in front, and the village would leave the channel's workshop.
+    if (frontId !== undefined && (queue.full || !wasFull.current)) goToFront();
   }, [frontId]);
+  useEffect(() => {
+    wasFull.current = queue.full;
+  }, [queue.full]);
+  const openChannel = (channel: Channel) => {
+    queue.setChannel(channel);
+    const project = village?.workshops.find(({ name }) => name === channel)?.project;
+    if (project !== undefined) goTo({ project });
+  };
+  const seeInVillage = () => {
+    queue.closeFull();
+    goToFront();
+  };
   const jump = useRef((_counter: Counter) => {});
   jump.current = (counter) => {
     if (!village) return;
@@ -180,7 +199,7 @@ export function App() {
     if (target?.kind === "workshop") {
       terminal.close();
       select(target.selection);
-      setFocus({ project: target.selection.project!, seq: (focus?.seq ?? 0) + 1 });
+      goTo({ project: target.selection.project! });
     }
   };
   const escape = useRef(() => {});
@@ -417,22 +436,21 @@ export function App() {
           )}
         </main>
         {fullShown && (
-          <AllThreads
-            items={queue.items}
-            homes={queue.homes}
-            projects={queue.projects}
-            chosen={queue.chosen}
-            front={queue.front}
+          <Channels
+            {...queue}
+            items={queue.threads}
             absent={absent}
-            followed={queue.followed}
             whoOf={whoOf}
             nameOf={nameOfId}
             colorOf={colorNamed}
             reply={reply}
             now={now}
             lang={lang}
-            onChoose={queue.choose}
-            onShow={queue.show}
+            onChannel={openChannel}
+            onShow={showConversation}
+            onNext={nextInQueue}
+            onCloseThread={queue.closeThread}
+            onVillage={seeInVillage}
             onBack={queue.closeFull}
           />
         )}
@@ -471,7 +489,7 @@ export function App() {
             )}
             {village && conversationShown && (
               <div className="rail-view">
-                <RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onAll={toggleFull} onClose={closeRail} />
+                <RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onChannels={toggleFull} onClose={closeRail} />
                 {numbers}
                 <Conversation
                   ready={queue.ready}
@@ -484,6 +502,8 @@ export function App() {
                   now={now}
                   lang={lang}
                   onShow={showConversation}
+                  channel={queue.front && queue.homes[queue.front.id]?.project}
+                  onChannel={toggleFull}
                 />
               </div>
             )}

@@ -5,6 +5,8 @@ export interface Place {
   picked?: boolean;
   /** Whose thread shows a subagent's work, kept because the subagent ends first. */
   owner?: string;
+  /** He opened no thread or closed it. The rail, which always shows one, does not look at this. */
+  none?: boolean;
 }
 
 export const inQueue = (items: readonly QueueItem[]) => items.filter(isQueued);

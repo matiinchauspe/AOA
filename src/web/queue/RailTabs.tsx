@@ -6,11 +6,11 @@ interface Props {
   lang: Lang;
   onConversation?(): void;
   onTerminal?(): void;
-  onAll?(): void;
+  onChannels?(): void;
   onClose(): void;
 }
 
-export function RailTabs({ tab, waiting, lang, onConversation, onTerminal, onAll, onClose }: Props) {
+export function RailTabs({ tab, waiting, lang, onConversation, onTerminal, onChannels, onClose }: Props) {
   return (
     <div className="rail-tabs">
       <button className="rail-tab" aria-pressed={tab === "conversation"} onClick={onConversation}>
@@ -20,9 +20,9 @@ export function RailTabs({ tab, waiting, lang, onConversation, onTerminal, onAll
       <button className="rail-tab" aria-pressed={tab === "terminal"} disabled={tab !== "terminal" && !onTerminal} onClick={onTerminal}>
         {t(lang, "terminal")}
       </button>
-      {onAll && (
-        <button className="rail-tab rail-all" onClick={onAll}>
-          {t(lang, "seeAllThreads")} <kbd>V</kbd>
+      {onChannels && (
+        <button className="rail-tab rail-all" onClick={onChannels}>
+          {t(lang, "seeChannels")} <kbd>V</kbd>
         </button>
       )}
       <button className="close-button" onClick={onClose} aria-label={t(lang, "closePanel")}>

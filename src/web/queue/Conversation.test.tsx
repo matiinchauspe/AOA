@@ -78,7 +78,7 @@ let modules: {
   Conversation: typeof import("./Conversation").Conversation;
   Numbers: typeof import("./Numbers").Numbers;
   RailTabs: typeof import("./RailTabs").RailTabs;
-  AllThreads: typeof import("../threads/AllThreads").AllThreads;
+  Channels: typeof import("../channels/Channels").Channels;
   useQueue: typeof UseQueue;
   useQueueKeys: typeof import("./useQueueKeys").useQueueKeys;
   useReply: typeof import("./useReply").useReply;
@@ -116,7 +116,7 @@ beforeAll(async () => {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
-  modules = { ...(await import("./Conversation")), ...(await import("./Numbers")), ...(await import("./RailTabs")), ...(await import("../threads/AllThreads")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
+  modules = { ...(await import("./Conversation")), ...(await import("./Numbers")), ...(await import("./RailTabs")), ...(await import("../channels/Channels")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
 });
 
 afterAll(() => {
@@ -159,8 +159,9 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
   const whoOf = ({ id }: QueueItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", deduced: queue.homes[id]?.deduced });
   if (queue.full)
     return (
-      <modules.AllThreads
+      <modules.Channels
         {...queue}
+        items={queue.threads}
         absent={absent}
         whoOf={whoOf}
         nameOf={(id) => id}
@@ -168,8 +169,11 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         reply={reply}
         now={0}
         lang={lang}
-        onChoose={queue.choose}
+        onChannel={queue.setChannel}
         onShow={queue.show}
+        onNext={queue.next}
+        onCloseThread={queue.closeThread}
+        onVillage={queue.closeFull}
         onBack={queue.closeFull}
       />
     );
@@ -188,6 +192,8 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         now={0}
         lang={lang}
         onShow={queue.show}
+        onChannel={queue.openFull}
+        channel={queue.front && queue.homes[queue.front.id]?.project}
       />
       <input />
     </>
@@ -400,12 +406,12 @@ describe("an agent picked before it loads", () => {
       expect(host.querySelector("textarea")).toBeNull();
     });
 
-  test("shows it in the full view too, in place of another's thread", async () => {
+  test("shows it in the channels too, in place of another's thread", async () => {
     await render(<Rail />);
     await press("v");
     alive.add("new");
     await pick("new");
-    expect(host.querySelector(".threads-open h2")!.textContent).toBe("new");
+    expect(host.querySelector(".channel-thread h2")!.textContent).toBe("new");
     expect(host.querySelector("textarea")).toBeNull();
   });
 
@@ -1098,11 +1104,11 @@ describe("an action Tenaza holds", () => {
     expect([front(), box()!.value]).toEqual(["b", "Usá otra"]);
   });
 
-  test("titles its row of the full view with its command", async () => {
+  test("titles its post with its command", async () => {
     answer = { items: [held("a"), held("b", { hold: { id: "h", tool: "mcp__linear__save", details: [] } })], waiting: 2, projects: [], homes: {} };
     await render(<Rail />);
     await press("v");
-    expect([...host.querySelectorAll(".threads-item > b")].map((title) => title.textContent)).toEqual([t("en", "permissionRuns", { command: COMMAND }), t("en", "holdAsks", { tool: "mcp__linear__save" })]);
+    expect([...host.querySelectorAll(".post button > b")].map((title) => title.textContent)).toEqual([t("en", "permissionRuns", { command: COMMAND }), t("en", "holdAsks", { tool: "mcp__linear__save" })]);
   });
 });
 
@@ -1239,18 +1245,17 @@ describe("a pull request in the queue", () => {
     expect(front()).toBe("b");
   });
 
-  test("a pull request he commented on is still in front in the full view, but not under another project", async () => {
+  test("the post of a pull request he commented on stays in its channel and in general while its thread is open", async () => {
     answer = { ...answer, projects: ["aldea", "forja"], homes: { "pull:forja#7": { project: "forja" }, b: { project: "aldea" } } };
     await render(<Rail />);
     await type("Dale");
     answer = { ...answer, items: [item("b")], waiting: 1 };
     await press("Enter", { target: box()! });
     await press("v");
-    expect(front()).toBe("pull:forja#7");
-    await act(async () => queue.choose({ project: "forja" }));
-    expect(front()).toBe("pull:forja#7");
-    await act(async () => queue.choose({ project: "aldea" }));
-    expect(front()).toBe("b");
+    const names = () => [...host.querySelectorAll(".post header > b")].map((name) => name.textContent);
+    expect([queue.channel, front(), names()]).toEqual(["forja", "pull:forja#7", ["GitHub"]]);
+    await act(async () => queue.setChannel(undefined));
+    expect(names()).toEqual(["b", "GitHub"]);
   });
 
   test("a merge goes on to the next one", async () => {
@@ -1472,125 +1477,185 @@ describe("the head of a thread", () => {
   });
 });
 
-describe("the full view", () => {
+describe("the channels", () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 0, 1, hour)).toISOString();
   const HOMED = {
-    items: [item("a"), item("b"), item("c"), item("busy", { state: "working", why: undefined })],
+    items: [item("a", { opened: at(2) }), item("b", { opened: at(1) }), item("c", { opened: at(3) }), item("busy", { state: "working", why: undefined, opened: at(4) })],
     waiting: 3,
     projects: ["aldea", "forja", "horno"],
     homes: { a: { project: "forja" }, b: { project: "aldea", deduced: true as const }, c: { project: "forja" }, busy: {} },
   };
-  const rows = () => [...host.querySelectorAll(".threads-item > b")].map((name) => name.textContent);
-  const projects = () => [...host.querySelectorAll(".threads-projects button")].slice(2).map((button) => button.textContent);
-  const choose = (name: string) =>
-    act(async () => ([...host.querySelectorAll<HTMLElement>(".threads-projects button")].find((button) => button.textContent!.startsWith(name))!).click());
-  const full = () => host.querySelector(".threads") !== null;
+  const texts = (selector: string) => [...host.querySelectorAll(selector)].map((element) => element.textContent);
+  const posts = () => texts(".post header > b");
+  const listed = () => texts(".channel-list button").slice(1);
+  const clickOn = (start: string) => act(async () => [...host.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent!.startsWith(start))!.click());
+  const full = () => host.querySelector(".channels") !== null;
   beforeEach(() => {
     answer = HOMED;
   });
 
-  test("V opens it on the item in front, and V again returns to the same one", async () => {
+  test("V opens the channel of the open thread's project with that thread beside, and V again returns to the same one", async () => {
     await render(<Rail />);
     await press("j");
     await press("v");
-    expect([full(), front()]).toEqual([true, "b"]);
+    expect([full(), queue.channel, front()]).toEqual([true, "aldea", "b"]);
     answer = { ...HOMED, items: [item("new", { why: "question", asks: true }), ...HOMED.items], waiting: 4 };
     await beat();
     await press("v");
     expect([full(), front()]).toEqual([false, "b"]);
   });
 
-  test("lists every project with how many of its items need him, and the deduced project marked", async () => {
+  test("from a closed rail they open on general with no thread, though somebody waits, and going back shows the first", async () => {
     await render(<Rail />);
-    await press("v");
-    expect(projects()).toEqual(["forja2", "aldea1", "horno", `${t("en", "noProject")}1`]);
-    expect(rows()).toEqual(["a", "b", "c", "busy"]);
-    expect([...host.querySelectorAll(".threads-top small")].map((mark) => mark.textContent)).toEqual([t("en", "deduced")]);
+    await act(async () => queue.close());
+    await act(async () => queue.openFull());
+    await beat();
+    expect([full(), queue.channel, front(), host.querySelector(".channel-thread")]).toEqual([true, undefined, undefined, null]);
+    expect(posts()).toEqual(["b", "a", "c", "busy"]);
+    await clickOn("←");
+    expect([full(), front()]).toEqual([false, "a"]);
   });
 
-  test("the list scrolls to the thread in front when it opens and when he moves", async () => {
+  test("with nobody waiting they open with no thread, and whoever stops meanwhile brings none", async () => {
+    answer = { ...HOMED, items: [HOMED.items[3]!], waiting: 0 };
+    await render(<Rail />);
+    await press("v");
+    answer = HOMED;
+    await beat();
+    expect([full(), front()]).toEqual([true, undefined]);
+  });
+
+  test("closing the thread leaves the channel alone, and Next waiting brings one again", async () => {
+    await render(<Rail />);
+    await press("v");
+    await act(async () => host.querySelector<HTMLElement>(`[aria-label="${t("en", "closeThread")}"]`)!.click());
+    expect([full(), queue.channel, front()]).toEqual([true, "forja", undefined]);
+    await press("n");
+    expect([queue.channel, front()]).toEqual(["forja", "a"]);
+  });
+
+  test("the agents' talks are asked for only while the channels are open", async () => {
+    await render(<Rail />);
+    expect(asked.filter((url) => url.includes("talks"))).toEqual([]);
+    await press("v");
+    expect(asked.findLast((url) => url.startsWith("/api/queue"))).toBe("/api/queue?talks");
+    await press("v");
+    expect(asked.findLast((url) => url.startsWith("/api/queue"))).toBe("/api/queue");
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`the list holds general, every project with its number and every live agent, in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      await press("v");
+      expect(listed()).toEqual(["# general3", "# forja2", "# aldea1", "# horno", "aforja", "baldea", "cforja", "busyforja"]);
+      expect(texts(".channel-list [data-quiet]")).toEqual(["# horno"]);
+      expect(texts(".channel-list h4")).toEqual([t(lang, "projects"), t(lang, "channelAgents")]);
+      expect(texts(".channel-list [aria-current]")).toEqual(["# forja2", "aforja"]);
+    });
+
+  test("a project's channel holds its threads oldest first, the forgotten one marked and out of the number", async () => {
+    answer = { ...HOMED, items: [HOMED.items[0]!, HOMED.items[1]!, { ...HOMED.items[2]!, forgotten: true, opened: at(0) }], waiting: 2 };
+    await render(<Rail />);
+    await press("v");
+    expect(posts()).toEqual(["c", "a"]);
+    expect(texts(".post header small")).toEqual([t("en", "forgotten")]);
+    expect(listed().slice(0, 3)).toEqual(["# general2", "# aldea1", "# forja1"]);
+    await clickOn("# general");
+    expect(posts()).toEqual(["b", "a"]);
+    expect(texts(".post header small")).toEqual([t("en", "deduced")]);
+  });
+
+  test("a channel with no thread says so, and going back keeps the one that was open", async () => {
+    await render(<Rail />);
+    await press("j");
+    await press("v");
+    await clickOn("# horno");
+    expect([texts(".channel-empty"), texts(".channel-head h2"), front()]).toEqual([[t("en", "channelEmpty")], ["# horno"], "b"]);
+    await clickOn(t("en", "seeInVillage"));
+    expect([full(), front()]).toEqual([false, "b"]);
+  });
+
+  test("a click on a post or on an agent opens its thread and leaves the channel", async () => {
+    await render(<Rail />);
+    await press("v");
+    await act(async () => host.querySelectorAll<HTMLElement>(".post button")[1]!.click());
+    expect([queue.channel, front()]).toEqual(["forja", "c"]);
+    await clickOn("busy");
+    expect([queue.channel, front()]).toEqual(["forja", "busy"]);
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`the open thread offers the next one while someone else waits, in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      expect(texts(".channels-next")).toEqual([]);
+      await press("v");
+      expect(texts(".channels-next")).toEqual([`${t(lang, "nextIs", { name: "b", project: "aldea" })} →`]);
+      await act(async () => host.querySelector<HTMLElement>(".channels-next")!.click());
+      expect(front()).toBe("b");
+      answer = { ...HOMED, items: [HOMED.items[1]!, HOMED.items[3]!], waiting: 1 };
+      await beat();
+      expect(texts(".channels-next")).toEqual([]);
+    });
+
+  for (const lang of ["en", "es"] as const)
+    test(`the thread in the rail opens in its project's channel, or in general with no project, in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      await clickOn(t(lang, "seeInChannel", { channel: "forja" }));
+      expect([full(), queue.channel, front()]).toEqual([true, "forja", "a"]);
+      await press("v");
+      await act(async () => queue.show("busy"));
+      await clickOn(t(lang, "seeInChannel", { channel: "general" }));
+      expect([full(), queue.channel, front()]).toEqual([true, undefined, "busy"]);
+    });
+
+  test("the open thread's post scrolls into sight when it opens and when he moves", async () => {
     const scrolled: (string | null)[] = [];
     dom.Element.prototype.scrollIntoView = function () {
-      if (this.matches(".threads-item")) scrolled.push(this.querySelector("b")!.textContent);
+      if (this.matches(".post button")) scrolled.push(this.closest(".post")!.querySelector("header > b")!.textContent);
     };
     await render(<Rail />);
-    await press("j");
     await press("v");
-    await press("j");
-    expect(scrolled).toEqual(["b", "c"]);
+    await act(async () => queue.show("c"));
+    expect(scrolled).toEqual(["a", "c"]);
   });
 
-  test("a waiting thread with no words of its agent says why it waits, not what he asked", async () => {
-    const talk = { ok: true as const, request: { text: "Set up the backups", at: "" }, steps: [] };
-    answer = { ...HOMED, items: [item("a", { why: "question", talk: talk as never }), item("busy", { state: "working", why: undefined, talk: talk as never })] };
-    await render(<Rail />);
-    await press("v");
-    expect([...host.querySelectorAll(".threads-snippet")].map((line) => line.textContent)).toEqual([`a: ${t("en", "waitsQuestion")}`, `busy: ${t("en", "working")}`]);
-  });
-
-  test("a session's row is titled with what it asks, or else with what he asked, and then says who and its closing words", async () => {
+  test("a post says what it asks or is about, its state and how many messages it has", async () => {
     const request = { who: "you" as const, text: "Tidy the notes\nand the drafts", pos: 1 };
-    const closing = { who: "agent" as const, text: "Two folders hold **old** builds.\n\nShould I delete them?", pos: 2 };
+    const said = { ok: true as const, count: 2, request };
     const part = { question: "Which `oven` first?", header: "Oven", many: false, options: [] };
     const permission = { call: "c", tool: "Bash", command: "rm *.tmp && echo `date` $&", details: [], answerable: true };
-    const said = { ok: true as const, count: 2, request, closing };
     answer = {
-      ...HOMED,
+      waiting: 7,
+      projects: [],
+      homes: {},
       items: [
         item("a", { why: "question", talk: { ...said, question: "Should I **delete** them?" } }),
-        item("b", { why: "done", talk: said }),
-        item("c", { why: "prompt", talk: said, question: { call: "q", parts: [part], answerable: true } }),
-        item("d", { why: "prompt", talk: { ok: true, count: 2, request }, permission }),
-        item("e", { why: "prompt", talk: said, permission: { ...permission, tool: "Write", command: undefined } }),
-        item("f", { why: "done" }),
-        item("g", { state: "working", why: undefined, talk: { ok: true, count: 2, request } }),
+        item("b", { talk: said }),
+        item("c", { why: "prompt", talk: { ...said, count: 1 }, question: { call: "q", parts: [part], answerable: true } }),
+        item("d", { why: "prompt", talk: { ...said, count: 40, partial: true }, permission }),
+        item("e", { talk: { ok: true, count: 0 } }),
+        item("f", {}),
+        pull(7),
+        run({ parked: { question: "Which **clay**?", stamp: "s" } as never }),
+        run({ id: "run:z", ticket: "f/02" }),
       ],
     };
     await render(<Rail />);
     await press("v");
-    const words = "Two folders hold old builds.\n\nShould I delete them?";
-    expect([...host.querySelectorAll(".threads-item")].map((row) => [row.querySelector("b")!.textContent, row.querySelector(".threads-snippet")!.textContent])).toEqual([
-      ["Should I delete them?", `a: ${words}`],
-      ["Tidy the notes", `b: ${words}`],
-      ["Which oven first?", `c: ${words}`],
-      ["Run a command: rm *.tmp && echo `date` $&", `d: ${t("en", "waitsPermission")}`],
-      [t("en", "permissionAsks", { tool: "Write" }), `e: ${words}`],
-      ["f", t("en", "waitsDone")],
-      ["Tidy the notes", `g: ${t("en", "working")}`],
+    const many = (n: number) => t("en", "messagesMany", { n });
+    const shown = [...host.querySelectorAll(".post")].map((post) => [post.querySelector("header > b")!.textContent, post.querySelector("button > b")?.textContent, post.querySelector("u")?.textContent]);
+    expect(shown).toEqual([
+      ["a", "Should I delete them?", many(2)],
+      ["b", "Tidy the notes", many(2)],
+      ["c", "Which oven first?", t("en", "messagesOne")],
+      ["d", "Run a command: rm *.tmp && echo `date` $&", t("en", "messagesPartial", { n: 40 })],
+      ["e", t("en", "freshSession"), many(0)],
+      ["f", undefined, undefined],
+      ["GitHub", "pull:forja#7", t("en", "messagesOne")],
+      ["f/01", "Which clay?", t("en", "messagesOne")],
+      ["f/02", "Oven", many(0)],
     ]);
-    expect(host.querySelector(".queue-head small")!.textContent).toBe("a");
-  });
-
-  test("a chosen project filters the list and shows its first thread; going back keeps that thread", async () => {
-    await render(<Rail />);
-    await press("v");
-    await choose("aldea");
-    expect([rows(), front()]).toEqual([["b"], "b"]);
-    await choose(t("en", "noProject"));
-    expect([rows(), front()]).toEqual([["busy"], "busy"]);
-    await press("v");
-    expect([full(), front()]).toEqual([false, "busy"]);
-  });
-
-  test("a project with nothing open says so, and going back lands where he was", async () => {
-    await render(<Rail />);
-    await press("j");
-    await press("v");
-    await choose("horno");
-    expect(host.querySelector(".threads-none")!.textContent).toBe(t("en", "nothingOpen", { project: "horno" }));
-    expect(front()).toBeUndefined();
-    await press("v");
-    expect(front()).toBe("b");
-  });
-
-  test("next stays in the chosen project while somebody else waits there, and then takes anybody", async () => {
-    await render(<Rail />);
-    await press("v");
-    await choose("forja");
-    await press("n");
-    expect([front(), rows()]).toEqual(["c", ["a", "c"]]);
-    await choose("aldea");
-    await press("n");
-    expect([front(), rows().length]).toEqual(["c", 4]);
+    expect(texts(".post button > span")[3]).toStartWith(t("en", "waitsPermission"));
   });
 
   test("he answers from the same box as in the rail, and what he typed there is still in it", async () => {

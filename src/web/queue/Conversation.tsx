@@ -1,4 +1,5 @@
 import { t, type Lang } from "../../i18n";
+import type { Channel } from "../../model/channels";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { Answered } from "./Answered";
 import { Awaited, type Absent } from "./Awaited";
@@ -18,9 +19,11 @@ interface Props {
   now: number;
   lang: Lang;
   onShow(id: string): void;
+  channel: Channel;
+  onChannel(): void;
 }
 
-export function Conversation({ ready, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow }: Props) {
+export function Conversation({ ready, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow, channel, onChannel }: Props) {
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
   if (absent)
     return (
@@ -40,6 +43,9 @@ export function Conversation({ ready, front, absent, followed, whoOf, nameOf, re
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
       {answered}
+      <button className="queue-channel" onClick={onChannel}>
+        {t(lang, "seeInChannel", { channel: channel ?? "general" })} ↗
+      </button>
       <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} />
     </section>
   );

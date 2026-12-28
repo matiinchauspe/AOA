@@ -30,6 +30,9 @@ export function sinceWords(lang: Lang, since: string | undefined, now: number): 
 
 export const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
 
+/** A pull request's or a run's full name is its title. */
+export const shortNameOf = (item: QueueItem, name: string) => (item.kind === "pull" ? "GitHub" : item.kind === "run" ? item.ticket : name);
+
 export function titleOf(item: QueueItem, name: string, lang: Lang): string {
   if (item.kind !== "session") return name;
   const { hold, permission, question, talk, why } = item;
