@@ -1,6 +1,7 @@
 /* Under the shortcut sheet and the activity history, which open over it. */
 .channels { position: absolute; inset: 0; z-index: 2; background: #17110dfa; display: grid; grid-template-columns: 226px minmax(0, 1fr); min-height: 0; }
 .channels[data-thread] { grid-template-columns: 226px minmax(340px, 1fr) minmax(380px, 1fr); }
+@media (max-width: 1000px) { .channels[data-thread] { grid-template-columns: 170px minmax(250px, 1fr) minmax(320px, 1fr); } .channels-back small { display: none; } }
 
 .channel-list { background: #120d0a; padding: 12px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .channel-list h4 { margin: 16px 10px 4px; font-size: 12px; font-weight: 600; color: var(--mute); }
@@ -25,6 +26,7 @@
 .post-face { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: #8a7a66; color: #fff; font-weight: 750; font-size: 15px; text-shadow: 0 1px 2px #0009; }
 .post header { display: flex; flex-wrap: wrap; gap: 0 9px; align-items: baseline; margin-bottom: 3px; font-size: 14px; }
 .post header > b { overflow-wrap: anywhere; }
+.post header .thread-flag { margin-left: -5px; }
 .post time, .post small { color: var(--mute); font-size: 12px; }
 .post button { display: block; width: 100%; text-align: left; font: inherit; font-size: 14px; line-height: 1.45; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 2px 8px 6px; margin-left: -8px; cursor: pointer; overflow-wrap: anywhere; }
 .post button:hover { background: #ffffff0a; }
@@ -36,6 +38,8 @@
 .post button[data-forgotten] .queue-dot { background: #a8957d; }
 
 .channel-thread { min-width: 0; background: #1c1510; border-left: 1px solid var(--line); }
+.channel-thread .queue-head > div { min-height: 30px; }
+.channel-thread .queue-head h2 { margin: 6px 0; }
 .channels-jump { font: 650 12.5px system-ui, sans-serif; color: var(--gold); background: none; border: 0; padding: 8px 0 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .channels-next { flex: none; align-self: flex-end; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 6px 16px 14px; border: 1px solid var(--gold-deep); background: #1c1510; color: var(--gold); font: 650 13px system-ui, sans-serif; padding: 7px 13px; border-radius: 999px; cursor: pointer; }
 
