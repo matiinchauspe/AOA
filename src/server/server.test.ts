@@ -769,7 +769,7 @@ describe("work he asks for in his own words", () => {
     const { ask, queue, base } = await asking();
     await ask({ project: "telar" });
     const { items, homes } = await queue();
-    expect(items).toMatchObject([{ kind: "session", id: "new:o1", starting: true, wrote: true, state: "working", talk: { ok: true, count: 1, request: { who: "you", text: TEXT } } }]);
+    expect(items).toMatchObject([{ kind: "session", id: "new:o1", starting: { id: "@1" }, wrote: true, state: "stalled", talk: { ok: true, count: 1, request: { who: "you", text: TEXT } } }]);
     expect(homes["new:o1"]).toEqual({ project: "telar" });
     expect(await (await fetch(`${base}/api/talk?agent=new:o1`)).json()).toMatchObject({ ok: true, older: false, says: [{ who: "you", text: TEXT }] });
   });

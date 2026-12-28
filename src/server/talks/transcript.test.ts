@@ -3,6 +3,7 @@ import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TalkPage } from "../../model/talk";
+import { workPrompt } from "../apprentice";
 import { createTalks, parseTalk } from "./transcript";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
@@ -43,6 +44,16 @@ describe("parseTalk", () => {
         { who: "agent", text: "The preview is ready.\n\nShall I promote it to production?" },
       ],
     });
+  });
+
+  test("an agent started with his message opens with his words alone", () => {
+    const text = "arreglá el <b>título</b>\n\n  - y el menú";
+    const says = (work: Parameters<typeof workPrompt>[0]) => {
+      const talk = parseTalk(`${JSON.stringify({ type: "user", message: { role: "user", content: workPrompt(work) } })}\n`);
+      return talk.ok && talk.says.map((say) => say.text);
+    };
+    expect(says({ text, where: { project: "telar", folder: "telar" } })).toEqual([text]);
+    expect(says({ text, think: true })).toEqual([text]);
   });
 
   test("what is done leaves out a call that waits, and a refused command never ran", () => {

@@ -29,7 +29,8 @@ export interface SessionItem extends Waiter {
   sent?: { at: number; state: Arrival };
   runs: Whereabouts["runs"];
   helpers: string[];
-  starting?: true;
+  /** The window it starts in, where Claude Code may be asking him something before it has a session. */
+  starting?: TerminalWindow;
   waitingHelper?: string;
   talk?: ItemTalk;
 }

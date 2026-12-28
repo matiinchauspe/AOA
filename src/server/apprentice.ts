@@ -52,14 +52,25 @@ export interface Work {
   think?: boolean;
 }
 
+const LABEL_FIRST = "Your first shell command must be exactly: tenaza label project=";
+const NO_LABEL = "This belongs to no project yet, so do not label this session with one.";
+const HIS_WORDS = "Answer in the language of the message.\n\n";
+
 export function workPrompt({ text, where, think }: Work): string {
   const label = where
-    ? `Your first shell command must be exactly: tenaza label project=${where.project}. ${harness(where.folder)}`
-    : "This belongs to no project yet, so do not label this session with one.";
+    ? `${LABEL_FIRST}${where.project}. ${harness(where.folder)}`
+    : NO_LABEL;
   const how = think
     ? "The message below is something big or new. Think it through with the human first: ask one question at a time, starting now with the most important one, and build nothing until they tell you to."
     : "The message below is the work the human wants done. Act on it now: do not wait for more instructions, and take no ticket.";
-  return `${label} ${how} Answer in the language of the message.\n\n${plainText(text)}`;
+  return `${label} ${how} ${HIS_WORDS}${plainText(text)}`;
+}
+
+/** What he asked for, in the first message of an agent that started with it. */
+export function askedIn(prompt: string): string | undefined {
+  const at = prompt.indexOf(HIS_WORDS);
+  const ours = (prompt.startsWith(LABEL_FIRST) || prompt.startsWith(NO_LABEL)) && !prompt.slice(0, at).includes("\n");
+  return at !== -1 && ours ? prompt.slice(at + HIS_WORDS.length) : undefined;
 }
 
 function quote(word: string): string {

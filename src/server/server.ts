@@ -138,7 +138,7 @@ export function startServer(options: ServerOptions) {
       if (!created.ok) return { status: created.status, body: { error: created.error } };
       const { spawn, window } = created;
       if (where) world.addSpawn(spawn);
-      starts.add({ thread, at: Date.now(), text, dir: spawn.dir, tmux: window.tmux, before: spawn.before, ...(label !== undefined && { project: label }) });
+      starts.add({ thread, at: Date.now(), text, dir: spawn.dir, window, before: spawn.before, ...(label !== undefined && { project: label }) });
       return { status: 200, body: { thread } };
     });
   }

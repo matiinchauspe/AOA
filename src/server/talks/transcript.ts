@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Call, NoTalk, Say, Steps, Talk, TalkPage } from "../../model/talk";
+import { askedIn } from "../apprentice";
 
 /** Claude Code's transcript format is not a public contract, so nothing outside this file may know its shape. */
 
@@ -19,7 +20,7 @@ function typed(text: string): string | undefined {
     const args = said.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? "";
     return `${command.trim()} ${args.trim()}`.trim();
   }
-  return said === "" || NOTICE.test(said) ? undefined : said;
+  return said === "" || NOTICE.test(said) ? undefined : (askedIn(said) ?? said);
 }
 
 function parseRow(line: string): Record<string, unknown> | undefined {

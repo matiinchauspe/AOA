@@ -11,14 +11,14 @@ export interface Start {
   /** Without one it works at the workspace's root. */
   project?: string;
   dir: string;
-  tmux: TerminalWindow["tmux"];
+  window: TerminalWindow;
   /** tmux gives a pane's number again once its server starts over. */
   before: readonly string[];
 }
 
 export type Outcome = { session: BoardSession["id"] } | { closed: true };
 
-export function outcomeOf({ tmux, before }: Start, live: readonly BoardSession[], windows: readonly TerminalWindow[]): Outcome | undefined {
+export function outcomeOf({ window: { tmux }, before }: Start, live: readonly BoardSession[], windows: readonly TerminalWindow[]): Outcome | undefined {
   const session = live.find((s) => isInPane({ tmux }, s) && s.parentId === undefined && !before.includes(s.id));
   if (session) return { session: session.id };
   const stands = tmux === undefined || windows.some((w) => w.tmux?.socket === tmux.socket && w.tmux.panes.some((pane) => tmux.panes.includes(pane)));
@@ -28,18 +28,18 @@ export function outcomeOf({ tmux, before }: Start, live: readonly BoardSession[]
 export const firstSay = ({ at, text }: Start): Say => ({ pos: 0, who: "you", text, at: new Date(at).toISOString() });
 
 export function startingItem(start: Start): SessionItem {
-  const { thread, at, project, dir } = start;
+  const { thread, at, project, dir, window } = start;
   const since = new Date(at).toISOString();
   return {
     kind: "session",
     id: thread,
     project: project ?? dir,
-    state: "working",
+    state: "stalled",
     asks: false,
     since,
     opened: since,
     wrote: true,
-    starting: true,
+    starting: window,
     runs: "unknown",
     helpers: [],
     talk: { ok: true, count: 1, request: firstSay(start) },
