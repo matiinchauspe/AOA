@@ -76,7 +76,7 @@ function OnItsWay({ id, said, text, near, stage, foreman, lang }: Order & { text
       {stage.is === "waits" && (
         <div className="order-ways">
           <button className="btn btn-gold" onClick={() => foreman.stop(id)}>
-            {t(lang, "passStop")} · <SecondsLeft until={stage.until} />
+            {t(lang, "passStop")} · <SecondsLeft key={stage.until} until={stage.until} />
           </button>
           <button className="btn" onClick={() => foreman.hurry(id)}>
             {t(lang, "passNow")}

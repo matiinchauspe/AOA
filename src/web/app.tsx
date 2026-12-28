@@ -6,7 +6,7 @@ import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
 import { projectRows, type Channel } from "../model/channels";
-import { ownerOf, type QueueItem } from "../model/queue";
+import { ownerOf, type QueueItem, type SessionItem } from "../model/queue";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
@@ -75,6 +75,9 @@ function storage(): Storage | undefined {
   }
 }
 
+type Starting = SessionItem & Required<Pick<SessionItem, "starting">>;
+const isStarting = (item: QueueItem): item is Starting => item.kind === "session" && item.starting !== undefined;
+
 export function App() {
   const [lang, setLang] = useState<Lang>(() => loadLang(storage()));
   const state = useVillage();
@@ -114,7 +117,9 @@ export function App() {
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
   const log = useJournal(village, now);
-  useAlerts(village, plates, terminal.open?.apprenticeId, muted);
+  const turned = queue.became[terminal.open?.apprenticeId ?? ""];
+  const terminalOf = turned && "session" in turned ? turned.session : terminal.open?.apprenticeId;
+  useAlerts(village, plates, terminalOf, muted);
 
   const toggleMuted = () => {
     setMuted(!muted);
@@ -150,6 +155,10 @@ export function App() {
     queue.show(apprentice.id);
     void terminal.select(apprentice, labelOf(apprentice, village), village.apprentices);
   };
+  const showStarting = ({ id, starting, project }: Starting) => {
+    queue.show(id);
+    terminal.show({ window: starting, title: t(lang, "newAgent"), project, apprenticeId: id });
+  };
   const nextInQueue = () => {
     queue.next();
     showConversation();
@@ -162,7 +171,7 @@ export function App() {
     },
     reply: () => {
       // The box has to be on the page before it can take the focus.
-      if (terminal.open) flushSync(() => showConversation(terminal.open?.apprenticeId));
+      if (terminal.open) flushSync(() => showConversation(terminalOf));
       (reply.box.current ?? foreman.box.current)?.focus();
     },
     toggleFull,
@@ -194,7 +203,7 @@ export function App() {
     const clock = Date.now();
     setNow(clock);
     const agents = counter === "waiting" || counter === "working";
-    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (terminal.open?.apprenticeId ?? queue.picked ?? frontId) : selection?.project);
+    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (terminalOf ?? queue.picked ?? frontId) : selection?.project);
     if (target?.kind === "agent") openConversation(target.apprentice);
     if (target?.kind === "workshop") {
       terminal.close();
@@ -253,7 +262,7 @@ export function App() {
   const failing = pullCount(plates, "failing");
   const { panelOpen, forgeShown, conversationShown, railOpen } = railViews({ village, selection, forgeOpen, terminalOpen: terminal.open !== undefined, queueOpen: queue.open });
   const fullShown = queue.full && conversationShown;
-  const rail = conversationShown || terminal.open?.apprenticeId !== undefined ? queueRail : panelRail;
+  const rail = conversationShown || terminalOf !== undefined ? queueRail : panelRail;
   const stations = village?.workshops.filter((w) => w.inForge) ?? [];
   const closeRail = () => {
     terminal.close();
@@ -265,7 +274,9 @@ export function App() {
     choice.openForge();
   }
   const waitingAt = village ? waitingByProject(village, new Date(now)) : new Map<string, number>();
-  const openAgent = agentOf(terminal.open?.apprenticeId);
+  const openAgent = agentOf(terminalOf);
+  const openThread = openAgent?.id ?? queue.items.filter(isStarting).find(({ id }) => id === terminalOf)?.id;
+  const frontStarting = queue.front && isStarting(queue.front) ? queue.front : undefined;
   const frontAgent = conversationShown ? agentOf(queue.absent ?? queue.front?.id) : undefined;
   const railWorkshop = village?.workshops.find((w) => w.project === (openAgent === undefined ? terminal.open?.project : openAgent.place === "workshop" ? openAgent.project : undefined));
   const colorNamed = (name: string) => {
@@ -275,7 +286,7 @@ export function App() {
   const whoOf = (item: QueueItem): Who => {
     const agent = agentOf(item.id);
     const name =
-      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : agent ? nameOf(agent, village?.apprentices ?? []) : nameFor(item.id);
+      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : item.starting ? t(lang, "newAgent") : agent ? nameOf(agent, village?.apprentices ?? []) : nameFor(item.id);
     const { project, deduced } = queue.homes[item.id] ?? {};
     return { name, workshop: project ?? t(lang, "noProject"), project, color: project && colorNamed(project), ...(deduced && { deduced }) };
   };
@@ -287,14 +298,14 @@ export function App() {
   // Whoever is gone took with it everything that named it.
   const lastShown = useRef<Absent & { id: string }>(undefined);
   if (awaited) lastShown.current = { id: awaited.id, who: whoWaited(awaited), why: "ended" };
-  else if (queue.front && (queue.front.kind !== "session" || agentOf(queue.front.id)))
+  else if (queue.front && (queue.front.kind !== "session" || queue.front.starting || agentOf(queue.front.id)))
     lastShown.current = { id: queue.front.id, who: whoOf(queue.front), why: queue.front.kind === "session" ? "ended" : "left" };
   const absentOf = (id: string): Absent => {
     if (awaited) return { who: whoWaited(awaited), why: "loading" };
     return lastShown.current?.id === id ? lastShown.current : { who: { name: nameFor(id), workshop: t(lang, "noProject") }, why: "ended" };
   };
   const absent = queue.absent === undefined ? undefined : absentOf(queue.absent);
-  const nameOfId = (id: string) => nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
+  const nameOfId = (id: string) => queue.items.some((item) => item.id === id && isStarting(item)) ? t(lang, "newAgent") : nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
   const foreman = useForeman({
     ...queue,
@@ -406,7 +417,7 @@ export function App() {
             weather={weather}
             selected={selected?.project}
             marked={conversationShown && queue.front ? workshopOf(queue.front) : undefined}
-            selectedApprentice={terminal.open?.apprenticeId ?? frontAgent?.id}
+            selectedApprentice={terminalOf ?? frontAgent?.id}
             onSelect={openConversation}
             focus={focus}
             covered={fullShown}
@@ -504,7 +515,7 @@ export function App() {
             )}
             {village && conversationShown && (
               <div className="rail-view">
-                <RailTabs tab="foreman" waiting={queue.waiting} lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onChannels={toggleFull} onClose={closeRail} />
+                <RailTabs tab="foreman" waiting={queue.waiting} lang={lang} onTerminal={frontStarting ? () => showStarting(frontStarting) : frontAgent && (() => showTerminal(frontAgent))} onChannels={toggleFull} onClose={closeRail} />
                 {numbers}
                 <Conversation
                   foreman={<ForemanTalk foreman={foreman} example={example} now={now} {...cards} onSeeInChannel={queue.openFull} />}
@@ -526,9 +537,9 @@ export function App() {
             )}
             {terminal.open && (
               <div className="rail-view">
-                {openAgent && (
+                {openThread !== undefined && (
                   <>
-                    <RailTabs tab="terminal" waiting={queue.waiting} lang={lang} onForeman={() => showConversation(openAgent.id)} onClose={closeRail} />
+                    <RailTabs tab="terminal" waiting={queue.waiting} lang={lang} onForeman={() => showConversation(openThread)} onClose={closeRail} />
                     {numbers}
                   </>
                 )}
@@ -536,11 +547,11 @@ export function App() {
                   title={railWorkshop?.name ?? (openAgent && village ? labelOf(openAgent, village) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}
                   agents={village ? stripOf(tribe, (a) => stateOf(a, village, new Date(now))) : []}
-                  current={terminal.open.apprenticeId}
+                  current={terminalOf}
                   lang={lang}
                   back={panelOpen ? { to: panelTitle, go: terminal.close } : undefined}
                   onSelect={showConversation}
-                  onClose={openAgent ? undefined : closeRail}
+                  onClose={openThread ? undefined : closeRail}
                 />
                 {"window" in terminal.open ? (
                   <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} pane={terminal.open.pane} lang={lang} resizing={rail.dragging} />

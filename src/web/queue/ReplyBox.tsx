@@ -33,7 +33,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   if (item.kind === "session" && !takesText(item))
     return (
       <p className="reply reply-elsewhere">
-        {t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}
+        {t(lang, item.starting ? "startingHint" : item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}
         {over && (
           <small role="status" data-failed>
             {t(lang, "replyOver")}

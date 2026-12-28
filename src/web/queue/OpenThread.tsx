@@ -35,6 +35,7 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 export const statusOf = (item: QueueItem): Key[] => {
   if (item.kind === "pull") return [CHECKS[item.pull.checks]];
   if (item.kind === "run") return [item.parked ? "runParked" : "runEnded"];
+  if (item.starting) return ["stateStarting"];
   const { why, sent, permission, question } = item;
   const waits = permission ? "waitsPermission" : question ? "waitsQuestion" : why && WHY[why];
   if (waits) return sent?.state === "returned" ? [arrivalKey(item, sent), waits] : [waits];
@@ -69,7 +70,7 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action, onClos
         <h2>{title}</h2>
         <p data-state={item.state}>
           <span className="queue-dot" aria-hidden="true" />
-          {[...statusOf(item).map((key) => t(lang, key)), since, item.state !== "waiting" && sent === undefined && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
+          {[...statusOf(item).map((key) => t(lang, key)), since, item.state !== "waiting" && sent === undefined && !session?.starting && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}
           {who.deduced && <span title={t(lang, "deducedHint")}> · {t(lang, "deduced")}</span>}
         </p>
         {action}

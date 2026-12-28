@@ -76,6 +76,8 @@ let names: Record<string, string>;
 let answers: object[];
 let orders: object[];
 let holds: object[];
+let works: { order: string; text: string; think: boolean; project?: string }[];
+let onWork: (order: string) => Response | Promise<Response>;
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
@@ -106,13 +108,17 @@ beforeAll(async () => {
         holds.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
+      if (url === "/api/work") {
+        works.push(JSON.parse(String(init!.body)));
+        return onWork(works.at(-1)!.order);
+      }
       if (url === "/api/pull" || url === "/api/run") {
         orders.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
       asked.push(url);
       await late;
-      return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : answer);
+      return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : { homes: {}, projects: [], became: {}, ...answer });
     },
     setInterval: (beat: () => void) => beats.push(beat),
     clearInterval: (beat: number) => delete beats[beat - 1],
@@ -136,6 +142,8 @@ beforeEach(async () => {
   answers = [];
   orders = [];
   holds = [];
+  works = [];
+  onWork = (order) => Response.json({ thread: `new:${order}` });
   onAnswer = () => Response.json({ ok: true });
   talks = {};
   beats = [];
@@ -203,7 +211,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
       <modules.RailTabs tab="foreman" waiting={queue.waiting} lang={lang} onClose={queue.close} />
       <modules.Numbers queue={queue.queue} forgotten={queue.forgotten} current={queue.front?.id} whoOf={whoOf} lang={lang} onOpen={queue.show} onForgotten={queue.show} />
       <modules.Conversation
-        foreman={<modules.ForemanTalk foreman={foreman} now={0} {...cards} onSeeInChannel={queue.openFull} />}
+        foreman={<modules.ForemanTalk foreman={foreman} example="forja" now={0} {...cards} onSeeInChannel={queue.openFull} />}
         fresh={foreman.fresh}
         onForeman={queue.closeThread}
         front={queue.front}
@@ -2081,6 +2089,207 @@ describe("the foreman", () => {
         expect(his().value).toBe(t(lang, "askTellText", { name: "Lola" }));
         await press("Enter", { target: his() });
         expect(going()).not.toBeNull();
+      });
+  });
+
+  describe("asking for work", () => {
+    const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+    const plain = (words: string) => words.replaceAll("*", "");
+    const ways = () => texts(".order button");
+    const choose = (words: string) => act(async () => [...host.querySelectorAll<HTMLElement>(".said-choice")].find(({ textContent }) => textContent === words)!.click());
+    const orders = () => works.map(({ order: _, ...work }) => work);
+    const thread = () => `new:${works.at(-1)!.order}`;
+    const starting = (more: Partial<SessionItem> = {}) => item(thread(), { state: "stalled", why: undefined, starting: { id: "@9", name: "work", command: "claude", path: "/ws" }, wrote: true, runs: "unknown", ...more });
+    const now = (extra: QueueItem[], became: HomedQueue["became"] = {}) => {
+      const mine = Object.fromEntries(extra.map(({ id }) => [id, { project: "forja" }]));
+      answer = { ...HOMED, items: [...HOMED.items, ...extra], homes: { ...homes, ...mine }, became };
+      return beat();
+    };
+    const FIX = "Arreglá los \"títulos\" en forja:\n\n  echo $HOME `x`";
+    beforeEach(() => {
+      names = { a: "Lola", b: "Nati", c: "Rosa", d: "Rosa" };
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    for (const lang of ["en", "es"] as const)
+      test(`a piece of work waits 5 seconds and then opens one agent with his whole words, in ${lang}`, async () => {
+        await render(<Rail lang={lang} />);
+        await tell(FIX);
+        expect(bodies().at(-1)).toBe(plain(t(lang, "workGoes", { project: "forja" })));
+        expect(host.querySelector(".order blockquote")!.textContent).toBe(FIX);
+        expect(ways()).toEqual([`${t(lang, "passStop")} · 5`, t(lang, "passNow"), t(lang, "workRather", { name: "Lola" })]);
+        await wait(4999);
+        expect(works).toEqual([]);
+        await wait(1);
+        expect(orders()).toEqual([{ text: FIX, think: false, project: "forja" }]);
+        expect([ways(), bodies().at(-1), his().value]).toEqual([[], plain(t(lang, "workDone", { project: "forja" })), ""]);
+        await wait(60_000);
+        expect(works).toHaveLength(1);
+      });
+
+    test("Stop opens nothing, and Now opens it at once and once", async () => {
+      await render(<Rail />);
+      await tell("Fix the titles in forja");
+      await clickOn(t("en", "passStop"));
+      await wait(60_000);
+      expect([works, bodies().at(-1)]).toEqual([[], t("en", "foremanStopped")]);
+      await tell("Fix the titles in forja");
+      await clickOn(t("en", "passNow"));
+      await wait(60_000);
+      expect(works).toHaveLength(1);
+    });
+
+    test("in a project's channel it is for that project", async () => {
+      await render(<Rail />);
+      await act(async () => queue.openChannel("aldea"));
+      await tell("Fix the titles");
+      await wait(5000);
+      expect(orders()).toEqual([{ text: "Fix the titles", think: false, project: "aldea" }]);
+    });
+
+    test("with no project he asks, and the one he picks gets its own wait", async () => {
+      await render(<Rail />);
+      await tell("Fix the titles");
+      expect([bodies().at(-1), texts(".said-choices button")]).toEqual([t("en", "workWhere"), ["aldea", "forja"]]);
+      await wait(60_000);
+      expect(works).toEqual([]);
+      await choose("forja");
+      expect(ways()[0]).toBe(`${t("en", "passStop")} · 5`);
+      await wait(5000);
+      expect(orders()).toEqual([{ text: "Fix the titles", think: false, project: "forja" }]);
+    });
+
+    test("something big also offers something new, which has no project", async () => {
+      await render(<Rail lang="es" />);
+      await tell("Tengo algo grande para hacer");
+      expect(texts(".said-choices button")).toEqual([t("es", "somethingNew"), "aldea", "forja"]);
+      await choose(t("es", "somethingNew"));
+      expect(bodies().at(-1)).toBe(plain(t("es", "bigGoes", { project: t("es", "somethingNew") })));
+      await wait(5000);
+      expect(orders()).toEqual([{ text: "Tengo algo grande para hacer", think: true }]);
+      expect(bodies().at(-1)).toBe(plain(t("es", "bigDone")));
+    });
+
+    for (const [key, think] of [["workOpen", false], ["workThink", true]] as const)
+      test(`what is not clear to him can go to an agent: "${t("en", key)}"`, async () => {
+        await render(<Rail />);
+        await tell("The titles of forja");
+        expect([bodies().at(-1), ways()]).toEqual([t("en", "foremanUnclear"), [t("en", "workOpen"), t("en", "workThink")]]);
+        await clickOn(t("en", key));
+        await wait(5000);
+        await tell("The titles");
+        await clickOn(t("en", key));
+        expect(bodies().at(-1)).toBe(t("en", "workWhere"));
+        await choose("aldea");
+        await wait(5000);
+        expect(orders()).toEqual([
+          { text: "The titles of forja", think, project: "forja" },
+          { text: "The titles", think, project: "aldea" },
+        ]);
+      });
+
+    test("it can go to the one already there instead, and then opens nothing", async () => {
+      onAnswer = () => Response.json({ ok: true, at: 5 });
+      await render(<Rail />);
+      await tell("Fix the titles in forja");
+      await wait(3000);
+      await clickOn(t("en", "workRather", { name: "Lola" }));
+      expect(ways()).toEqual([`${t("en", "passStop")} · 5`, t("en", "passNow")]);
+      await wait(60_000);
+      expect([works, answers]).toEqual([[], [{ agent: "a", text: "Fix the titles in forja" }]]);
+    });
+
+    test("when the one already there cannot be reached by then, nothing goes out behind it", async () => {
+      await render(<Rail />);
+      await tell("Fix the titles in forja");
+      const rather = [...host.querySelectorAll<HTMLElement>(".order button")][2]!;
+      answer = { ...HOMED, items: HOMED.items.slice(1) };
+      await beat();
+      await act(async () => rather.click());
+      await wait(60_000);
+      expect([works, answers, bodies().at(-1)]).toEqual([[], [], plain(t("en", "keepsGone", { name: "Lola" }))]);
+    });
+
+    for (const [error, status, words] of [
+      ["long", 413, t("en", "unopenedLong")],
+      ["workspace", 503, t("en", "unopenedWorkspace")],
+      ["no space for a new window", 502, t("en", "unopenedFailed", { detail: ": no space for a new window" })],
+    ] as const)
+      test(`one that could not open says why, with his text back: ${error}`, async () => {
+        onWork = () => Response.json({ error }, { status });
+        await render(<Rail />);
+        await tell("Fix the titles in forja");
+        await wait(5000);
+        expect([bodies().at(-1), his().value]).toEqual([`${words} ${t("en", "foremanTextBack")}`, "Fix the titles in forja"]);
+        onWork = (order) => Response.json({ thread: `new:${order}` });
+        await press("Enter", { target: his() });
+        await wait(5000);
+        expect(new Set(works.map(({ order }) => order)).size).toBe(2);
+      });
+
+    test("one whose window closed before it started is told once, with his text back", async () => {
+      await render(<Rail />);
+      await tell("Fix the titles in forja");
+      await wait(5000);
+      await now([starting()]);
+      await now([], { [thread()]: { closed: true } });
+      await now([], { [thread()]: { closed: true } });
+      const words = `${t("en", "unopenedClosed", { where: plain(t("en", "foremanIn", { project: "forja" })) })} ${t("en", "foremanTextBack")}`;
+      expect(bodies().filter((body) => body === words)).toHaveLength(1);
+      expect(his().value).toBe("Fix the titles in forja");
+    });
+
+    for (const lang of ["en", "es"] as const)
+      test(`he sends him to something big when it has its first question, once, in ${lang}`, async () => {
+        await render(<Rail lang={lang} />);
+        await tell("Quiero crear algo nuevo en forja: turnos");
+        await wait(5000);
+        const became = { [thread()]: { session: "n" } };
+        await now([item("n", { state: "working", why: undefined, wrote: true })], became);
+        await now([item("n", { why: "prompt", permission: { call: "x", tool: "Bash", command: "ls", details: [], answerable: true } })], became);
+        expect(bodies()).not.toContain(plain(t(lang, "bigAsks")));
+        await now([item("n", { state: "working", why: undefined })], became);
+        await now([item("n", { why: "done", asks: true })], became);
+        await now([item("n", { why: "done", asks: true })], became);
+        expect(bodies().filter((body) => body === plain(t(lang, "bigAsks")))).toHaveLength(1);
+        expect(bodies().at(-1)).toBe(plain(t(lang, "bigAsks")));
+        await act(async () => host.querySelector<HTMLElement>(".said:last-child .card-head")!.click());
+        expect(front()).toBe("n");
+      });
+
+    for (const full of [false, true])
+      test(`its thread is open at once, says it is starting, and becomes its session's, ${full ? "in the channels" : "in the rail"}`, async () => {
+        await render(<Rail />);
+        if (full) await act(async () => queue.openFull());
+        await tell("Fix the titles in forja");
+        await wait(5000);
+        const id = thread();
+        await now([starting()]);
+        await act(async () => host.querySelector<HTMLElement>(".said:last-child .card-ways button")!.click());
+        expect(queue.front?.id).toBe(id);
+        expect(host.textContent).toContain(t("en", "startingHint"));
+        expect(host.textContent).toContain(t("en", "stateStarting"));
+        expect(host.textContent).not.toContain(t("en", "stateStalled"));
+        await now([item("n", { state: "working", why: undefined })], { [id]: { session: "n" } });
+        expect(queue.front?.id).toBe("n");
+        expect(host.textContent).not.toContain(t("en", "startingHint"));
+        await now([item("n", { state: "working", why: undefined })]);
+        expect(queue.front?.id).toBe("n");
+      });
+
+    for (const lang of ["en", "es"] as const)
+      test(`the buttons over the box fill in a piece of work and something big he can send, in ${lang}`, async () => {
+        await render(<Rail lang={lang} />);
+        for (const [key, words] of [["askFix", "workGoes"], ["askBig", "bigGoes"]] as const) {
+          await clickOn(t(lang, key));
+          await press("Enter", { target: his() });
+          expect(bodies().at(-1)).toBe(plain(t(lang, words, { project: key === "askFix" ? "forja" : t(lang, "somethingNew") })));
+          await clickOn(t(lang, "passStop"));
+        }
+        expect(works).toEqual([]);
       });
   });
 

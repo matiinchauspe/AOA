@@ -35,6 +35,10 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
       if (mine < shown.current) return;
       shown.current = mine;
       setQueue({ ...next, whole: pullsRead });
+      setPlace((place) => {
+        const turned = place.id === undefined ? undefined : next.became[place.id];
+        return turned && "session" in turned ? { ...place, id: turned.session } : place;
+      });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
