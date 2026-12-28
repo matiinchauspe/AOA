@@ -151,4 +151,9 @@ only need GitHub.
 ```sh
 bun test
 bun run typecheck
+bun scripts/one-change.ts --port <port>
 ```
+
+The last one drives a running aldea in Chrome and fails if picking an agent changes the rail more than once, or
+shows someone else on the way. `--late 400` holds every answer back 400 ms. Point it at an aldea with invented
+agents.
