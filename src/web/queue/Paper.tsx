@@ -5,7 +5,6 @@ interface Props {
   label: string;
   /** A change he made himself, after which the paper stays where it is instead of following the text. */
   turned: unknown;
-  /** When he sent his last message, which he sees wherever he was reading. */
   sent?: number;
   children: ReactNode;
 }

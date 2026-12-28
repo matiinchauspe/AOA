@@ -75,7 +75,7 @@ _Avoid_: terminal, console
 ## Waiting on you
 
 **Queue**:
-What waits on the human, one item per session, per pull request and per ticket whose run stopped: first an answer that did not arrive, then what asks something, then the rest, each oldest first, with the ones left for later at the end. A subagent's wait belongs to its parent's item. A pull request waits once it is not a draft and its checks have finished, until the human acts on it.
+What waits on the human, one item per session, per pull request and per ticket whose run stopped: first an answer that did not arrive, then what asks something, then the rest, each oldest first. A subagent's wait belongs to its parent's item. A pull request waits once it is not a draft and its checks have finished, until the human acts on it.
 _Avoid_: inbox, list, backlog
 
 **Run**:
@@ -99,11 +99,11 @@ A question that keeps the agent waiting until the human picks one of its options
 _Avoid_: prompt, menu, poll
 
 **Arrival**:
-What became of an answer to an agent. A waiting agent takes it, or it is returned after 15 seconds without a sign. The sign for a permission or a question with options is that it left the agent's screen: an approved tool can run long after it, and a rejected agent stops until the human writes to it. The sign for a hold is that Tenaza no longer lists it. A working agent leaves it queued, in Claude Code's own queue and not in this one, for as long as it needs. aldea never sends it again. The browser tab, not aldea's server, keeps its text until it is taken.
+What became of an answer to an agent. A waiting agent takes it, or it is returned after 15 seconds without a sign. The sign for a permission or a question with options is that it left the agent's screen: an approved tool can run long after it, and a rejected agent stops until the human writes to it. The sign for a hold is that Tenaza no longer lists it. A working agent leaves it queued, in Claude Code's own queue and not in this one, for as long as it needs. aldea never sends it again. The browser tab, not aldea's server, keeps the last answer to each agent.
 _Avoid_: delivery, receipt
 
 **Conversation**:
-Everything the human and an agent said to each other, shown in the rail in place of its terminal, or in the full view, and opened at its end: the question, the permission or the hold, the human's last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
+Everything the human and an agent said to each other, shown in the rail in place of its terminal, or in the full view, and opened at its end: everything since the human's last request, then the permission, the question with options or the hold that waits. It grows while the agent works. Any live agent has one, waiting or not.
 _Avoid_: chat, transcript, thread
 
 **Thread**:

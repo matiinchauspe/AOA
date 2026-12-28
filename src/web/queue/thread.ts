@@ -21,7 +21,7 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 /** The agent's clock and the page's can differ a little. */
 const CLOCK_SLACK_MS = 1_000;
 
-/** Nowhere while the talk shows it queued. Some answers, a picked option among them, never get a copy of their own in the talk. */
+/** Some answers, a picked option among them, never get a copy of their own in the talk. */
 export function placeOf({ said, from }: Pick<SentText, "said" | "from">, says: readonly Say[], queued: readonly string[] = []): { own: number } | { before: number } | undefined {
   const same = (text: string) => plain(text) === plain(said);
   const own = says.findLast((say) => say.who === "you" && same(say.text) && (say.at === undefined || Date.parse(say.at) >= from - CLOCK_SLACK_MS));
