@@ -299,7 +299,8 @@ export function App() {
   const foreman = useForeman({
     ...queue,
     seen: fullShown ? queue.channel === undefined : conversationShown && queue.front === undefined && queue.absent === undefined,
-    nameOf: (item) => whoOf(item).name,
+    nameOf: nameOfId,
+    pass: reply.pass,
     onGo: openChannel,
   });
   const example = projectRows(queue.items, queue.homes, queue.projects)[0]?.project;

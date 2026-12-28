@@ -22,7 +22,7 @@ export function useStream(place: string | undefined, lines: number, messages: re
     const above = last ? box.getBoundingClientRect().top - last.getBoundingClientRect().top : 0;
     // A line taller than the view is read from its start.
     if (above > 0) box.scrollTop -= above + Number.parseFloat(getComputedStyle(box).paddingTop || "0");
-  }, [place, lines]);
+  }, [place, lines, messages]);
   return {
     ref,
     onScroll({ currentTarget: box }: { currentTarget: HTMLDivElement }) {

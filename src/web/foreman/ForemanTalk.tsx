@@ -11,7 +11,7 @@ export function ForemanTalk({ foreman, example, now, ...ways }: CardWays & { for
     <>
       <div className="channel-stream foreman-stream" aria-label={t(ways.lang, "foreman")} {...stream}>
         {messages.map((message) => (
-          <ForemanLine key={message.id} message={message} now={now} {...ways} />
+          <ForemanLine key={message.id} foreman={foreman} message={message} now={now} {...ways} />
         ))}
       </div>
       <ForemanBox foreman={foreman} example={example} lang={ways.lang} onSay={foreman.say} />

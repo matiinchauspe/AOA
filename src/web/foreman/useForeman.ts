@@ -1,26 +1,51 @@
 import { useEffect, useRef, useState } from "react";
 import type { Channel, HomedQueue } from "../../model/channels";
-import { foremanBrief, foremanHears, reportsOf, type Followed, type Move, type Report } from "../../model/foreman";
-import type { QueueItem } from "../../model/queue";
+import { anyoneToTell, foremanBrief, foremanHears, foremanPasses, reportsOf, type Addressee, type Followed, type Kept, type Move, type Pass, type Report, type Village } from "../../model/foreman";
+import type { QueueItem, SessionItem } from "../../model/queue";
+import { broughtBack } from "../queue/kept";
+import type { Outcome } from "../queue/useReply";
+import { createCountdowns } from "./countdowns";
 
+/** Where an order that waits before it goes is. */
+export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
+
+/** `back`: his text is in the box again. */
 export type Message = { id: number; at: string } & (
   | { who: "you"; text: string }
-  | { who: "foreman"; move: Move; to?: string }
-  | { who: "foreman"; report: Report; name: string; project?: string }
+  | { who: "foreman"; move: Move; to?: string; stage?: Stage; back?: true }
+  | { who: "foreman"; report: Report; name: string; project?: string; back?: true }
 );
 
 type Unsaid<M> = M extends unknown ? Omit<M, "id" | "at"> : never;
 
 /** Long enough to read where he is being taken. */
 const GO_MS = 600;
+const WAIT_MS = 5_000;
+
+const isSession = (item: QueueItem): item is SessionItem => item.kind === "session";
 
 interface Around extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   ready: boolean;
   /** False until the pull requests are read too, and his greeting would count fewer than wait. */
   whole: boolean;
   seen: boolean;
-  nameOf(item: QueueItem): string;
+  nameOf(id: string): string;
+  pass(item: SessionItem, text: string): Promise<Outcome>;
   onGo(channel: Channel): void;
+}
+
+/** What he passed on, until the agent takes it. */
+interface Passed {
+  agent: string;
+  at: number;
+  said: string;
+  back?: true;
+}
+
+function whyNot(outcome: Outcome): Kept["why"] | undefined {
+  if (!("failure" in outcome)) return undefined;
+  const { failure } = outcome;
+  return failure === "prompt" || failure === "changed" ? "asks" : failure === "gone" ? "gone" : "failed";
 }
 
 export type Foreman = ReturnType<typeof useForeman>;
@@ -30,18 +55,61 @@ export function useForeman(around: Around) {
   const [messages, setMessages] = useState<readonly Message[]>([]);
   const [draft, setDraft] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const read = useRef(0);
+  const nextId = useRef(1);
+  const read = useRef(-1);
   const greeted = useRef(false);
   const followed = useRef<Followed>(undefined);
+  const passed = useRef<readonly Passed[]>([]);
   const going = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [countdowns] = useState(createCountdowns);
   const latest = useRef(around);
   latest.current = around;
-  useEffect(() => () => clearTimeout(going.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(going.current);
+      countdowns.stopAll();
+    },
+    [],
+  );
 
+  const village = (): Village => {
+    const { items, homes, projects, nameOf } = latest.current;
+    const ids = items.filter(isSession).flatMap(({ id, helpers }) => [id, ...helpers]);
+    return { items, homes, projects, names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
+  };
   const add = (...more: Unsaid<Message>[]) => {
     const at = new Date().toISOString();
-    setMessages((all) => [...all, ...more.map((message, i) => ({ ...message, id: all.length + i, at }) as Message)]);
+    const added = more.map((message) => ({ ...message, id: nextId.current++, at }) as Message);
+    setMessages((all) => [...all, ...added]);
+    return added.at(-1)!.id;
   };
+  const drop = (id: number) => setMessages((all) => all.filter((message) => message.id !== id));
+  const change = (id: number, more: { move?: Move; stage: Stage }) => setMessages((all) => all.map((message) => (message.id === id ? ({ ...message, ...more } as Message) : message)));
+
+  /** Waits in the line `id`, and then does `go`, which answers with what he says instead when it could not be done. */
+  const order = (id: number, said: string, move: Move, go: () => Promise<Move | undefined>) => {
+    change(id, { move, stage: { is: "waits", until: Date.now() + WAIT_MS } });
+    countdowns.start(id, WAIT_MS, async () => {
+      change(id, { stage: { is: "goes" } });
+      const instead = await go();
+      if (instead === undefined) return change(id, { stage: { is: "done" } });
+      // A line added is counted as new, and he may be in a thread by now.
+      drop(id);
+      add({ who: "foreman", move: instead, to: said, back: true });
+      setDraft((draft) => broughtBack(draft, said));
+    });
+  };
+  const passOn = (id: number, said: string, move: Pass) =>
+    order(id, said, move, async () => {
+      const now = foremanPasses(move, move.text, village());
+      if (now.does !== "pass") return now;
+      const item = latest.current.items.filter(isSession).find((one) => one.id === move.agent)!;
+      const outcome = await latest.current.pass(item, move.text);
+      const why = whyNot(outcome);
+      if (why !== undefined) return { does: "keeps", agent: move.agent, name: move.name, project: move.project, why };
+      if ("at" in outcome && outcome.at !== undefined) passed.current = [...passed.current, { agent: move.agent, at: outcome.at, said }];
+      return undefined;
+    });
 
   useEffect(() => {
     if (!ready || greeted.current) return;
@@ -54,26 +122,56 @@ export function useForeman(around: Around) {
     const { followed: next, reports } = reportsOf(followed.current, items);
     followed.current = next;
     const { homes, nameOf } = latest.current;
-    const told = reports.map((report) => ({ who: "foreman" as const, report, name: nameOf(items.find(({ id }) => id === report.item)!), project: homes[report.item]?.project }));
+    const returned = new Set<string>();
+    for (const { id, sent } of items.filter(isSession)) {
+      if (!sent) continue;
+      const mine = passed.current.filter(({ agent, at }) => agent === id && at <= sent.at);
+      if (sent.state === "returned") {
+        const fresh = mine.filter(({ back }) => !back);
+        if (fresh.length === 0) continue;
+        returned.add(id);
+        passed.current = passed.current.map((one) => (fresh.includes(one) ? { ...one, back: true } : one));
+        setDraft((draft) => broughtBack(draft, fresh.map(({ said }) => said).join("\n")));
+      } else if (sent.state !== "sent") {
+        passed.current = passed.current.filter((one) => !mine.includes(one));
+        // It arrived late, and Enter would send it twice.
+        setDraft((draft) => (mine.some(({ back, said }) => back && said === draft) ? "" : draft));
+      }
+    }
+    const told = reports.map((report) => ({ who: "foreman" as const, report, name: nameOf(report.item), project: homes[report.item]?.project, ...(returned.has(report.item) && { back: true as const }) }));
     if (told.length > 0) add(...told);
   }, [ready, items]);
 
-  if (seen) read.current = messages.length;
+  if (seen) read.current = messages.at(-1)?.id ?? -1;
 
   return {
     ready,
     messages,
-    fresh: messages.slice(read.current).filter(({ who }) => who === "foreman").length,
+    fresh: messages.filter(({ who, id }) => who === "foreman" && id > read.current).length,
     draft,
     write: setDraft,
     box,
+    anyone: (channel?: Channel) => anyoneToTell(channel, village()),
+    hurry: countdowns.hurry,
+    stop(id: number) {
+      if (countdowns.stop(id)) change(id, { stage: { is: "stopped" } });
+    },
+    pick(id: number, said: string, to: Addressee, text: string) {
+      const move = foremanPasses(to, text, village());
+      if (move.does === "pass") return passOn(id, said, move);
+      drop(id);
+      add({ who: "foreman", move, to: said });
+      if (move.does === "what") setDraft(`${said} `);
+    },
     say(text: string, channel?: Channel) {
       const said = text.trim();
       if (said === "" || !ready) return;
-      const move = foremanHears(said, channel, latest.current);
-      add({ who: "you", text: said }, { who: "foreman", move, to: said });
+      const move = foremanHears(said, channel, village());
+      const id = add({ who: "you", text: said }, { who: "foreman", move, to: said });
       clearTimeout(going.current);
       if (move.does === "go") going.current = setTimeout(() => latest.current.onGo(move.channel), GO_MS);
+      if (move.does === "pass") passOn(id, said, move);
+      if (move.does === "what") setDraft(`${said} `);
     },
   };
 }

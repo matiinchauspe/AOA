@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
@@ -72,6 +72,7 @@ let late: Promise<void> | undefined;
 let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
 let foreman: Foreman;
+let names: Record<string, string>;
 let answers: object[];
 let orders: object[];
 let holds: object[];
@@ -139,6 +140,7 @@ beforeEach(async () => {
   talks = {};
   beats = [];
   alive = new Set();
+  names = {};
   late = undefined;
   answer = { items: [item("a"), item("b"), item("c")], waiting: 3 };
   const { createRoot } = await import("react-dom/client");
@@ -170,7 +172,8 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
   foreman = modules.useForeman({
     ...queue,
     seen: queue.full ? queue.channel === undefined : queue.open && queue.front === undefined && absent === undefined,
-    nameOf: ({ id }) => id,
+    nameOf: (id) => names[id] ?? id,
+    pass: reply.pass,
     onGo: queue.openChannel,
   });
   const cards = { items: queue.threads, whoOf, lang, onShow: queue.show };
@@ -1831,6 +1834,235 @@ describe("the foreman", () => {
     expect(cards().slice(-2)).toEqual(["a", "a"]);
     await clickOn(t("en", "openThread"));
     expect(texts(".queue-bar b")).toEqual([]);
+  });
+
+  describe("passing a message on", () => {
+    const LOLA = { names: { a: "Lola", b: "Nati", c: "Nati", d: "Rosa" } };
+    const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+    const going = () => host.querySelector(".order");
+    const ways = () => texts(".order button");
+    const ok = () => (onAnswer = () => Response.json({ ok: true, at: 5 }));
+    beforeEach(() => {
+      names = LOLA.names;
+      ok();
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+    const TEXT = "corré \"ñandú\" en `src`:\n\n  echo $HOME\n  - y seguí";
+
+    for (const lang of ["en", "es"] as const)
+      test(`it waits 5 seconds in sight and then goes whole, once, in ${lang}`, async () => {
+        await render(<Rail lang={lang} />);
+        await tell(`Decile a Lola que ${TEXT}`);
+        expect(bodies().at(-1)).toBe(t(lang, "passGoesIn", { name: "Lola", project: "forja" }).replaceAll("*", ""));
+        expect(going()!.querySelector("blockquote")!.textContent).toBe(TEXT);
+        expect(ways()).toEqual([`${t(lang, "passStop")} · 5`, t(lang, "passNow")]);
+        await wait(2000);
+        await beat();
+        expect(ways()[0]).toBe(`${t(lang, "passStop")} · 3`);
+        await wait(2999);
+        expect(answers).toEqual([]);
+        await wait(1);
+        expect(answers).toEqual([{ agent: "a", text: TEXT }]);
+        expect(going()).toBeNull();
+        expect(bodies().at(-1)).toBe(t(lang, "passDone", { name: "Lola" }).replaceAll("*", ""));
+        await clickOn(t(lang, "openThread"));
+        await wait(60_000);
+        expect(answers).toHaveLength(1);
+      });
+
+    test("the sent line has its thread at hand", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await wait(5000);
+      await act(async () => host.querySelector<HTMLElement>(".said:last-child .card-ways button")!.click());
+      expect(front()).toBe("a");
+      expect(host.querySelector(".queue-paper")!.textContent).toContain("stop");
+    });
+
+    test("Stop sends nothing", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await wait(4999);
+      await clickOn(t("en", "passStop"));
+      await wait(60_000);
+      expect(answers).toEqual([]);
+      expect([going(), bodies().at(-1)]).toEqual([null, t("en", "foremanStopped")]);
+    });
+
+    test("Now sends it at once, and once, also as the wait ends or pressed twice", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await clickOn(t("en", "passNow"));
+      expect(answers).toHaveLength(1);
+      await wait(60_000);
+      expect(answers).toHaveLength(1);
+
+      await tell("Tell Lola to go on");
+      const now = [...host.querySelectorAll<HTMLElement>(".order button")][1]!;
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+        now.click();
+        now.click();
+      });
+      await wait(60_000);
+      expect(answers).toEqual([
+        { agent: "a", text: "stop" },
+        { agent: "a", text: "go on" },
+      ]);
+    });
+
+    test("a second order does not touch the first one's wait", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await wait(3000);
+      await tell("Tell Lola to rest");
+      await tell("How is forja going?");
+      expect(host.querySelectorAll(".order")).toHaveLength(2);
+      await wait(2000);
+      expect(answers).toEqual([{ agent: "a", text: "stop" }]);
+      await clickOn(t("en", "passStop"));
+      await wait(60_000);
+      expect(answers).toHaveLength(1);
+    });
+
+    test("two for the same agent both go, though the first is still on its way", async () => {
+      const first = Promise.withResolvers<Response>();
+      onAnswer = () => first.promise;
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await tell("Tell Lola to rest");
+      await wait(5000);
+      expect(answers).toEqual([{ agent: "a", text: "stop" }]);
+      ok();
+      await act(async () => first.resolve(Response.json({ ok: true, at: 4 })));
+      expect(answers).toEqual([
+        { agent: "a", text: "stop" },
+        { agent: "a", text: "rest" },
+      ]);
+    });
+
+    test("closing the page while it waits sends nothing", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await render(null);
+      await wait(60_000);
+      expect(answers).toEqual([]);
+      await render(<Rail />);
+      await wait(60_000);
+      expect([answers, going()]).toEqual([[], null]);
+    });
+
+    test("leaving for a thread, the channels or a closed rail does not stop it", async () => {
+      for (const leave of [() => queue.show("b"), () => queue.openChannel("aldea"), () => queue.close()]) {
+        answers = [];
+        await render(<Rail />);
+        await tell("Tell Lola to stop");
+        await act(async () => leave());
+        await wait(5000);
+        expect(answers).toHaveLength(1);
+        await render(null);
+      }
+    });
+
+    test("what he is writing in that agent's thread stays there", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await act(async () => queue.show("a"));
+      await type("stop");
+      await wait(5000);
+      expect([answers.length, box()!.value]).toEqual([1, "stop"]);
+    });
+
+    const permission = { call: "x", tool: "Bash", command: "rm -r out", details: [], answerable: true };
+
+    test("one stopped at a permission gets nothing, and he shows it", async () => {
+      answer = { ...HOMED, items: [item("a", { why: "prompt", permission }), ...HOMED.items.slice(1)] };
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await wait(60_000);
+      expect([answers, going(), cards().at(-1)]).toEqual([[], null, "rm -r out"]);
+      expect(bodies().at(-1)).toBe(t("en", "keepsAsks", { name: "Lola" }).replaceAll("*", ""));
+    });
+
+    test("one that stops at a permission during the wait gets nothing either, and his text is back", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await act(async () => queue.show("b"));
+      answer = { ...HOMED, items: [item("a", { why: "prompt", permission }), ...HOMED.items.slice(1)] };
+      await beat();
+      await wait(5000);
+      expect(answers).toEqual([]);
+      expect(texts(".queue-bar b")).toEqual([t("en", "foremanNewOne")]);
+      await clickOn("←");
+      expect(bodies().at(-1)).toBe(`${t("en", "keepsAsks", { name: "Lola" }).replaceAll("*", "")} ${t("en", "foremanTextBack")}`);
+      expect([cards().at(-1), his().value]).toEqual(["rm -r out", "Tell Lola to stop"]);
+    });
+
+    for (const [error, key] of [["prompt", "keepsAsks"], ["changed", "keepsAsks"], ["gone", "keepsGone"], ["Tenaza is down", "keepsFailed"]] as const)
+      test(`the server's "${error}" is told, with his text back over what he was writing`, async () => {
+        onAnswer = () => Response.json({ error }, { status: 409 });
+        await render(<Rail />);
+        await tell("Tell Lola to stop");
+        await act(async () => foreman.write("another thing"));
+        await wait(5000);
+        expect(bodies().at(-1)).toBe(`${t("en", key, { name: "Lola" }).replaceAll("*", "")} ${t("en", "foremanTextBack")}`);
+        expect(his().value).toBe("Tell Lola to stop\nanother thing");
+      });
+
+    test("a shared name is asked about, and the one he picks gets it after its own wait", async () => {
+      await render(<Rail />);
+      await tell("Tell Nati to stop");
+      expect(texts(".said-choices button")).toEqual(["Nati · aldea", "Nati · forja"]);
+      await wait(60_000);
+      expect(answers).toEqual([]);
+      await clickOn("Nati · forja");
+      expect(texts(".said-choices button")).toEqual([]);
+      expect(ways()[0]).toBe(`${t("en", "passStop")} · 5`);
+      await wait(5000);
+      expect(answers).toEqual([{ agent: "c", text: "stop" }]);
+    });
+
+    test("one that did not get it after all is told once, and Enter sends it again", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola to stop");
+      await wait(5000);
+      const others = HOMED.items.slice(1);
+      const arrival = (state: "sent" | "returned" | "taken") => [item("a", { wrote: true, sent: { at: 5, state } }), ...others];
+      answer = { ...HOMED, items: arrival("sent") };
+      await beat();
+      expect(his().value).toBe("");
+      answer = { ...HOMED, items: arrival("returned") };
+      await beat();
+      await beat();
+      expect(bodies().slice(-1)).toEqual([`a did not get what you sent. ${t("en", "foremanTextBack")}`.replace(/^a/, "Lola")]);
+      expect(his().value).toBe("Tell Lola to stop");
+      await clickOn(t("en", "openThread"));
+      expect(queue.items.length).toBe(4);
+      await act(async () => queue.show("a"));
+      expect(box()!.value).toBe("");
+      answer = { ...HOMED, items: arrival("taken") };
+      await beat();
+      await act(async () => queue.closeThread());
+      expect(his().value).toBe("");
+    });
+
+    test("with nothing to say he asks what, and the box starts it", async () => {
+      await render(<Rail />);
+      await tell("Tell Lola");
+      expect([bodies().at(-1), his().value]).toEqual([t("en", "passWhat", { name: "Lola" }).replaceAll("*", ""), "Tell Lola "]);
+    });
+
+    for (const lang of ["en", "es"] as const)
+      test(`the button over the box fills in an example he can send, in ${lang}`, async () => {
+        await render(<Rail lang={lang} />);
+        await clickOn(t(lang, "askTell", { name: "Lola" }));
+        expect(his().value).toBe(t(lang, "askTellText", { name: "Lola" }));
+        await press("Enter", { target: his() });
+        expect(going()).not.toBeNull();
+      });
   });
 
   test("R goes to his box, and to the thread's when one is open", async () => {

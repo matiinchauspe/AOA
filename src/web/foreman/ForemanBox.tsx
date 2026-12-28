@@ -13,11 +13,12 @@ interface Props {
 export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
   const { box, draft, ready, write } = foreman;
   const project = channel ?? example;
+  const name = foreman.anyone(channel);
   const label = channel === undefined ? t(lang, "foremanPlaceholder") : t(lang, "foremanPlaceholderIn", { project: channel });
   const send = () => {
     if (!ready || draft.trim() === "") return;
-    onSay(draft);
     write("");
+    onSay(draft);
   };
   const fill = (text: string) => {
     write(text);
@@ -26,6 +27,11 @@ export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
   return (
     <div className="reply foreman-box">
       <div className="reply-quick">
+        {name !== undefined && (
+          <button className="btn" onClick={() => fill(t(lang, "askTellText", { name }))}>
+            {t(lang, "askTell", { name })}
+          </button>
+        )}
         <button className="btn" disabled={!ready} onClick={() => onSay(t(lang, "askWaiting"))}>
           {t(lang, "askWaiting")}
         </button>
