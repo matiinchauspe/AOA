@@ -60,7 +60,7 @@ test("a tracker's ticket is ready, with its address and no folder", () => {
 
 test("what an agent can do alone comes first, then what unblocks more", () => {
   const files = [filed("01", { namespace: "decision", afk: false }), filed("02", { namespace: "decision", afk: false, blockedBy: ["01"] }), filed("05"), filed("06"), filed("07", { blockedBy: ["06"] })];
-  expect(ticketGroups(backlogOf([project(files)])).map(({ state, tickets }) => [state, tickets.map(({ ticket }) => ticket)])).toEqual([
+  expect(ticketGroups(backlogOf([project(files)]), "horno").map(({ state, tickets }) => [state, tickets.map(({ ticket }) => ticket)])).toEqual([
     ["ready", ["pan/06", "pan/05", "pan/D01"]],
     ["blocked", ["pan/07", "pan/D02"]],
   ]);
@@ -68,8 +68,8 @@ test("what an agent can do alone comes first, then what unblocks more", () => {
 
 test("a chosen project shows only its tickets, and an empty group is left out", () => {
   const all = backlogOf([project([filed("01")]), project([filed("01"), filed("02", { blockedBy: ["01"] })], { project: "telar", home: "telar", folder: "telar" })]);
-  expect(ticketGroups(all, { project: "horno" }).map(({ state, tickets }) => [state, tickets.length])).toEqual([["ready", 1]]);
-  expect(ticketGroups(all, {})).toEqual([]);
+  expect(ticketGroups(all, "horno").map(({ state, tickets }) => [state, tickets.length])).toEqual([["ready", 1]]);
+  expect(ticketGroups(all, "forja")).toEqual([]);
 });
 
 test("the last day holds what closed and what an open ticket's log says moved", () => {

@@ -1,5 +1,4 @@
 import { movedAt, type TicketLog } from "./runs";
-import type { Chosen } from "./threads";
 import { blockersOf, isClosed, ticketId, type FileTicket, type Ticket } from "./tickets";
 
 export interface FiledTicket {
@@ -108,8 +107,8 @@ export interface TicketGroup {
   tickets: TicketItem[];
 }
 
-export function ticketGroups(items: readonly TicketItem[], chosen?: Chosen): TicketGroup[] {
-  const mine = items.filter(({ home }) => chosen === undefined || home === chosen.project);
+export function ticketGroups(items: readonly TicketItem[], project: string): TicketGroup[] {
+  const mine = items.filter(({ home }) => home === project);
   const inOrder = (a: TicketItem, b: TicketItem) => a.home.localeCompare(b.home) || a.ticket.localeCompare(b.ticket, undefined, { numeric: true });
   const groups: TicketGroup[] = [
     { state: "ready", tickets: mine.filter(({ state }) => state === "ready") },
