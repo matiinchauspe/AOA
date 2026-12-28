@@ -328,8 +328,8 @@ export function createWorkshopService(options: WorkshopOptions) {
       };
     },
 
-    async tracked(snapshot: Snapshot, project: string): Promise<TicketList> {
-      const { linear, github } = await trackers(snapshot, project, false);
+    async tracked(snapshot: Snapshot, project: string, refresh: boolean): Promise<TicketList> {
+      const { linear, github } = await trackers(snapshot, project, refresh);
       return unite([linear, github]);
     },
 

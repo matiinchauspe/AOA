@@ -80,9 +80,9 @@ test("the last day holds what closed and what an open ticket's log says moved", 
     filed("06", { status: "resolved", fileAt: NOW - 24 * HOUR }),
   ];
   expect(lastDay([project(files)], NOW)).toEqual([
-    { id: "ticket:horno/pan/01", home: "horno", ticket: "pan/01", title: "Ticket 01", closed: true, at: NOW - HOUR },
-    { id: "ticket:horno/pan/05", home: "horno", ticket: "pan/05", title: "Ticket 05", closed: true, at: NOW - 3 * HOUR },
-    { id: "ticket:horno/pan/03", home: "horno", ticket: "pan/03", title: "Ticket 03", closed: false, at: NOW - 2 * HOUR },
+    { id: "ticket:horno/pan/01", home: "horno", ticket: "pan/01", title: "Ticket 01", closed: true, at: NOW - HOUR, runs: 0 },
+    { id: "ticket:horno/pan/05", home: "horno", ticket: "pan/05", title: "Ticket 05", closed: true, at: NOW - 3 * HOUR, runs: 0 },
+    { id: "ticket:horno/pan/03", home: "horno", ticket: "pan/03", title: "Ticket 03", closed: false, at: NOW - 2 * HOUR, runs: 0 },
   ]);
 });
 
@@ -108,4 +108,13 @@ test("a label whose ticket file does not exist is not a ticket that closed", () 
 test("a run that ended on a ticket already closed counts it once", () => {
   const files = [filed("01", { status: "resolved", last: { day: "2026-12-27", text: "" }, fileAt: NOW - HOUR })];
   expect(lastDay([project(files, { ended: [{ ticket: "pan/01", at: NOW - 2 * HOUR, open: false }] })], NOW)).toHaveLength(1);
+});
+
+test("each ticket says how many of its runs ended in the last day", () => {
+  const files = [filed("01", { status: "resolved", last: { day: "2026-12-27", text: "" }, fileAt: NOW - HOUR }), filed("02")];
+  const ended = [2, 3, 25].flatMap((hours) => ["pan/01", "pan/02"].map((ticket) => ({ ticket, at: NOW - hours * HOUR, open: ticket === "pan/02" })));
+  expect(lastDay([project(files, { ended })], NOW).map(({ ticket, runs }) => [ticket, runs])).toEqual([
+    ["pan/01", 2],
+    ["pan/02", 2],
+  ]);
 });

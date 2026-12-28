@@ -146,10 +146,10 @@ export function startServer(options: ServerOptions) {
 
   const labelOf = ({ village }: Snapshot, channel: string) => village.workshops.find((w) => w.project === channel || w.name === channel)?.project ?? channel;
 
-  async function backlog(snapshot: Snapshot, only: string | null) {
+  async function backlog(snapshot: Snapshot, only: string | null, fresh: boolean) {
     const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
     const channels = projectRows(items, homes, projects).flatMap(({ project: name }) => (only === null || name === only ? [{ name, label: labelOf(snapshot, name) }] : []));
-    return readBacklog(snapshot, channels, workshops, world.waitingSpawns(), items.filter((item) => item.kind === "run"));
+    return readBacklog(snapshot, channels, workshops, world.waitingSpawns(), items.filter((item) => item.kind === "run"), { fresh, day: only === null });
   }
 
   async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean, idea?: string): Promise<{ status: number; body: object }> {
@@ -166,6 +166,18 @@ export function startServer(options: ServerOptions) {
       return { status: 200, body: { thread } };
     });
   }
+
+  const isOrder = (order: unknown): order is string => typeof order === "string" && /^[\w-]{1,64}$/.test(order);
+
+  const startTicket = (thread: string, where: { project: string; folder: string }, ticket: string) =>
+    serial(async () => {
+      const created = await apprentices!.create(where, ticket, world.liveIds());
+      if (!created.ok) return { status: created.status, body: { error: created.error } };
+      const { spawn, window } = created;
+      world.addSpawn(spawn);
+      starts.add({ thread, at: Date.now(), text: ticket, project: where.project, dir: spawn.dir, window, before: spawn.before });
+      return { status: 200, body: { thread } };
+    });
 
   const refuse = (error: string, status = 409) => Response.json({ error }, { status });
 
@@ -334,16 +346,23 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
-        const { project, ticket, baton } = body ?? {};
+        const { project, ticket, baton, order } = body ?? {};
         if (
           typeof project !== "string" ||
           (ticket !== undefined && typeof ticket !== "string") ||
-          (baton !== undefined && (typeof baton !== "string" || ticket !== undefined))
+          (baton !== undefined && (typeof baton !== "string" || ticket !== undefined)) ||
+          (order !== undefined && (!isOrder(order) || ticket === undefined))
         )
           return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
         if (!hasWorkshop(snapshot, project) && !(ticket !== undefined && (await hasChannel(snapshot, project))))
           return Response.json({ error: "No such workshop" }, { status: 404 });
         const where = { project, folder: workshops.folder(snapshot.sheet.get(project), project) };
+        if (isOrder(order) && ticket !== undefined) {
+          const starting = orders.get(order) ?? startTicket(`new:${order}`, where, ticket);
+          orders.set(order, starting);
+          const { status, body } = await starting;
+          return Response.json(body, { status });
+        }
         if (baton !== undefined) {
           const created = await serial(async () => {
             const created = await apprentices.resume(where, baton, world.liveIds());
@@ -368,7 +387,7 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return refuse("tenaza", 503);
         const { order, project, text, think = false, idea } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
-        if (typeof order !== "string" || !/^[\w-]{1,64}$/.test(order) || typeof text !== "string" || text.trim() === "" || (project !== undefined && typeof project !== "string") || typeof think !== "boolean" || (idea !== undefined && typeof idea !== "string"))
+        if (!isOrder(order) || typeof text !== "string" || text.trim() === "" || (project !== undefined && typeof project !== "string") || typeof think !== "boolean" || (idea !== undefined && typeof idea !== "string"))
           return refuse("Expected an order, a text and, if it has one, a project", 400);
         const opening = orders.get(order) ?? startWork(snapshot, `new:${order}`, project, text.trim(), think, idea);
         orders.set(order, opening);
@@ -541,7 +560,8 @@ export function startServer(options: ServerOptions) {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
-        return Response.json(await backlog(snapshot, new URL(request.url).searchParams.get("project")));
+        const asked = new URL(request.url).searchParams;
+        return Response.json(await backlog(snapshot, asked.get("project"), asked.has("fresh")));
       },
       "/api/ticket": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

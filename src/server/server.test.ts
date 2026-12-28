@@ -1328,6 +1328,46 @@ describe("the tickets of the channels", () => {
     expect((await tickets()).items).toMatchObject([{ ticket: "v1/02", waitsFor: [{ ticket: "v1/01", title: "Oven" }] }]);
   });
 
+  test("asked for fresh, it reads the trackers again, so a ticket closed meanwhile is gone", async () => {
+    let issues = [{ number: 7, title: "Smoke", url: "https://github.com/x/horno/issues/7" }];
+    const origin = async (dir: string) => (dir.endsWith("/repos/horno") ? "https://github.com/x/horno.git" : undefined);
+    const { base, tickets } = await start({ workshop: { origin, listIssues: async () => issues } });
+    const has = ({ items }: Backlog) => items.some(({ ticket }) => ticket === "GH-7");
+    expect(has(await tickets())).toBe(true);
+    issues = [];
+    expect(has(await tickets())).toBe(true);
+    expect(has((await (await fetch(`${base}/api/tickets?project=horno&fresh=1`)).json()) as Backlog)).toBe(false);
+  });
+
+  test("a ticket the foreman starts has a thread at once, and asking twice opens one agent", async () => {
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = { ...fakeTerminals().host, windows: async () => [], open: async (window) => (opened.push(window), { id: "@7", name: window.name, command: "claude", path: window.cwd }) };
+    const { base } = await start({ terminals });
+    const post = (body: object) => fetch(`${base}/api/apprentice`, { method: "POST", body: JSON.stringify(body) });
+    const order = { project: "horno", ticket: "v1/01", order: "o1" };
+    expect(await (await post(order)).json()).toMatchObject({ thread: "new:o1" });
+    expect(await (await post(order)).json()).toMatchObject({ thread: "new:o1" });
+    expect(opened).toHaveLength(1);
+    const { items, homes } = (await (await fetch(`${base}/api/queue`)).json()) as HomedQueue;
+    expect(items).toMatchObject([{ id: "new:o1", kind: "session", wrote: true }]);
+    expect(homes["new:o1"]).toMatchObject({ project: "horno" });
+    for (const bad of [{ project: "horno", order: "o2" }, { ...order, order: "a b" }, { ...order, order: 3 }]) expect((await post(bad)).status).toBe(400);
+  });
+
+  test("the last day counts what closed and what moved, with its runs, over every channel", async () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const ran = (id: string, ticket: string, hours: number, project = "horno") => ({ id, project, ticket, startedAt: ago(hours + 1), endedAt: ago(hours) });
+    const { base, tickets } = await start({
+      sessions: [ran("a", "v1/01", 3), ran("b", "v1/01", 2), { ...ran("c", "v1/01", 2), parentId: "b" }, ran("d", "v1/01", 30), ran("e", "v1/03", 1), ran("f", "v1/99", 1)],
+    });
+    const { day } = (await (await fetch(`${base}/api/tickets`)).json()) as Backlog;
+    expect(day!.map(({ home, ticket, closed, runs }) => [home, ticket, closed, runs])).toEqual([
+      ["horno", "v1/03", true, 1],
+      ["horno", "v1/01", false, 2],
+    ]);
+    expect((await tickets()).day).toBeUndefined();
+  });
+
   test("a note goes dated to the end of the log, and the rest of the file stays as it was", async () => {
     const { base, oven, put } = await start();
     const read = async (ticket = "v1/01") => (await (await fetch(`${base}/api/ticket?folder=horno&ticket=${ticket}`)).json()) as TicketText;

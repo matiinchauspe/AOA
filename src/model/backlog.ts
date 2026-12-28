@@ -24,6 +24,8 @@ export type UnreadSource = TicketList["unavailable"][number] & { home: string };
 export interface Backlog {
   items: TicketItem[];
   unavailable: UnreadSource[];
+  /** Only with every channel's. */
+  day?: DayEntry[];
 }
 
 export interface DayTickets extends Pick<ProjectTickets, "home" | "files"> {
@@ -55,6 +57,7 @@ export interface DayEntry {
   title: string;
   closed: boolean;
   at: number;
+  runs: number;
 }
 
 export const homeOfTicket = (id: string): string | undefined => id.match(/^ticket:([^/]+)\//)?.[1];
@@ -132,9 +135,10 @@ export function ticketGroups(items: readonly TicketItem[], project: string): Tic
 export function lastDay(projects: readonly DayTickets[], now: number): DayEntry[] {
   const entries = projects.flatMap(({ home, files, ended }) => {
     const found = new Map<string, DayEntry>();
+    const runs = Map.groupBy(ended.filter(({ at }) => now - at < DAY_MS), ({ ticket }) => ticket);
     const add = (ticket: string, title: string, closed: boolean, at: number) => {
       if (now - at >= DAY_MS || (found.get(ticket)?.at ?? 0) >= at) return;
-      found.set(ticket, { id: itemId(home, ticket), home, ticket, title, closed, at });
+      found.set(ticket, { id: itemId(home, ticket), home, ticket, title, closed, at, runs: runs.get(ticket)?.length ?? 0 });
     };
     const inFiles = new Map(files.map(({ ticket }) => [ticketId(ticket), ticket]));
     for (const { ticket, last, fileAt } of files) {
