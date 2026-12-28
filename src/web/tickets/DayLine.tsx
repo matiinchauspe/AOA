@@ -34,7 +34,7 @@ export function DayLine({ day, colorOf, now, lang }: Props) {
               <span role="img" aria-label={t(lang, closed ? "dayClosed" : "dayMoved")}>
                 {closed ? "✓" : "…"}
               </span>
-              <span className="thread-flag">
+              <span className="thread-flag" title={home}>
                 <i style={{ background: colorOf(home) }} aria-hidden="true" />
                 {home}
               </span>

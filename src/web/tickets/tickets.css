@@ -10,7 +10,9 @@
 .tickets li > .wp-unavailable { grid-column: 1 / -1; }
 .tickets.day li { grid-template-columns: 14px 90px minmax(0, 1fr) auto; align-items: baseline; }
 .day .tickets-open { padding: 2px 14px 10px; }
-.day li > [title], .day .thread-flag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day li > [title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day .thread-flag { display: block; }
+.day .thread-flag i { display: inline-block; margin-right: 6px; vertical-align: -1px; }
 .day small { color: var(--mute); }
 .ticket-open { min-width: 0; text-align: left; background: none; border: 0; padding: 3px 0; color: var(--text); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .ticket-open:hover { text-decoration: underline; text-underline-offset: 3px; }
