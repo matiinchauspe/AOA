@@ -137,7 +137,7 @@ beforeAll(async () => {
         notes.push(JSON.parse(String(init!.body)));
         return onIdea();
       }
-      if (url === "/api/pull" || url === "/api/run") {
+      if (url === "/api/pull" || url === "/api/run" || url === "/api/ticket") {
         orders.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
@@ -1730,6 +1730,64 @@ describe("the channels", () => {
       await press("v");
       expect([queue.full, queue.channel, front()]).toEqual([true, "horno", first.id]);
     });
+
+    for (const [lang, words] of [["en", ["The request", "In its log", "Your note"]], ["es", ["El pedido", "En su bitácora", "Tu nota"]]] as const)
+      test(`it shows what it asks for and its log, dated, in ${lang}`, async () => {
+        ticketText = () => Response.json({ text: "Knead it twice.", log: [{ day: "2026-12-01", text: "Flour bought." }, { kind: "note", day: "2026-12-02", text: "Use rye." }], stamp: "s1" });
+        await openHorno(lang);
+        await openRow("Bread 01");
+        expect(asked).toContain("/api/ticket?folder=horno&ticket=pan%2F01");
+        expect(texts(".say header b")).toEqual([...words]);
+        expect(texts(".say time")).toEqual(["2026-12-01", "2026-12-02"]);
+        expect(texts(".say .talk-text")).toEqual(["Knead it twice.", "Flour bought.", "Use rye."]);
+      });
+
+    test("one that cannot be read says so, and keeps its header", async () => {
+      ticketText = () => new Response("", { status: 404 });
+      await openHorno();
+      await openRow("Bread 01");
+      expect(host.querySelector(".ticket-unread")!.textContent).toBe("This ticket could not be read.");
+      expect(front()).toBe(first.id);
+    });
+
+    for (const source of ["linear", "github"] as const)
+      test(`one in ${source} opens in its tracker and is not read from a file`, async () => {
+        backlogs = { horno: { items: [ticket("04", { source, folder: undefined, url: "https://tracker.test/4" })], unavailable: [] } };
+        await openHorno();
+        await openRow("Bread 04");
+        const link = host.querySelector<HTMLAnchorElement>(".channel-thread a.btn")!;
+        expect([link.textContent, link.getAttribute("href")]).toEqual([`Open it in ${source === "linear" ? "Linear" : "GitHub"} ↗`, "https://tracker.test/4"]);
+        expect(asked.some((url) => url.startsWith("/api/ticket?"))).toBe(false);
+        expect(box()).toBeNull();
+      });
+
+    test("a note goes to its log with the stamp of what he read, and what was written shows", async () => {
+      await openHorno();
+      await openRow("Bread 01");
+      ticketText = () => Response.json({ text: "", log: [{ kind: "note", day: "2026-12-28", text: "Use rye." }], stamp: "s2" });
+      await type("Use rye.");
+      await press("Enter", { target: box()! });
+      expect(orders).toEqual([{ folder: "horno", ticket: "pan/01", stamp: "s1", text: "Use rye." }]);
+      expect([front(), box()!.value]).toEqual([first.id, ""]);
+      expect(texts(".say .talk-text")).toEqual(["Use rye."]);
+      await type("And salt.");
+      await press("Enter", { target: box()! });
+      expect(orders.at(-1)).toMatchObject({ stamp: "s2", text: "And salt." });
+    });
+
+    for (const [lang, words] of [["en", "The ticket changed before your note."], ["es", "El ticket cambió antes de tu nota."]] as const)
+      test(`a note on a ticket that changed is not written: it says so, keeps the text and reads the ticket again, in ${lang}`, async () => {
+        await openHorno(lang);
+        await openRow("Bread 01");
+        onAnswer = () => Response.json({ error: "changed" }, { status: 409 });
+        ticketText = () => Response.json({ text: "", log: [{ text: "Another agent wrote." }], stamp: "s2" });
+        await type("Use rye.");
+        await press("Enter", { target: box()! });
+        expect(host.querySelector(".channel-thread .reply [role=status]")!.textContent).toStartWith(words);
+        expect(box()!.value).toBe("Use rye.");
+        expect(texts(".say .talk-text")).toEqual(["Another agent wrote."]);
+        expect(box()!.placeholder).toBe(t(lang, "notePlaceholder"));
+      });
 
     test("a ticket that leaves the list is no longer in front, and is known to have left", async () => {
       await openHorno();

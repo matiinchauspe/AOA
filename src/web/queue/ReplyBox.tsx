@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
-import type { IdeaItem, QueueItem, SessionItem } from "../../model/queue";
+import type { IdeaItem, SessionItem } from "../../model/queue";
 import { PullButtons } from "../pulls/PullButtons";
 import { OptionButtons } from "./OptionButtons";
 import { PermissionButtons } from "./PermissionButtons";
 import { useSeen } from "./useSeen";
-import { askedOf, heldOf, posedOf, takesText, type Reply } from "./useReply";
+import { askedOf, heldOf, posedOf, takesText, type Repliable, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
 const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone", prompt: "replyPrompt", changed: "replyChanged", untold: "replyUntold", unfinished: "replyUnfinished" } as const;
@@ -18,10 +18,11 @@ const WORDS = {
   question: ["answerPlaceholder", "sendReply", "answerHint"],
   choices: ["answerPlaceholder", "sendReply", "answerManyHint"],
   run: ["replyPlaceholder", "sendReply", "runHint"],
+  ticket: ["notePlaceholder", "sendReply", "noteHint"],
   session: ["replyPlaceholder", "sendReply", "replyHint"],
 } as const;
 
-export function ReplyBox({ item, reply, lang }: { item: Exclude<QueueItem, IdeaItem>; reply: Reply; lang: Lang }) {
+export function ReplyBox({ item, reply, lang, quick }: { item: Exclude<Repliable, IdeaItem>; reply: Reply; lang: Lang; quick?: ReactNode }) {
   const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
   const hold = heldOf(item);
   const asked = askedOf(item);
@@ -54,7 +55,7 @@ export function ReplyBox({ item, reply, lang }: { item: Exclude<QueueItem, IdeaI
   return (
     <div className="reply">
       <div className="reply-quick">
-        {item.kind === "run" ? null : item.kind === "pull" ? (
+        {item.kind === "run" || item.kind === "ticket" ? quick : item.kind === "pull" ? (
           <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={held} lang={lang} onAct={(action) => reply.act(item, action)} />
         ) : hold || asked ? (
           <PermissionButtons key={hold?.id ?? asked?.call} busy={held} lang={lang} onDecide={(decision) => void reply.decide(item, decision)} />
@@ -82,7 +83,7 @@ export function ReplyBox({ item, reply, lang }: { item: Exclude<QueueItem, IdeaI
           rows={2}
           value={text}
           placeholder={t(lang, placeholder)}
-          aria-label={t(lang, hold || asked || posed ? placeholder : "yourReply")}
+          aria-label={t(lang, hold || asked || posed || item.kind === "ticket" ? placeholder : "yourReply")}
           onChange={(event) => reply.write(item, event.target.value)}
           onKeyDown={(event) => {
             // Enter and Escape belong to the keyboard's own menu of accents or characters here.
@@ -104,7 +105,7 @@ export function ReplyBox({ item, reply, lang }: { item: Exclude<QueueItem, IdeaI
             ? [t(lang, "notArrived"), kept].filter(Boolean).join(" ")
             : sending === undefined || sending === "sending"
               ? t(lang, hint)
-              : [t(lang, SAID[sending]), failed && kept].filter(Boolean).join(" ")}
+              : [t(lang, item.kind === "ticket" && sending === "changed" ? "noteChanged" : SAID[sending]), failed && kept].filter(Boolean).join(" ")}
       </small>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PullAction } from "../../model/pulls";
+import type { TicketItem } from "../../model/backlog";
 import type { PullItem, QueueItem, RunItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { Question } from "../../model/question";
 import { actOnPull } from "../pulls/actOnPull";
@@ -8,6 +9,11 @@ import { broughtBack, loadReplies, saveReplies, settled, type Kept } from "./kep
 const SENT_MS = 4_000;
 
 const REFUSALS = ["gone", "prompt", "changed", "untold", "unfinished"] as const;
+
+export type ReadTicket = TicketItem & { folder: string; stamp: string };
+
+/** What his text can go to. A ticket takes a note once it was read, since the note answers to its stamp. */
+export type Repliable = QueueItem | ReadTicket;
 
 type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string } | { over: string };
 type Sending = "sending" | "sent" | Failure;
@@ -34,16 +40,18 @@ const toHold = (hold: string, said: { answer: Decision; text?: string }) => post
 
 const toRun = ({ folder, ticket, stamp }: RunItem, text: string) => post("/api/run", { folder, ticket, stamp, text });
 
+const toTicket = ({ folder, ticket, stamp }: ReadTicket, text: string) => post("/api/ticket", { folder, ticket, stamp, text });
+
 async function toPull({ project, pull: { number } }: PullItem, order: { action: PullAction } | { action: "comment"; text: string }): Promise<Outcome> {
   const reason = await actOnPull({ project, number, ...order });
   return reason === undefined ? {} : { failure: { reason } };
 }
 
-export const heldOf = (item: QueueItem) => (item.kind === "session" ? item.hold : undefined);
+export const heldOf = (item: Repliable) => (item.kind === "session" ? item.hold : undefined);
 
-export const askedOf = (item: QueueItem) => (item.kind === "session" && item.permission?.answerable ? item.permission : undefined);
+export const askedOf = (item: Repliable) => (item.kind === "session" && item.permission?.answerable ? item.permission : undefined);
 
-export const posedOf = (item: QueueItem) => (item.kind === "session" && item.question?.answerable ? item.question : undefined);
+export const posedOf = (item: Repliable) => (item.kind === "session" && item.question?.answerable ? item.question : undefined);
 
 const picked = ({ parts }: Question, picks: readonly number[]) => picks.flatMap((n) => parts[0]?.options[n - 1]?.label ?? []);
 
@@ -108,7 +116,7 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: ThreadIte
     draftOf: (id: string) => replies[id]?.draft ?? "",
     sentOf: (id: string) => replies[id]?.sent,
     sendingOf: (id: string) => sendings[id],
-    write(item: QueueItem, text: string) {
+    write(item: Repliable, text: string) {
       const { id } = item;
       // Whoever starts waiting may sort first, and this one can stop waiting at any moment.
       latest.current.stay(item);
@@ -120,11 +128,12 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: ThreadIte
       while (onTheWay.current.has(item.id)) await onTheWay.current.get(item.id);
       return (await deliver(item, () => toAgent(item.id, { text }), { said: text, focus: false }))!;
     },
-    async send(item: QueueItem, text: string, picks: readonly number[] = []) {
+    async send(item: Repliable, text: string, picks: readonly number[] = []) {
       if (text.trim() === "" || item.kind === "idea") return;
       const hold = heldOf(item);
       if (hold) return deliver(item, () => toHold(hold.id, { answer: "reject", text }), { said: text, text });
       if (item.kind === "pull") return deliver(item, () => toPull(item, { action: "comment", text }), { said: text, text });
+      if (item.kind === "ticket") return deliver(item, () => toTicket(item, text), { text });
       if (item.kind === "run") return deliver(item, () => toRun(item, text), { text, goesOn: true });
       const asked = askedOf(item);
       if (asked) return deliver(item, () => toAgent(item.id, { call: asked.call, answer: "reject", text }), { said: text, text });

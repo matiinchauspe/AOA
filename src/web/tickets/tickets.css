@@ -16,3 +16,5 @@
 .ticket-unblocks { font-size: 11.5px; font-weight: 650; color: #2b1a08; background: var(--gold); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .ticket-blocker { display: block; width: 100%; margin-top: 9px; text-align: left; font: inherit; font-size: 13px; color: var(--text); background: var(--surf); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
 .ticket-blocker:hover { border-color: var(--gold-deep); }
+.ticket-unread { flex: 1; margin: 0; padding: 18px; color: var(--mute); }
+.reply-quick a.btn { text-decoration: none; }

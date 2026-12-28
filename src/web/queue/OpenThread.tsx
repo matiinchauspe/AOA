@@ -6,6 +6,7 @@ import { STATE_KEY } from "../rail/words";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { Blockers } from "../tickets/Blockers";
 import { TicketMarks } from "../tickets/TicketMarks";
+import { TicketTalk } from "../tickets/TicketTalk";
 import { TICKET_STATE } from "../tickets/words";
 import { IdeaButtons, IdeaTalk, type IdeaWays } from "./IdeaTalk";
 import { PullTalk } from "./PullTalk";
@@ -94,7 +95,9 @@ export function OpenThread({ item, who, nameOf, reply, ideas, now, lang, action,
         <RunTalk key={item.id} item={item} name={who.name} lang={lang} />
       ) : item.kind === "idea" ? (
         <IdeaTalk key={item.id} item={item} now={now} lang={lang} />
-      ) : item.kind === "ticket" ? null : (
+      ) : item.kind === "ticket" ? (
+        <TicketTalk key={item.id} item={item} reply={reply} lang={lang} />
+      ) : (
         <Talk key={item.id} agent={item.id} name={who.name} item={session} sent={reply.sentOf(item.id)} now={now} lang={lang} />
       )}
       {item.kind === "idea" ? <IdeaButtons key={`${item.id} ways`} item={item} ways={ideas} lang={lang} /> : item.kind === "ticket" ? null : <ReplyBox item={item} reply={reply} lang={lang} />}
