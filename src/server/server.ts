@@ -77,7 +77,7 @@ export function startServer(options: ServerOptions) {
   const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
   const talks = createTalks(options.talks);
   const stop = new AbortController();
-  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
+  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: publish });
 
   const sent = new Map<string, Sent>();
 
@@ -105,7 +105,7 @@ export function startServer(options: ServerOptions) {
   async function queueOf(snapshot: Snapshot, later: string[], agent: string | null): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
     const pulls = workshops.knownPulls(snapshot);
-    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, runs: [], windows, later, sent, now: Date.now() });
+    const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, runs: workshops.runs.list(snapshot, world.endedRuns()), windows, later, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
     // A working agent's file changes all the time and can be large.
     const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
@@ -232,7 +232,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/queue" | "/api/talk" | "/api/answer">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull" | "/api/run" | "/api/queue" | "/api/talk" | "/api/answer">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -408,6 +408,15 @@ export function startServer(options: ServerOptions) {
             ? await workshops.commentOnPull(snapshot, project, number as number, text)
             : await workshops.actOnPull(snapshot, project, number as number, action);
         return result.ok ? Response.json({ ok: true }) : Response.json({ error: result.error }, { status: result.status });
+      },
+      "/api/run": async (request) => {
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const { folder, ticket, stamp, text } = ((await request.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
+        if (typeof folder !== "string" || typeof ticket !== "string" || typeof stamp !== "string" || typeof text !== "string" || text.trim() === "")
+          return refuse("Expected a ticket, the log he read and a text", 400);
+        const result = workshops.runs.answer(folder, ticket, stamp, text.trim());
+        return result.ok ? Response.json({ ok: true }) : refuse(result.error, result.status);
       },
       "/api/baton": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

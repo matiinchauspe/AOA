@@ -99,6 +99,8 @@ export function parseArtifacts(files: ArtifactFile[]): { tickets: FileTicket[]; 
   return { tickets, charted };
 }
 
+export const ticketId = ({ feature, namespace, number }: FileTicket) => `${feature}/${namespace === "decision" ? "D" : ""}${number}`;
+
 export function openTickets(tickets: FileTicket[]): Ticket[] {
   return tickets
     .filter((t) => t.status === "open")
@@ -109,7 +111,7 @@ export function openTickets(tickets: FileTicket[]): Ticket[] {
         a.number.localeCompare(b.number),
     )
     .map((t) => ({
-      id: `${t.feature}/${t.namespace === "decision" ? "D" : ""}${t.number}`,
+      id: ticketId(t),
       title: t.title,
       status: t.status,
       afk: t.afk,

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Board } from "../model/board";
-import { parseMemory, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
+import { endedRuns, parseMemory, seenRuns, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
 import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
@@ -25,6 +25,8 @@ export interface WorldOptions {
    * Throws on a failure rather than answering undefined.
    */
   resolveRepo?(snapshot: Snapshot, project: string): Promise<string | undefined>;
+  /** Undefined when it cannot tell. */
+  ticketOpen?(sheet: Sheet, project: string, ticket: string): boolean | undefined;
   pollMs?: number;
   now?: () => number;
   onChange(message: VillageMessage): void;
@@ -67,7 +69,7 @@ function readSlots(file: string): SlotBook {
 }
 
 export function createWorld(options: WorldOptions) {
-  const { home, commitCount, resolveRepo, onChange } = options;
+  const { home, commitCount, resolveRepo, ticketOpen, onChange } = options;
   const slotsFile = home === undefined ? undefined : join(home, "plots.json");
   let slots: SlotBook = slotsFile === undefined ? {} : readSlots(slotsFile);
   const memoryFile = home === undefined ? undefined : join(home, "memory.json");
@@ -103,7 +105,9 @@ export function createWorld(options: WorldOptions) {
     const at = now();
     const before = memory;
     memory = withTrips(memory, tripsBetween(wasHere?.apprentices, village.apprentices), at);
-    memory = seenSessions(memory, sessions, (s) => (outside.has(s.project) ? undefined : (sheetKey(s.project, sheet) ?? s.project)));
+    const keyOf = (s: Board["sessions"][number]) => (outside.has(s.project) ? undefined : (sheetKey(s.project, sheet) ?? s.project));
+    memory = seenSessions(memory, sessions, keyOf);
+    if (ticketOpen) memory = seenRuns(memory, sessions, keyOf, (project, ticket) => ticketOpen(sheet, project, ticket));
     memory = seenWorkshops(memory, village.workshops.map((w) => w.project), at);
     if (memory !== before) {
       unsaved = true;
@@ -262,6 +266,7 @@ export function createWorld(options: WorldOptions) {
       latest = undefined;
     },
     recount,
+    endedRuns: () => endedRuns(memory),
     /** Undefined while Tenaza is down, so the workshop route answers 503. */
     snapshot: () => latest,
     stop() {

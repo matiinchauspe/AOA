@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   lastActivity,
@@ -11,6 +11,7 @@ import {
   type NextTicket,
 } from "../model/notebook";
 import { harnessFolder } from "../model/shell";
+import { featuresOf, filesOf } from "./artifacts";
 import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, hasReviews, parsePulls, refusal, type OpenPull, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
@@ -32,6 +33,7 @@ import type { WorkshopSources } from "../model/urgency";
 import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
 import { gitCommonDir, gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
+import { createRuns } from "./runs";
 import { repoDir } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
@@ -90,23 +92,9 @@ function readBatons(workspace: string): Baton[] {
 }
 
 function readArtifacts(workspace: string, folder: string): ArtifactFile[] {
-  const root = join(workspace, ".yun", "artifacts", folder);
-  if (!existsSync(root)) return [];
-  const files: ArtifactFile[] = [];
-  const read = (dir: string, feature: string, kind: ArtifactFile["kind"]) => {
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith(".md")) continue;
-      const own = file === "map.md" ? "map" : kind;
-      files.push({ feature, kind: own, file, text: readFileSync(join(dir, file), "utf8") });
-    }
-  };
-  for (const feature of readdirSync(root)) {
-    const dir = join(root, feature);
-    if (!statSync(dir).isDirectory()) continue;
-    read(dir, feature, "implementation");
-    if (existsSync(join(dir, "decisions"))) read(join(dir, "decisions"), feature, "decision");
-  }
-  return files;
+  return featuresOf(workspace, folder)
+    .flatMap((feature) => filesOf(workspace, folder, feature))
+    .map(({ path, ...file }) => ({ ...file, text: readFileSync(path, "utf8") }));
 }
 
 function unite(parts: { source: TicketSource; list: Source<Ticket[]> }[]): TicketList {
@@ -255,8 +243,11 @@ export function createWorkshopService(options: WorkshopOptions) {
     }
   }
 
+  const lists = new Map<string, TicketList>();
+
   const service = {
     folder: artifactsFolder,
+    runs: createRuns({ workspace, folderOf: artifactsFolder, listOf: (project) => lists.get(project) }),
 
     async workshop(
       snapshot: Snapshot,
@@ -299,6 +290,8 @@ export function createWorkshopService(options: WorkshopOptions) {
           }),
         },
       ]), snapshot.board.sessions, project);
+
+      lists.set(project, tickets);
 
       const pulls = await fromRepo(repo, "pulls", refresh, async (repo) => {
         if (!options.listPulls) throw new Error("gh is not available");

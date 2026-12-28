@@ -962,6 +962,52 @@ describe("the queue", () => {
   });
 });
 
+describe("a run in the queue", () => {
+  const FILE = ".yun/artifacts/yunque/v1/01-oven.md";
+  const TEXT = "# 01 — Oven\n\n**Status:** open\n\n## Log\n\n**2026-12-27** — parked\n\nOne oven or two?\n";
+
+  async function start() {
+    const root = tempHome();
+    const put = (file: string, text: string) => {
+      mkdirSync(join(root, file, ".."), { recursive: true });
+      writeFileSync(join(root, file), text);
+    };
+    put(FILE, TEXT);
+    put(".yun/artifacts/yunque/v1/02-door.md", "# 02 — Door\n\n**Status:** open\n");
+    const over = { sessions: [{ id: "s", project: "yunque", ticket: "v1/02", endedAt: new Date().toISOString() }] };
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(over, { sessions: [] }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, workshop: { workspace: root } });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const queue = async () => ((await (await fetch(`${base}/api/queue`)).json()) as Queue).items.filter((item) => item.kind === "run");
+    const post = (body: unknown, headers: Record<string, string> = {}) => fetch(`${base}/api/run`, { method: "POST", body: JSON.stringify(body), headers });
+    return { base, queue, post, text: () => readFileSync(join(root, FILE), "utf8") };
+  }
+
+  test("parked or ended is there after Tenaza forgot its session, and an answer goes to the log and takes it out", async () => {
+    const { queue, post, text } = await start();
+    const items = await queue();
+    expect(items.map(({ id, asks }) => [id, asks])).toEqual([["run:yunque/v1/01", true], ["run:yunque/v1/02", false]]);
+    const { folder, ticket, stamp } = items[0]!;
+    expect((await post({ folder, ticket, stamp, text: " Two. \n" })).status).toBe(200);
+    expect(text()).toStartWith(TEXT);
+    expect(text()).toEndWith("— answered\n\nTwo.\n");
+    expect((await queue()).map(({ id }) => id)).toEqual(["run:yunque/v1/02"]);
+    const again = await post({ folder, ticket, stamp, text: "One." });
+    expect([again.status, await again.json()]).toEqual([409, { error: "changed" }]);
+  });
+
+  test("refuses a bad body, a foreign Origin and any method but POST", async () => {
+    const { base, queue, post, text } = await start();
+    const { folder, ticket, stamp } = (await queue())[0]!;
+    expect((await post({ folder, ticket, stamp, text: "  " })).status).toBe(400);
+    expect((await post({ folder, ticket, text: "Two" })).status).toBe(400);
+    expect((await post({ folder, ticket, stamp, text: "Two" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await fetch(`${base}/api/run`)).status).toBe(405);
+    expect(text()).toBe(TEXT);
+  });
+});
+
 describe("answering an agent", () => {
   const since = "2026-12-27T10:00:00.000Z";
   const socket = "/tmp/tmux-1/aldea";
