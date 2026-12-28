@@ -1,5 +1,5 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
 import type { SentText } from "./kept";
 
@@ -26,4 +26,16 @@ export function sinceWords(lang: Lang, since: string | undefined, now: number): 
   if (minutes < 60) return t(lang, "agoMinutes", { n: minutes });
   if (minutes < 24 * 60) return t(lang, "agoHours", { n: Math.floor(minutes / 60) });
   return t(lang, "agoDays", { n: Math.floor(minutes / (24 * 60)) });
+}
+
+export const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
+
+export function titleOf(item: QueueItem, name: string, lang: Lang): string {
+  if (item.kind !== "session") return name;
+  const { hold, permission, question, talk, why } = item;
+  const asked = hold ?? permission;
+  if (asked) return asked.command === undefined ? t(lang, hold ? "holdAsks" : "permissionAsks", { tool: asked.tool }) : t(lang, "permissionRuns", { command: asked.command.slice(0, 200) });
+  if (question) return plain(question.parts[0]!.question);
+  if (!talk?.ok) return name;
+  return plain((why && talk.question) ?? talk.request?.text.trim().split("\n")[0] ?? "") || name;
 }

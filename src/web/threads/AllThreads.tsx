@@ -5,7 +5,7 @@ import { projectRows, threadGroups, type Chosen, type HomedQueue, type ThreadGro
 import { Answered } from "../queue/Answered";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
-import { sinceWords } from "../queue/words";
+import { plain, sinceWords, titleOf } from "../queue/words";
 import "../queue/queue.css";
 import "./threads.css";
 
@@ -28,18 +28,6 @@ const GROUP: Record<ThreadGroup["state"], { label: Key; dot: QueueItem["state"] 
   needs: { label: "threadsNeeds", dot: "waiting" },
   running: { label: "threadsRunning", dot: "working" },
 };
-
-const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
-
-function titleOf(item: QueueItem, name: string, lang: Lang): string {
-  if (item.kind !== "session") return name;
-  const { hold, permission, question, talk, why } = item;
-  const asked = hold ?? permission;
-  if (asked) return asked.command === undefined ? t(lang, hold ? "holdAsks" : "permissionAsks", { tool: asked.tool }) : t(lang, "permissionRuns", { command: asked.command.slice(0, 200) });
-  if (question) return plain(question.parts[0]!.question);
-  if (!talk?.ok) return name;
-  return plain((why && talk.question) ?? talk.request?.text.trim().split("\n")[0] ?? "") || name;
-}
 
 function snippetOf(item: QueueItem, name: string, title: string, lang: Lang): string {
   const status = statusOf(item).map((key) => t(lang, key)).join(" · ");
@@ -66,7 +54,7 @@ export function AllThreads({ items, homes, projects, chosen, front, followed, wh
       <button key={item.id} className="threads-item" aria-current={item.id === front?.id || undefined} onClick={() => onShow(item.id)}>
         <span className="threads-top">
           {chosen === undefined && (
-            <span className="threads-flag">
+            <span className="thread-flag">
               <i style={{ background: who.color }} aria-hidden="true" />
               {who.workshop}
             </span>

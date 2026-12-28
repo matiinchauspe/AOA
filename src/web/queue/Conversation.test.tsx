@@ -1329,6 +1329,24 @@ describe("the numbers", () => {
   });
 });
 
+describe("the head of a thread", () => {
+  test("says whose it is, what it asks and since when", async () => {
+    answer = { items: [item("a", { why: "prompt", since: new Date(0).toISOString(), permission: { call: "c", answerable: true, tool: "Bash", command: "git clean -fdx", details: [] } })], waiting: 1 };
+    await render(<Rail />);
+    const head = host.querySelector(".queue-head")!;
+    expect(head.querySelector(".thread-flag")!.textContent).toBe("forja");
+    expect(head.querySelector("h2")!.textContent).toBe("git clean -fdx");
+    expect(head.querySelector("p")!.textContent).toBe(`${t("en", "waitsPermission")} · ${t("en", "agoNow")}`);
+    expect(head.querySelector("small")!.textContent).toBe("a");
+  });
+
+  test("names it once when it has no words of its own", async () => {
+    await render(<Rail />);
+    expect(host.querySelector(".queue-head h2")!.textContent).toBe("a");
+    expect(host.querySelector(".queue-head small")).toBeNull();
+  });
+});
+
 describe("the full view", () => {
   const HOMED = {
     items: [item("a"), item("b"), item("c"), item("busy", { state: "working", why: undefined })],
@@ -1414,7 +1432,7 @@ describe("the full view", () => {
       ["f", t("en", "waitsDone")],
       ["Tidy the notes", `g: ${t("en", "working")}`],
     ]);
-    expect(host.querySelector(".queue-head h2")!.textContent).toStartWith("a");
+    expect(host.querySelector(".queue-head small")!.textContent).toBe("a");
   });
 
   test("a chosen project filters the list and shows its first thread; going back keeps that thread", async () => {

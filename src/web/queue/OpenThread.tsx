@@ -8,7 +8,7 @@ import { ReplyBox } from "./ReplyBox";
 import { RunTalk } from "./RunTalk";
 import { Talk } from "./Talk";
 import type { Reply } from "./useReply";
-import { arrivalKey, sinceWords } from "./words";
+import { arrivalKey, sinceWords, titleOf } from "./words";
 
 export interface Who {
   name: string;
@@ -46,14 +46,18 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action }: Prop
   const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
   const since = sinceWords(lang, sentAt === undefined ? item.since : new Date(sentAt).toISOString(), now);
   const helper = session?.waitingHelper;
+  const title = (session?.hold ?? session?.permission)?.command ?? titleOf(item, who.name, lang);
   return (
     <>
       <header className="queue-head">
-        <h2>
-          <i style={{ background: who.color }} aria-hidden="true" />
-          {who.name}
-          <small>{who.workshop}</small>
-        </h2>
+        <div>
+          <span className="thread-flag">
+            <i style={{ background: who.color }} aria-hidden="true" />
+            {who.workshop}
+          </span>
+          {title !== who.name && <small>{who.name}</small>}
+        </div>
+        <h2>{title}</h2>
         <p data-state={item.state}>
           <span className="queue-dot" aria-hidden="true" />
           {[...statusOf(item).map((key) => t(lang, key)), since, item.state !== "waiting" && sent === undefined && t(lang, "notWaiting"), helper !== undefined && t(lang, "waitsHelper", { name: nameOf(helper) })].filter(Boolean).join(" · ")}

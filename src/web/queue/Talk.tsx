@@ -78,7 +78,7 @@ export function Talk({ agent, name, item, sent, now, lang }: Props) {
     sent && say.pos === own ? besideSent(lang, sent, item, shown.some((next) => next.who === "agent" && next.pos > say.pos), now) : sinceWords(lang, say.at, now);
 
   const asked = item?.hold ?? item?.permission;
-  const prompt = asked ? <Request asked={asked} held={item?.hold !== undefined} lang={lang} /> : item?.question && <Posed question={item.question} />;
+  const prompt = asked ? <Request asked={asked} held={item?.hold !== undefined} when={sinceWords(lang, item?.since, now)} lang={lang} /> : item?.question && <Posed question={item.question} />;
   const work = prompt ? thread?.done : thread?.doing;
   const atEnd = before === shown.length;
   const askedAfter = sent !== undefined && Date.parse(item?.since ?? "") > sent.from;
