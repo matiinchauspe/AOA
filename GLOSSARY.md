@@ -79,7 +79,7 @@ What waits on the human, one item per session, per pull request and per ticket w
 _Avoid_: inbox, list, backlog
 
 **Run**:
-An agent's work on one ticket, which waits on the human in two cases while the ticket is open. It parked: it stopped to ask, and the question waits in the ticket's log until an answer is written after it. Or its session ended: it waits until the ticket closes, another agent takes it or the log ends in an answer. An answer to a parked run is added to that log and resumes nothing.
+An agent's work on one ticket, which waits on the human in two cases while the ticket is open. It parked: it stopped to ask, and the question waits in the ticket's log until an answer is written after it. Or its session ended: it waits until the ticket closes, another agent takes it or the log ends in an answer, notes aside. An answer to a parked run is added to that log and resumes nothing.
 _Avoid_: job, execution
 
 **Forgotten**:
@@ -107,11 +107,11 @@ Everything the human and an agent said to each other, opened with its thread, at
 _Avoid_: chat, transcript, thread
 
 **Thread**:
-A session, a pull request, a run or an open idea that the human can open, in the rail or beside its channel, to read it and answer it, or to start or discard it when it is an idea. Every live session is one, waiting or not; so is an agent the foreman trained, only to read until its session appears and the thread becomes that session's; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
+A session, a pull request, a run, an open idea or an open ticket that the human can open, in the rail or beside its channel, to read it and answer it, to start or discard it when it is an idea, or to delegate it or leave a note on it when it is a ticket. Every live session is one, waiting or not; so is an agent the foreman trained, only to read until its session appears and the thread becomes that session's; so is a run that waits, and a pull request that is not a draft, while its checks run and then until the human acts on it; so is an open ticket, while no agent has it and no run of it waits. A session whose project its label and folder do not tell belongs to the one whose files it touched most, marked as deduced, or to none.
 _Avoid_: conversation
 
 **Channel**:
-A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea or trained through the foreman since its server started, and the threads with no project. Every synced repo has a channel, with or without a workshop, and so do `yunque` and any project with a thread.
+A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began, but for a project's tickets, folded in one line above the posts. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea or trained through the foreman since its server started, and the threads with no project. Every synced repo has a channel, with or without a workshop, and so do `yunque` and any project with a thread other than a ticket.
 _Avoid_: full view
 
 **Foreman**:
@@ -139,7 +139,7 @@ _Avoid_: green PR, mergeable PR
 ## Work
 
 **Ticket**:
-A unit of work from a tracker: a Linear issue, a `.yun/artifacts` ticket or a GitHub issue. An agent takes it.
+A unit of work from a tracker: a Linear issue, a `.yun/artifacts` ticket or a GitHub issue. An agent takes it. In a channel an open one is ready, or blocked until every ticket it waits for closes; aldea reads no blockers from Linear or GitHub, so theirs are always ready. It is never in the queue, though its run can be. A note the human leaves on a `.yun/artifacts` ticket is added to its log and answers nothing; the others are read and commented on in their tracker.
 _Avoid_: task, issue (for the general concept)
 
 **Baton**:
@@ -147,7 +147,7 @@ The saved state of an unfinished session, a `.yun/handoffs` file shown under "Wh
 _Avoid_: handoff, effort
 
 **Delegate**:
-To hand one ticket to a new agent: a claude window opens in the terminal panel, labelled with the project and the ticket, and the harness takes the ticket from there.
+To hand one ticket to a new agent: a claude window opens in the terminal panel, labelled with the project and the ticket, and the harness takes the ticket from there. The workshop panel offers it on any open ticket that no agent has; a channel only on a ready one, and there the project needs no workshop.
 _Avoid_: dispatch, create agent
 
 **Train**:
