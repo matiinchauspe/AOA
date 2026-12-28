@@ -1,12 +1,6 @@
 /**
- * What the rail shows on every frame after an agent is picked, from each place it can be picked.
- *
- *   bun scripts/one-change.ts --port 4790 [--late 400] [--only strip] [--shots <dir>] [--headed]
- *
- * It drives a running aldea and only reads: point it at one with invented agents, some waiting and
- * some working, and a pull request ready to merge in a workshop with agents. It exits 1 when the rail
- * does not change exactly once, shows another agent, offers a box while it loads, or, with `--late`,
- * waits for an answer before it changes.
+ * Only reads. The aldea it drives needs agents that wait and that work, and a pull request ready to
+ * merge in a workshop with agents.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -26,14 +20,13 @@ const LATE = Number(option("late", "0"));
 const ONLY = option("only", "");
 const SHOTS = option("shots", "");
 const URL_BASE = `http://127.0.0.1:${PORT}`;
-/** An unloaded agent comes with the first answer after this, and the page asks every four seconds. */
 const UNLOADED_MS = 1_000;
+const PAGE_POLL_MS = 4_000;
 const WATCH_MS = 1_500 + 3 * LATE;
 
 interface Seen {
   at: number;
-  /** `thread`, `terminal`, `panel`, `blank` or `closed`. */
-  view: string;
+  view: "thread" | "terminal" | "panel" | "blank" | "closed";
   who: string;
   loading: boolean;
   box: boolean;
@@ -41,7 +34,7 @@ interface Seen {
 
 function record() {
   const words = (root: Element | null | undefined, selector: string) => root?.querySelector<HTMLElement>(selector)?.innerText.trim();
-  const look = () => {
+  const look = (): Omit<Seen, "at"> => {
     const rail = document.querySelector(".rail");
     const view = [...(rail?.querySelectorAll<HTMLElement>(".rail-view") ?? [])].find((node) => !node.hidden);
     const box = view?.querySelector("textarea.reply-text, .reply textarea") != null;
@@ -82,9 +75,7 @@ type Start = "open" | "closed" | "workshop" | "terminal";
 interface Case {
   from: string;
   start: Start;
-  /** Picks and says who, or nothing where the place names nobody. */
   pick(page: Page, people: People): Promise<string | undefined>;
-  /** Keeps whoever works on the map out of the queue's answers until a while after the pick. */
   unloaded?: boolean;
 }
 
@@ -202,7 +193,7 @@ async function run(browser: Browser, { from, start, pick, unloaded }: Case, peop
   if (unloaded) {
     await page.waitForTimeout(UNLOADED_MS);
     holding = false;
-    await page.waitForTimeout(4_000);
+    await page.waitForTimeout(PAGE_POLL_MS);
   }
   await page.waitForTimeout(WATCH_MS);
   const seen = await page.evaluate(() => (window as unknown as { seen: Seen[] }).seen);
