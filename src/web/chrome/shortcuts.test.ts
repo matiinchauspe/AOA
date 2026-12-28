@@ -7,6 +7,7 @@ describe("one table names every shortcut", () => {
   test("each key the page answers resolves to its action, in either case", () => {
     expect(actionOf("n")).toBe("next");
     expect(actionOf("N")).toBe("next");
+    expect(actionOf("v")).toBe("fullView");
     expect(actionOf("r")).toBe("roofs");
     expect(actionOf("t")).toBe("hour");
     expect(actionOf("d")).toBe("timeBar");

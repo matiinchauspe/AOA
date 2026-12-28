@@ -1,6 +1,6 @@
 import { t, type Lang } from "../../i18n";
 import type { SessionItem } from "../../model/queue";
-import type { Who } from "./Conversation";
+import type { Who } from "./OpenThread";
 import { arrivalKey } from "./words";
 
 interface Props {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { t, type Lang } from "../../i18n";
 import type { QueueItem } from "../../model/queue";
-import type { Who } from "./Conversation";
+import type { Who } from "./OpenThread";
 import { sinceWords } from "./words";
 
 interface Props {

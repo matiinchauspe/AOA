@@ -6,6 +6,7 @@ export interface QueueMoves {
   previous(): void;
   leaveForLater(): void;
   reply(): void;
+  toggleFull(): void;
 }
 
 /** The shortcut sheet is the page's help rather than the village's, so its key stays awake. */
@@ -25,6 +26,7 @@ export function useQueueKeys(open: boolean, moves: QueueMoves) {
       if (key === "j" || key === "n") latest.current.next();
       if (key === "k") latest.current.previous();
       if (key === "s" && !event.repeat) latest.current.leaveForLater();
+      if (key === "v" && !event.repeat) latest.current.toggleFull();
       if (key === "r") {
         // Or the box, focused by now, would take the letter too.
         event.preventDefault();

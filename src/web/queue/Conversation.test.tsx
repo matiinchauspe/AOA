@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
 import type { PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
+import type { HomedQueue } from "../../model/threads";
 import type { Say, Thread } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -64,7 +65,7 @@ const saved = new Map<string, PropertyDescriptor | undefined>();
 let dom: Window;
 let root: Root;
 let host: HTMLElement;
-let answer: Queue;
+let answer: Queue & Partial<HomedQueue>;
 let asked: string[];
 let talks: Record<string, Thread>;
 let beats: (() => void)[];
@@ -75,6 +76,7 @@ let orders: object[];
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
+  AllThreads: typeof import("../threads/AllThreads").AllThreads;
   useQueue: typeof UseQueue;
   useQueueKeys: typeof import("./useQueueKeys").useQueueKeys;
   useReply: typeof import("./useReply").useReply;
@@ -107,7 +109,7 @@ beforeAll(async () => {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
-  modules = { ...(await import("./Conversation")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
+  modules = { ...(await import("./Conversation")), ...(await import("../threads/AllThreads")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
 });
 
 afterAll(() => {
@@ -142,7 +144,23 @@ const render = (node: ReactNode) => act(async () => root.render(node));
 function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: Lang }) {
   queue = modules.useQueue(village);
   reply = modules.useReply(queue);
-  modules.useQueueKeys(queue.open, { ...queue, reply: () => reply.box.current?.focus() });
+  modules.useQueueKeys(queue.open, { ...queue, reply: () => reply.box.current?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
+  const whoOf = ({ id }: QueueItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", deduced: queue.homes[id]?.deduced });
+  if (queue.full)
+    return (
+      <modules.AllThreads
+        {...queue}
+        whoOf={whoOf}
+        nameOf={(id) => id}
+        colorOf={() => undefined}
+        reply={reply}
+        now={0}
+        lang={lang}
+        onChoose={queue.choose}
+        onShow={queue.show}
+        onBack={queue.closeFull}
+      />
+    );
   return (
     <>
       <modules.Conversation
@@ -151,7 +169,7 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         forgotten={queue.forgotten}
         front={queue.front}
         followed={queue.followed}
-        whoOf={({ id }) => ({ name: id, workshop: "forja" })}
+        whoOf={whoOf}
         nameOf={(id) => id}
         reply={reply}
         now={0}
@@ -1055,5 +1073,84 @@ describe("Olvidados", () => {
     answer = { items: [], waiting: 0 };
     await beat();
     expect(line()).toBeNull();
+  });
+});
+
+describe("the full view", () => {
+  const HOMED = {
+    items: [item("a"), item("b"), item("c"), item("busy", { state: "working", why: undefined })],
+    waiting: 3,
+    projects: ["aldea", "forja", "horno"],
+    homes: { a: { project: "forja" }, b: { project: "aldea", deduced: true as const }, c: { project: "forja" }, busy: {} },
+  };
+  const rows = () => [...host.querySelectorAll(".threads-item > b")].map((name) => name.textContent);
+  const projects = () => [...host.querySelectorAll(".threads-projects button")].slice(2).map((button) => button.textContent);
+  const choose = (name: string) =>
+    act(async () => ([...host.querySelectorAll<HTMLElement>(".threads-projects button")].find((button) => button.textContent!.startsWith(name))!).click());
+  const full = () => host.querySelector(".threads") !== null;
+  beforeEach(() => {
+    answer = HOMED;
+  });
+
+  test("V opens it on the item in front, and V again returns to the same one", async () => {
+    await render(<Rail />);
+    await press("j");
+    await press("v");
+    expect([full(), front()]).toEqual([true, "b"]);
+    answer = { ...HOMED, items: [item("new", { why: "question", asks: true }), ...HOMED.items], waiting: 4 };
+    await beat();
+    await press("v");
+    expect([full(), front()]).toEqual([false, "b"]);
+  });
+
+  test("lists every project with how many of its items need him, and the deduced project marked", async () => {
+    await render(<Rail />);
+    await press("v");
+    expect(projects()).toEqual(["forja2", "aldea1", "horno", `${t("en", "noProject")}1`]);
+    expect(rows()).toEqual(["a", "b", "c", "busy"]);
+    expect([...host.querySelectorAll(".threads-top small")].map((mark) => mark.textContent)).toEqual([t("en", "deduced")]);
+  });
+
+  test("a chosen project filters the list and shows its first thread; going back keeps that thread", async () => {
+    await render(<Rail />);
+    await press("v");
+    await choose("aldea");
+    expect([rows(), front()]).toEqual([["b"], "b"]);
+    await choose(t("en", "noProject"));
+    expect([rows(), front()]).toEqual([["busy"], "busy"]);
+    await press("v");
+    expect([full(), front()]).toEqual([false, "busy"]);
+  });
+
+  test("a project with nothing open says so, and going back lands where he was", async () => {
+    await render(<Rail />);
+    await press("j");
+    await press("v");
+    await choose("horno");
+    expect(host.querySelector(".threads-none")!.textContent).toBe(t("en", "nothingOpen", { project: "horno" }));
+    expect(front()).toBeUndefined();
+    await press("v");
+    expect(front()).toBe("b");
+  });
+
+  test("next stays in the chosen project while somebody else waits there, and then takes anybody", async () => {
+    await render(<Rail />);
+    await press("v");
+    await choose("forja");
+    await press("n");
+    expect([front(), rows()]).toEqual(["c", ["a", "c"]]);
+    await choose("aldea");
+    await press("n");
+    expect([front(), rows().length]).toEqual(["c", 4]);
+  });
+
+  test("he answers from the same box as in the rail, and what he typed there is still in it", async () => {
+    await render(<Rail />);
+    await type("Dale");
+    await press("v");
+    expect(box()!.value).toBe("Dale");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([{ agent: "a", text: "Dale" }]);
+    expect([full(), front()]).toEqual([true, "b"]);
   });
 });

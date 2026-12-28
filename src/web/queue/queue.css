@@ -3,7 +3,9 @@
 .rail-tab:hover:not(:disabled) { color: var(--text); }
 .rail-tab[aria-pressed="true"] { color: var(--text); border-color: var(--gold); }
 .rail-tab:disabled { opacity: 0.5; cursor: default; }
+.rail-tabs .rail-all { margin-left: auto; color: var(--gold); }
 .rail-tabs .close-button { margin: 0 0 6px auto; }
+.rail-tabs .rail-all + .close-button { margin-left: 0; }
 
 .queue { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .queue-answered { flex: none; display: flex; align-items: center; gap: 9px; margin: 0; padding: 8px 18px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 13px; }

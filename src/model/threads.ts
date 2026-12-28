@@ -19,8 +19,11 @@ export type Chosen = Pick<Home, "project">;
 
 const lastMoved = ({ since }: QueueItem) => Date.parse(since ?? "") || 0;
 
+export const inProject = (items: readonly QueueItem[], homes: HomedQueue["homes"], chosen?: Chosen) =>
+  items.filter(({ id }) => chosen === undefined || homes[id]?.project === chosen.project);
+
 export function threadGroups(items: readonly QueueItem[], homes: HomedQueue["homes"], chosen?: Chosen): ThreadGroup[] {
-  const mine = chosen === undefined ? items : items.filter(({ id }) => homes[id]?.project === chosen.project);
+  const mine = inProject(items, homes, chosen);
   const groups: Record<ThreadGroup["state"], Omit<ThreadGroup, "state">> = {
     needs: { threads: mine.filter(isQueued), forgotten: mine.filter((item) => item.forgotten) },
     running: { threads: mine.filter((item) => item.state !== "waiting").toSorted((a, b) => lastMoved(b) - lastMoved(a)), forgotten: [] },

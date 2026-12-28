@@ -34,4 +34,9 @@ describe("the open queue", () => {
     expect(escapeStep({ queue: true, terminal: false, panel: false })).toBe("queue");
     expect(escapeStep({ overlay: true, queue: true, terminal: false, panel: false })).toBe("overlay");
   });
+
+  test("the full view steps back to the rail before the queue closes, but after an overlay", () => {
+    expect(escapeStep({ full: true, queue: true, terminal: false, panel: false })).toBe("full");
+    expect(escapeStep({ overlay: true, full: true, queue: true, terminal: false, panel: false })).toBe("overlay");
+  });
 });
