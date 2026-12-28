@@ -61,8 +61,10 @@ function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
       return t(lang, "ideaDiscarded", { project: move.project });
     case "unnoted":
       return t(lang, UNNOTED[move.why], { detail: move.detail ?? "" });
-    case "unopened":
-      return t(lang, UNOPENED[move.why], { where: inProject(lang, move.project), detail: move.detail === undefined ? "" : `: ${move.detail}` });
+    case "unopened": {
+      const words = t(lang, UNOPENED[move.why], { where: inProject(lang, move.project), detail: move.detail === undefined ? "" : `: ${move.detail}` });
+      return move.idea && move.why !== "changed" ? `${words} ${t(lang, "ideaStays")}` : words;
+    }
   }
 }
 

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Channel, HomedQueue } from "../../model/channels";
-import { anyoneToTell, foremanBrief, asksFirst, asksWhere, foremanHears, foremanPasses, foremanWorks, reportsOf, type Addressee, type Followed, type Kept, type Move, type Pass, type Report, type Village, type Working } from "../../model/foreman";
+import { anyoneToTell, foremanBrief, asksFirst, asksWhere, foremanHears, foremanIsTold, foremanNotes, foremanPasses, foremanWorks, reportsOf, type Addressee, type Followed, type Kept, type Move, type Noted, type Pass, type Report, type Village, type Working } from "../../model/foreman";
 import type { Work } from "../../model/work";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import type { IdeaItem, QueueItem, SessionItem } from "../../model/queue";
+import type { IdeaWays } from "../queue/IdeaTalk";
 import { broughtBack } from "../queue/kept";
 import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 import { openWork } from "./openWork";
+import { tellIdea } from "./toldIdeas";
 
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
 
@@ -29,6 +31,9 @@ interface Around extends Pick<HomedQueue, "items" | "homes" | "projects" | "beca
   /** False until the pull requests are read too, and his greeting would count fewer than wait. */
   whole: boolean;
   seen: boolean;
+  front?: QueueItem;
+  full: boolean;
+  closeThread(): void;
   nameOf(id: string): string;
   pass(item: SessionItem, text: string): Promise<Outcome>;
   onGo(channel: Channel): void;
@@ -62,6 +67,7 @@ export function useForeman(around: Around) {
   const passed = useRef<readonly Passed[]>([]);
   const opened = useRef<readonly { thread: string; said: string; move: Working }[]>([]);
   const thinking = useRef<ReadonlySet<string>>(new Set());
+  const expecting = useRef<{ project?: string }>(undefined);
   const going = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [countdowns] = useState(createCountdowns);
   const latest = useRef(around);
@@ -88,41 +94,97 @@ export function useForeman(around: Around) {
   const drop = (id: number) => setMessages((all) => all.filter((message) => message.id !== id));
   const change = (id: number, more: { move?: Move; stage?: Stage }) => setMessages((all) => all.map((message) => (message.id === id ? ({ ...message, ...more } as Message) : message)));
 
-  const order = (id: number, said: string, move: Move, go: () => Promise<Move | undefined>) => {
+  const giveBack = (said: string, move: Move) => {
+    add({ who: "foreman", move, to: said, back: true });
+    setDraft((draft) => broughtBack(draft, said));
+  };
+  const notOpened = (said: string, { project, idea }: Working, why: Pick<Extract<Move, { does: "unopened" }>, "why" | "detail">) => {
+    const move: Move = { does: "unopened", ...why, project };
+    if (idea === undefined) return giveBack(said, move);
+    add({ who: "foreman", move: { ...move, idea: true } });
+    latest.current.refresh();
+  };
+
+  const order = (id: number, move: Move, go: () => Promise<(() => void) | undefined>) => {
     change(id, { move, stage: { is: "waits", until: Date.now() + WAIT_MS } });
     countdowns.start(id, WAIT_MS, async () => {
       change(id, { stage: { is: "goes" } });
-      const instead = await go();
-      if (instead === undefined) return change(id, { stage: { is: "done" } });
+      const sayInstead = await go();
+      if (sayInstead === undefined) return change(id, { stage: { is: "done" } });
       // A line added is counted as new, and he may be in a thread by now.
       drop(id);
-      add({ who: "foreman", move: instead, to: said, back: true });
-      setDraft((draft) => broughtBack(draft, said));
+      sayInstead();
     });
   };
   const passOn = (id: number, said: string, move: Pass) =>
-    order(id, said, move, async () => {
+    order(id, move, async () => {
       const now = foremanPasses(move, move.text, village());
-      if (now.does !== "pass") return now;
+      if (now.does !== "pass") return () => giveBack(said, now);
       const item = latest.current.items.filter(isSession).find((one) => one.id === move.agent)!;
       const outcome = await latest.current.pass(item, move.text);
       const why = whyNot(outcome);
-      if (why !== undefined) return { does: "keeps", agent: move.agent, name: move.name, project: move.project, why };
+      if (why !== undefined) return () => giveBack(said, { does: "keeps", agent: move.agent, name: move.name, project: move.project, why });
       if ("at" in outcome && outcome.at !== undefined) passed.current = [...passed.current, { agent: move.agent, at: outcome.at, said }];
       return undefined;
     });
 
   const work = (id: number, said: string, move: Working) =>
-    order(id, said, move, async () => {
-      const { project } = move;
-      const outcome = await openWork(move, project);
-      if ("why" in outcome) return { does: "unopened", ...outcome, project };
+    order(id, move, async () => {
+      const outcome = await openWork(move);
+      if ("why" in outcome) return () => notOpened(said, move, outcome);
       const { thread } = outcome;
       opened.current = [...opened.current, { thread, said, move }];
       change(id, { move: { ...move, thread } });
       latest.current.refresh();
       return undefined;
     });
+
+  const keep = async (id: number, said: string, move: Noted) => {
+    change(id, { move });
+    const { text, project } = move;
+    const outcome = await tellIdea(project, { action: "note", text });
+    if ("why" in outcome) {
+      drop(id);
+      const heard = foremanHears(said, undefined, village());
+      const saysSo = heard.does === "idea" || (heard.does === "where" && heard.idea);
+      // Sent again, his bare words would be heard as an order.
+      return giveBack(saysSo ? said : `idea: ${text}`, { does: "unnoted", ...outcome, project });
+    }
+    change(id, { move: { ...move, idea: outcome.id } });
+    latest.current.refresh();
+  };
+  const note = (id: number, said: string, text: string, project?: string) => {
+    const move = foremanNotes(text, project, undefined, village());
+    if (move.does === "idea") void keep(id, said, move);
+    else change(id, { move });
+  };
+  const undo = async (id: number, { idea, project }: Noted) => {
+    change(id, { stage: { is: "goes" } });
+    const outcome = await tellIdea(project, { action: "undo", id: idea! });
+    change(id, "why" in outcome ? { stage: { is: "done" } } : { move: { does: "undone", project } });
+    if ("why" in outcome) add({ who: "foreman", move: { does: "unnoted", ...outcome, project } });
+    latest.current.refresh();
+  };
+  const ideas: IdeaWays = {
+    start({ id: idea, text, project }: IdeaItem) {
+      const starting = messages.some((message) => "move" in message && message.move.does === "work" && message.move.idea === idea && (message.stage?.is === "waits" || message.stage?.is === "goes"));
+      if (!starting) {
+        const move: Working = { does: "work", text, think: true, project, idea };
+        work(add({ who: "foreman", move, to: text }), text, move);
+      }
+      const { front, full, closeThread, onGo } = latest.current;
+      if (front?.id === idea) closeThread();
+      if (full) onGo(undefined);
+    },
+    async discard({ id, project }: IdeaItem) {
+      const outcome = await tellIdea(project, { action: "discard", id });
+      latest.current.refresh();
+      if ("why" in outcome) return outcome;
+      if (latest.current.front?.id === id) latest.current.closeThread();
+      add({ who: "foreman", move: { does: "discarded", project } });
+      return undefined;
+    },
+  };
 
   useEffect(() => {
     if (!ready || greeted.current) return;
@@ -141,8 +203,7 @@ export function useForeman(around: Around) {
         setMessages((all) => all.map((message) => ("move" in message && message.move.does === "work" && message.move.thread === thread ? { ...message, move: { ...message.move, thread: outcome.session } } : message)));
       } else {
         setMessages((all) => all.filter((message) => !("move" in message && message.move.does === "work" && message.move.thread === thread)));
-        add({ who: "foreman", move: { does: "unopened", why: "closed", project: move.project }, to: said, back: true });
-        setDraft((draft) => broughtBack(draft, said));
+        notOpened(said, move, { why: "closed" });
       }
     }
   }, [became]);
@@ -199,16 +260,23 @@ export function useForeman(around: Around) {
     },
     open: (id: number, said: string, what: Work, project?: string) => work(id, said, foremanWorks(what, project, village())),
     askWhere: (id: number, what: Work) => change(id, { move: asksWhere(what, village()) }),
+    note,
+    undo,
+    ideas,
+    forgetIdea: () => void (expecting.current = undefined),
     say(text: string, channel?: Channel) {
       const said = text.trim();
       if (said === "" || !ready) return;
-      const move = foremanHears(said, channel, village());
+      const told = expecting.current;
+      const move = told ? foremanIsTold(said, told.project, village()) : foremanHears(said, channel, village());
+      expecting.current = move.does === "tellIdea" ? { project: move.project } : undefined;
       const id = add({ who: "you", text: said }, { who: "foreman", move, to: said });
       clearTimeout(going.current);
       if (move.does === "go") going.current = setTimeout(() => latest.current.onGo(move.channel), GO_MS);
       if (move.does === "pass") passOn(id, said, move);
       if (move.does === "what") setDraft(`${said} `);
       if (move.does === "work") work(id, said, move);
+      if (move.does === "idea") void keep(id, said, move);
       if (move.does === "whatFor") setDraft(`${said.replace(/[\s:]+$/, "")}: `);
     },
   };
