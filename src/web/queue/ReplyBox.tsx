@@ -1,20 +1,25 @@
+import { useState } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { PullButtons } from "../pulls/PullButtons";
+import { OptionButtons } from "./OptionButtons";
 import { PermissionButtons } from "./PermissionButtons";
-import { askedOf, takesText, type Reply } from "./useReply";
+import { askedOf, posedOf, takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
-const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone", prompt: "replyPrompt", changed: "replyChanged", untold: "replyUntold" } as const;
+const SAID = { sent: "replySent", failed: "replyFailed", gone: "replyGone", prompt: "replyPrompt", changed: "replyChanged", untold: "replyUntold", unfinished: "replyUnfinished" } as const;
 const ELSEWHERE: Record<SessionItem["runs"], Key> = { here: "answerInTerminal", outside: "answerOutside", unknown: "answerUnknown" };
 
 const WORDS = {
   pull: ["commentPlaceholder", "sendReply", "commentHint"],
   permission: ["rejectPlaceholder", "rejectSend", "permissionHint"],
+  question: ["answerPlaceholder", "sendReply", "answerHint"],
+  choices: ["answerPlaceholder", "sendReply", "answerManyHint"],
   session: ["replyPlaceholder", "sendReply", "replyHint"],
 } as const;
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
+  const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
   if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, ELSEWHERE[item.runs])}</p>;
   const text = reply.draftOf(item.id);
   const sending = reply.sendingOf(item.id);
@@ -23,7 +28,10 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
   const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
   const kept = text.trim() !== "" && t(lang, "textKept");
   const asked = askedOf(item);
-  const [placeholder, send, hint] = WORDS[item.kind === "pull" ? "pull" : asked ? "permission" : "session"];
+  const posed = posedOf(item);
+  const part = posed?.parts[0];
+  const picks = posed && ticked.call === posed.call ? ticked.picks : [];
+  const [placeholder, send, hint] = WORDS[item.kind === "pull" ? "pull" : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
   const failed = sending !== undefined && sending !== "sending" && sending !== "sent";
   return (
     <div className="reply">
@@ -32,6 +40,16 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={busy} lang={lang} onAct={(action) => reply.act(item, action)} />
         ) : asked ? (
           <PermissionButtons key={asked.call} busy={busy} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
+        ) : posed && part ? (
+          <OptionButtons
+            key={posed.call}
+            part={part}
+            picks={picks}
+            busy={busy}
+            lang={lang}
+            onPick={(next) => setTicked({ call: posed.call, picks: next })}
+            onSend={(chosen) => void reply.pick(item, posed.call, chosen)}
+          />
         ) : (
           QUICK.map((key) => (
             <button key={key} className="btn" disabled={busy} onClick={() => void reply.send(item, t(lang, key))}>
@@ -46,7 +64,7 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
           rows={2}
           value={text}
           placeholder={t(lang, placeholder)}
-          aria-label={t(lang, asked ? placeholder : "yourReply")}
+          aria-label={t(lang, asked || posed ? placeholder : "yourReply")}
           onChange={(event) => reply.write(item.id, event.target.value)}
           onKeyDown={(event) => {
             // Enter and Escape belong to the keyboard's own menu of accents or characters here.
@@ -54,10 +72,10 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
             if (event.key === "Escape") event.currentTarget.blur();
             if (event.key !== "Enter" || event.shiftKey) return;
             event.preventDefault();
-            void reply.send(item, text);
+            void reply.send(item, text, picks);
           }}
         />
-        <button className="btn btn-gold" disabled={busy || text.trim() === ""} onClick={() => void reply.send(item, text)}>
+        <button className="btn btn-gold" disabled={busy || text.trim() === ""} onClick={() => void reply.send(item, text, picks)}>
           {t(lang, send)}
         </button>
       </div>

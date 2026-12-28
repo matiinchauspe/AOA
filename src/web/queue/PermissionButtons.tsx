@@ -1,8 +1,6 @@
-import { useEffect, useState } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Decision } from "./useReply";
-
-const SEEN_MS = 700;
+import { useSeen } from "./useSeen";
 
 interface Props {
   busy: boolean;
@@ -10,13 +8,8 @@ interface Props {
   onDecide(decision: Decision): void;
 }
 
-/** Mount it once per request. The next one takes this place at once, where a double click would approve it unread. */
 export function PermissionButtons({ busy, lang, onDecide }: Props) {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSeen(true), SEEN_MS);
-    return () => clearTimeout(timer);
-  }, []);
+  const seen = useSeen();
   return (
     <>
       <button className="btn btn-gold" disabled={busy || !seen} onClick={() => onDecide("approve")}>

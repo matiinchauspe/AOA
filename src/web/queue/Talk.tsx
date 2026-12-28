@@ -1,9 +1,10 @@
 import { memo, useRef, useState } from "react";
 import { t, type Key, type Lang } from "../../i18n";
-import type { Permission } from "../../model/permission";
+import type { SessionItem } from "../../model/queue";
 import { STEP_KINDS, type Steps } from "../../model/talk";
 import { AgentText, inline } from "./AgentText";
 import { Paper } from "./Paper";
+import { Posed } from "./Posed";
 import { Request } from "./Request";
 import { openingOf, type Opening } from "./thread";
 import { useTalk } from "./useTalk";
@@ -14,7 +15,7 @@ interface Props {
   name: string;
   /** Lifted out because it often closes a long message. */
   question?: string;
-  permission?: Permission;
+  asks?: Pick<SessionItem, "permission" | "question">;
   now: number;
   lang: Lang;
 }
@@ -57,7 +58,7 @@ export const Message = memo(function Message({ who, name, when, text }: { who: "
   );
 });
 
-export function Talk({ agent, name, question, permission, now, lang }: Props) {
+export function Talk({ agent, name, question, asks, now, lang }: Props) {
   const { thread, failed, readWhole } = useTalk(agent);
   const [expanded, setExpanded] = useState(false);
   const [reading, setReading] = useState(false);
@@ -72,7 +73,8 @@ export function Talk({ agent, name, question, permission, now, lang }: Props) {
   // Beside a new message the question belongs to that message, not to the one the talk opened on.
   const leads = question !== undefined && !expanded && shown.length < 2;
 
-  const work = permission ? thread?.done : thread?.doing;
+  const prompt = asks?.permission ? <Request permission={asks.permission} lang={lang} /> : asks?.question && <Posed question={asks.question} />;
+  const work = prompt ? thread?.done : thread?.doing;
 
   const toggle = async () => {
     if (!expanded && thread?.older) {
@@ -91,7 +93,7 @@ export function Talk({ agent, name, question, permission, now, lang }: Props) {
           {t(lang, expanded ? "talkHide" : "talkOlder")}
         </button>
       )}
-      {!expanded && permission && <Request permission={permission} lang={lang} />}
+      {!expanded && prompt}
       {leads && <Asked question={question} />}
       {quoted && (
         <blockquote>
@@ -118,7 +120,7 @@ export function Talk({ agent, name, question, permission, now, lang }: Props) {
           <Message who="you" name={t(lang, "you")} when={t(lang, "answerQueued")} text={text} />
         </div>
       ))}
-      {expanded && permission && <Request permission={permission} lang={lang} />}
+      {expanded && prompt}
       {failed && (
         <p className="talk-note" role="status">
           {t(lang, UNSHOWN[failed])}

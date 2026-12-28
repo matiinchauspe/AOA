@@ -779,6 +779,93 @@ describe("a permission", () => {
   });
 });
 
+describe("a question with options", () => {
+  const GATE = {
+    question: "Which <b>colour</b> for the gate?",
+    header: "Gate",
+    many: false,
+    options: [{ label: "Green", description: "Like the hedge." }, { label: "Ñandú blue" }],
+  };
+  const poses = (id: string, more: Partial<SessionItem> = {}, part = GATE): SessionItem =>
+    item(id, { why: "prompt", asks: true, question: { call: `call-${id}`, parts: [part], answerable: true }, ...more });
+  const options = () => [...host.querySelectorAll<HTMLButtonElement>(".reply-options button")];
+  const button = (key: Parameters<typeof t>[1], lang: Lang = "en") => [...host.querySelectorAll("button")].find((b) => b.textContent === t(lang, key));
+  const pick = (n: number) => act(async () => options()[n - 1]!.click());
+  const look = () => act(() => Bun.sleep(750));
+  beforeEach(() => {
+    answer = { items: [poses("a"), poses("b")], waiting: 2 };
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`shows the question as text and each option with its description in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      expect(host.querySelector(".posed")!.textContent).toBe(GATE.question);
+      expect(options().map((b) => b.textContent)).toEqual(["1. GreenLike the hedge.", "2. Ñandú blue"]);
+      expect(host.querySelector(".queue-head p")!.textContent).toContain(t(lang, "waitsQuestion"));
+      expect(box()!.placeholder).toBe(t(lang, "answerPlaceholder"));
+      expect(host.querySelector("[role=status]")!.textContent).toBe(t(lang, "answerHint"));
+      expect(button("quickGoOn", lang)).toBeUndefined();
+    });
+
+  test("one click answers with its number, and a second one does not reach the next question", async () => {
+    await render(<Rail />);
+    await look();
+    await pick(2);
+    expect(front()).toBe("b");
+    expect(options()[1]!.disabled).toBe(true);
+    await pick(2);
+    expect(answers).toEqual([{ agent: "a", call: "call-a", picks: [2] }]);
+  });
+
+  test("a text answers something else, though it reads as a number", async () => {
+    await render(<Rail />);
+    await type("1");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([{ agent: "a", call: "call-a", picks: [], text: "1" }]);
+  });
+
+  test("several choices are ticked first and sent together, with a text or without one", async () => {
+    const many = { ...GATE, many: true };
+    answer = { items: [poses("a", {}, many), poses("b", {}, many)], waiting: 2 };
+    await render(<Rail />);
+    await look();
+    expect(button("sendPicks")!.disabled).toBe(true);
+    for (const n of [1, 2, 1]) await pick(n);
+    expect(options().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(answers).toEqual([]);
+    await act(async () => button("sendPicks")!.click());
+    expect(front()).toBe("b");
+    expect(options().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    await look();
+    await pick(1);
+    await type("And a bell");
+    await press("Enter", { target: box()! });
+    expect(answers).toEqual([{ agent: "a", call: "call-a", picks: [2] }, { agent: "b", call: "call-b", picks: [1], text: "And a bell" }]);
+  });
+
+  test("an answer left half done says so and keeps the text", async () => {
+    onAnswer = () => Response.json({ error: "unfinished" }, { status: 409 });
+    await render(<Rail />);
+    await type("Red");
+    await press("Enter", { target: box()! });
+    expect(box()!.value).toBe("Red");
+    expect(host.querySelector("[role=status]")!.textContent).toBe(`${t("en", "replyUnfinished")} ${t("en", "textKept")}`);
+  });
+
+  test("with several parts, or out of reach, every part and option is shown and it is answered in the terminal", async () => {
+    const parts = [GATE, { ...GATE, question: "And when?", options: [{ label: "Spring", description: "Mild." }] }];
+    const question = { call: "q", parts, answerable: false };
+    answer = { items: [poses("a", { question }), poses("b", { question, runs: "outside" })], waiting: 2 };
+    await render(<Rail />);
+    for (const [id, notice] of [["a", "answerInTerminal"], ["b", "answerOutside"]] as const) {
+      await act(async () => queue.go(id));
+      expect(host.querySelector(".posed")!.textContent).toBe(`${GATE.question}GreenLike the hedge.Ñandú blueAnd when?SpringMild.`);
+      expect(host.textContent).toContain(t("en", notice));
+      expect([options().length, box()]).toEqual([0, null]);
+    }
+  });
+});
+
 describe("a pull request in the queue", () => {
   const button = (words: Parameters<typeof t>[1]) => [...host.querySelectorAll("button")].find((b) => b.textContent === t("en", words));
   const status = () => host.querySelector("[role=status]")!.textContent;
