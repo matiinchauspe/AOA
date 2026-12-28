@@ -41,6 +41,7 @@
 .queue-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: #a8957d; }
 [data-state="waiting"] > .queue-dot { background: #ff8a7d; }
 [data-state="working"] > .queue-dot { background: #6fcf9e; }
+[data-state="ready"] > .queue-dot { background: var(--gold); }
 
 .queue-paper { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 16px 18px; }
 .posed { margin: 0 0 18px; font-size: 16px; font-weight: 650; }

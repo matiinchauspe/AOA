@@ -6,6 +6,7 @@ import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
 import type { IdeaItem, PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
 import type { HomedQueue } from "../../model/channels";
+import type { Backlog, TicketItem } from "../../model/backlog";
 import type { Say, TalkPage } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -49,6 +50,21 @@ const run = (more: Partial<RunItem> = {}): RunItem => ({
   ...more,
 });
 
+const ticket = (number: string, more: Partial<TicketItem> = {}): TicketItem => ({
+  kind: "ticket",
+  id: `ticket:horno/pan/${number}`,
+  state: "ready",
+  project: "horno",
+  home: "horno",
+  ticket: `pan/${number}`,
+  title: `Bread ${number}`,
+  source: "artifacts",
+  folder: "horno",
+  unblocks: 0,
+  waitsFor: [],
+  ...more,
+});
+
 const say = (pos: number, who: Say["who"], text: string, steps?: Say["steps"]): Say => ({ pos, who, text, ...(steps && { steps }) });
 
 function talkAnswer(params: URLSearchParams): TalkPage {
@@ -78,6 +94,8 @@ let orders: object[];
 let holds: object[];
 let works: { order: string; text: string; think: boolean; project?: string; idea?: string }[];
 let notes: { action: string; project: string; text?: string; id?: string }[];
+let begun: { project?: string; window: object; title: string }[];
+let backlogs: Record<string, Backlog>;
 let onIdea: () => Response | Promise<Response>;
 let onWork: (order: string) => Response | Promise<Response>;
 let onAnswer: () => Response | Promise<Response>;
@@ -124,6 +142,7 @@ beforeAll(async () => {
       }
       asked.push(url);
       await late;
+      if (url.startsWith("/api/tickets")) return Response.json(backlogs[new URL(url, "http://aldea").searchParams.get("project")!] ?? { items: [], unavailable: [] });
       return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : { homes: {}, projects: [], became: {}, ...answer });
     },
     setInterval: (beat: () => void) => beats.push(beat),
@@ -150,6 +169,8 @@ beforeEach(async () => {
   holds = [];
   works = [];
   notes = [];
+  backlogs = {};
+  begun = [];
   onIdea = () => Response.json({ id: "idea:forja/x" });
   onWork = (order) => Response.json({ thread: `new:${order}` });
   onAnswer = () => Response.json({ ok: true });
@@ -209,6 +230,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
         onChannel={queue.openChannel}
         onShow={queue.show}
         onSeeIdea={queue.openFull}
+        onCreate={(project) => (window, title) => void begun.push({ project, window, title })}
         onNext={queue.next}
         onCloseThread={queue.closeThread}
         onVillage={queue.closeFull}
@@ -1624,6 +1646,58 @@ describe("the channels", () => {
     expect([queue.channel, front()]).toEqual(["forja", "c"]);
     await clickOn("busy");
     expect([queue.channel, front()]).toEqual(["forja", "busy"]);
+  });
+
+  describe("a project's tickets", () => {
+    const first = ticket("01", { unblocks: 2 });
+    const second = ticket("02");
+    const third = ticket("03", { state: "blocked", waitsFor: [{ ticket: "pan/01", title: "Bread 01", opens: first.id }] });
+    const line = () => host.querySelector<HTMLElement>(".tickets > button");
+    const openHorno = async (lang?: Lang) => {
+      await openFirst(lang);
+      await press("v");
+      await clickOn("# horno");
+    };
+    beforeEach(() => {
+      backlogs = { horno: { items: [first, second, third], unavailable: [] } };
+    });
+
+    for (const [lang, words] of [["en", "2 ready to start, 1 blocked"], ["es", "2 listos para arrancar, 1 bloqueado"]] as const)
+      test(`are folded in one line that counts them, in ${lang}`, async () => {
+        await openHorno(lang);
+        expect(texts(".tickets > button span:not([aria-hidden])")).toEqual([words]);
+        expect(host.querySelector(".tickets li")).toBeNull();
+      });
+
+    test("the open list has the ready ones first, with how many each unblocks and Delegate, then the blocked ones with what they wait for", async () => {
+      await openHorno();
+      await act(async () => line()!.click());
+      expect(texts(".tickets li")).toEqual(["Bread 01pan/01unblocks 2Delegate", "Bread 02pan/02Delegate", "Bread 03pan/03waits for Bread 01"]);
+    });
+
+    test("no line for a project with none, nor for general", async () => {
+      await openHorno();
+      await clickOn("# aldea");
+      expect(line()).toBeNull();
+      await clickOn("# general");
+      expect(line()).toBeNull();
+    });
+
+    test("a source that could not be read is named, but not a project that has no repo", async () => {
+      backlogs = { horno: { items: [], unavailable: [{ home: "horno", source: "github", reason: "HTTP 401" }] }, forja: { items: [], unavailable: [{ home: "forja", source: "github", reason: "no-repo" }] } };
+      await openHorno();
+      expect(line()!.textContent).toContain("GitHub: unavailable");
+      await act(async () => line()!.click());
+      expect(texts(".tickets [role=status]")).toEqual(["GitHub: HTTP 401"]);
+      await clickOn("# forja");
+      expect(line()).toBeNull();
+    });
+
+    test("the ready ones never count in the number", async () => {
+      await openHorno();
+      expect([queue.waiting, queue.items.length]).toEqual([3, 4]);
+      expect(listed()).toContain("# horno");
+    });
   });
 
   for (const lang of ["en", "es"] as const)

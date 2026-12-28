@@ -3,6 +3,7 @@ import type { Home } from "../../model/home";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import type { Channel, HomedQueue } from "../../model/channels";
 import type { Village } from "../../model/village";
+import { useBacklog } from "../tickets/useBacklog";
 import { besides, frontOf, inQueue, type Place } from "./place";
 
 const NONE: HomedQueue["became"] = {};
@@ -23,6 +24,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
   const up = village !== undefined;
   const picked = place.picked ? (place.owner ?? place.id) : undefined;
   const channels = open && full;
+  const backlogs = useBacklog(village, channels && channel !== undefined ? [channel] : []);
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
@@ -106,6 +108,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     open,
     full: channels,
     channel,
+    backlog: channel === undefined ? undefined : backlogs[channel],
     openFull(id?: QueueItem["id"]) {
       const shown = id ?? (open ? (front?.id ?? absent) : undefined);
       setChannel(shown === undefined ? undefined : homes[shown]?.project);

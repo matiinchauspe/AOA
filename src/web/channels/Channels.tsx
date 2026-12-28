@@ -1,6 +1,7 @@
 import { useLayoutEffect } from "react";
 import { t, type Lang } from "../../i18n";
 import { messagesIn, postsOf, type Channel, type HomedQueue } from "../../model/channels";
+import type { Backlog } from "../../model/backlog";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { ForemanBox } from "../foreman/ForemanBox";
 import { ForemanLine } from "../foreman/ForemanLine";
@@ -11,6 +12,8 @@ import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
 import { ageOf, shortNameOf, subjectOf } from "../queue/words";
+import { TicketLine } from "../tickets/TicketLine";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { ChannelList } from "./ChannelList";
 import "../queue/queue.css";
 import "./channels.css";
@@ -20,6 +23,7 @@ interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   foreman: Foreman;
   example?: string;
   channel: Channel;
+  backlog?: Backlog;
   waiting: number;
   front?: QueueItem;
   absent?: Absent;
@@ -34,6 +38,7 @@ interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   onChannel(channel: Channel): void;
   onShow(id: string): void;
   onSeeIdea(id: string): void;
+  onCreate: BeginWindow;
   onNext(): void;
   onCloseThread(): void;
   onVillage(): void;
@@ -49,7 +54,7 @@ function countWords(item: QueueItem, lang: Lang): string | undefined {
 }
 
 export function Channels(props: Props) {
-  const { ready, foreman, example, items, homes, channel, front, absent, after, followed, whoOf, nameOf, reply, now, lang, onShow, onNext, onChannel, onCloseThread, onVillage } = props;
+  const { ready, foreman, example, items, homes, channel, backlog, front, absent, after, followed, whoOf, nameOf, reply, now, lang, onShow, onNext, onChannel, onCloseThread, onVillage } = props;
   const posts = postsOf(items, homes, channel);
   const messages = channel === undefined ? foreman.messages : [];
   const stream = useStream(channel, posts.length + messages.length, foreman.messages);
@@ -113,6 +118,7 @@ export function Channels(props: Props) {
           <h2># {channel ?? "general"}</h2>
           <p>{channel === undefined ? t(lang, "channelGeneral") : t(lang, "channelOf", { project: channel })}</p>
         </header>
+        {channel !== undefined && backlog && <TicketLine key={channel} project={channel} backlog={backlog} current={front?.id} lang={lang} onShow={onShow} onCreate={props.onCreate} />}
         <div className="channel-stream" {...stream}>
           {ready && lines.length === 0 && <p className="channel-empty">{t(lang, "channelEmpty")}</p>}
           {lines.map(({ line }) => line)}

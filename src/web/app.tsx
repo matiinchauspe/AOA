@@ -477,6 +477,7 @@ export function App() {
             onChannel={openChannel}
             onShow={showConversation}
             onSeeIdea={queue.openFull}
+            onCreate={terminal.begin}
             onNext={nextInQueue}
             onCloseThread={queue.closeThread}
             onVillage={seeInVillage}
