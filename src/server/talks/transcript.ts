@@ -65,6 +65,15 @@ function stepOf(part: Record<string, unknown>): Step {
   return { id: part.id, kind, ...((kind === "edited" || kind === "read") && { file: input.file_path ?? input.notebook_path }) };
 }
 
+const PATH_INPUTS = ["file_path", "notebook_path", "path"];
+
+function pathsOf({ name, input }: Record<string, unknown>): Set<string> {
+  const given = (input ?? {}) as Record<string, unknown>;
+  const words = name === "Bash" && typeof given.command === "string" ? given.command.split(/[\s"'`;|&<>()=]+/) : [];
+  const files = PATH_INPUTS.map((key) => given[key]).filter((path) => typeof path === "string");
+  return new Set([...files, ...words.filter((word) => word.includes("/"))]);
+}
+
 function countSteps(steps: readonly Step[]): Steps | undefined {
   if (steps.length === 0) return undefined;
   const counts: Steps = {};
@@ -86,10 +95,11 @@ interface Reading {
   queued: string[];
   pending: Map<unknown, Call>;
   started: Set<unknown>;
+  touched: Map<string, number>;
   broken: boolean;
 }
 
-const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], pending: new Map(), started: new Set(), broken: false });
+const readingFrom = (start: number): Reading => ({ start, end: start, says: [], steps: [], queued: [], pending: new Map(), started: new Set(), touched: new Map(), broken: false });
 
 /** What a person typed leaves the queue before any notice, so a dequeue takes his first message. */
 function takeQueued({ queued }: Reading, { operation, content }: Record<string, unknown>): void {
@@ -149,6 +159,7 @@ function takeLine(reading: Reading, line: string, pos: number): void {
     if (part?.type === "tool_use") {
       reading.steps.push(stepOf(part));
       takeCall(reading, part);
+      for (const path of pathsOf(part)) reading.touched.set(path, (reading.touched.get(path) ?? 0) + 1);
     }
     if (part?.type === "tool_result") reading.pending.delete(part.tool_use_id);
     // A command that failed still ran, but an edit that failed changed no file.
@@ -220,6 +231,8 @@ export interface Talks {
   thread(session: string, stretch?: Stretch): Thread;
   /** Any message said from now on has this place or a later one. */
   end(session: string): number;
+  /** How many calls named each path. */
+  touched(session: string): ReadonlyMap<string, number>;
 }
 
 export function createTalks(folder: string | undefined, firstRead = FIRST_READ): Talks {
@@ -278,6 +291,10 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
     end(session) {
       const file = find(session);
       return (file !== undefined && statSync(file, { throwIfNoEntry: false })?.size) || 0;
+    },
+    touched(session) {
+      const touched = tryRead(session, (reading) => reading.touched);
+      return touched instanceof Map ? touched : new Map();
     },
     read: (session) => tryRead(session, talkOf),
     thread: (session, { after, whole = false } = {}) =>

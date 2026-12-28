@@ -124,6 +124,32 @@ describe("createTalks", () => {
     return root;
   }
 
+  describe("the paths a session touched", () => {
+    const used = (name: string, input: object) => `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: `${name}-1`, name, input }] } })}\n`;
+
+    function touched(text: string) {
+      const root = folder();
+      writeFileSync(join(root, "-demo-aldea", "s1.jsonl"), text);
+      return Object.fromEntries(createTalks(root).touched("s1"));
+    }
+
+    test("come from its file tools and its commands, counted once a call", () => {
+      expect(
+        touched(
+          used("Read", { file_path: "/ws/a.ts" }) +
+            used("Edit", { file_path: "/ws/a.ts", new_string: "from repos/other/b.ts" }) +
+            used("Grep", { pattern: "x/y", path: "repos/aldea" }) +
+            used("NotebookEdit", { notebook_path: "/ws/n.ipynb" }) +
+            used("Bash", { command: `cd "/ws/repos/aldea" && bun test src/a.test.ts src/a.test.ts | tail -3` }),
+        ),
+      ).toEqual({ "/ws/a.ts": 2, "repos/aldea": 1, "/ws/n.ipynb": 1, "/ws/repos/aldea": 1, "src/a.test.ts": 1 });
+    });
+
+    test("are none for a talk that is missing", () => {
+      expect(createTalks(folder()).touched("s1").size).toBe(0);
+    });
+  });
+
   test("finds a session's talk in whichever directory of the folder holds it", () => {
     expect(createTalks(folder(["s1", "question"])).read("s1")).toMatchObject({ ok: true });
   });
