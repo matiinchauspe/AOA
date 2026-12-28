@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { t, type Lang } from "../../i18n";
 import { CloseThread, type Who } from "./OpenThread";
 
-/** `left` is for a pull request or a run. */
 export interface Absent {
   who: Who;
   why: "loading" | "ended" | "left";

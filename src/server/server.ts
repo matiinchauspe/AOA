@@ -20,7 +20,6 @@ export interface ServerOptions {
   tenazaUrl: string;
   /** With no fallback here, a test that forgets it cannot send his real token. */
   tenazaHome?: string;
-  /** What `/` serves: the bundled page in `main.ts`, a stub in tests. */
   page: Bun.Serve.Routes<TerminalSocket, "/">["/"];
   /** Without one the terminal routes answer 404. */
   terminals?: TerminalHost;
@@ -34,7 +33,6 @@ export interface ServerOptions {
   apprentice?: ApprenticeOptions;
   /** Needs `terminals`; without them the shell route answers 404. */
   shell?: ShellOptions;
-  /** Claude Code's transcripts folder. */
   talks?: string;
 }
 
