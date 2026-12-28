@@ -74,6 +74,8 @@ let holds: object[];
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
+  Numbers: typeof import("./Numbers").Numbers;
+  RailTabs: typeof import("./RailTabs").RailTabs;
   AllThreads: typeof import("../threads/AllThreads").AllThreads;
   useQueue: typeof UseQueue;
   useQueueKeys: typeof import("./useQueueKeys").useQueueKeys;
@@ -111,7 +113,7 @@ beforeAll(async () => {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
-  modules = { ...(await import("./Conversation")), ...(await import("../threads/AllThreads")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
+  modules = { ...(await import("./Conversation")), ...(await import("./Numbers")), ...(await import("./RailTabs")), ...(await import("../threads/AllThreads")), ...(await import("./useQueue")), ...(await import("./useQueueKeys")), ...(await import("./useReply")) };
 });
 
 afterAll(() => {
@@ -166,10 +168,10 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
     );
   return (
     <>
+      <modules.RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onClose={queue.close} />
+      <modules.Numbers queue={queue.queue} forgotten={queue.forgotten} current={queue.front?.id} whoOf={whoOf} lang={lang} onOpen={queue.go} onForgotten={queue.show} />
       <modules.Conversation
         ready={queue.ready}
-        queue={queue.queue}
-        forgotten={queue.forgotten}
         front={queue.front}
         followed={queue.followed}
         whoOf={whoOf}
@@ -177,7 +179,6 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
         reply={reply}
         now={0}
         lang={lang}
-        onGo={queue.go}
         onShow={queue.show}
       />
       <input />
@@ -307,8 +308,8 @@ describe("the conversation", () => {
     expect(front()).toBe("busy");
     expect(host.textContent).toContain(t("en", "notWaiting"));
     expect(queue.picked).toBe("busy");
-    expect(host.querySelectorAll(".queue-steps button")).toHaveLength(1);
-    expect(host.querySelector(".queue-steps [aria-current]")).toBeNull();
+    expect(host.querySelectorAll(".numbers-row button")).toHaveLength(1);
+    expect(host.querySelector(".numbers [aria-current]")).toBeNull();
     expect(queue.waiting).toBe(1);
   });
 });
@@ -1272,33 +1273,59 @@ describe("a run in the queue", () => {
   });
 });
 
-describe("Olvidados", () => {
-  const line = () => host.querySelector<HTMLButtonElement>(".queue-forgotten > button");
+describe("the numbers", () => {
   const old = [{ ...item("old"), forgotten: true as const }, { ...pull(9), forgotten: true as const }];
+  const numbers = () => [...host.querySelectorAll<HTMLButtonElement>(".numbers-row button")];
+  const marked = () => numbers().findIndex((button) => button.hasAttribute("aria-current"));
+  const more = () => host.querySelector<HTMLButtonElement>(".numbers > button");
+  const badge = () => host.querySelector('.rail-tab[aria-pressed="true"] b')?.textContent;
 
-  test("always says how many, opens with a click and stays out of the number", async () => {
-    answer = { items: [item("a"), ...old], waiting: 1 };
+  test("one for each that waits, in the queue's order, says which it is, opens it and is marked while open", async () => {
+    answer = { items: [item("a", { why: "question", asks: true }), pull(7), item("busy", WORKS)], waiting: 2 };
     await render(<Rail />);
-    expect(line()!.textContent).toBe(`${t("en", "forgotten")} 2`);
-    expect(host.querySelectorAll(".queue-steps button")).toHaveLength(1);
-    expect(host.querySelectorAll(".queue-forgotten li")).toHaveLength(0);
-    await act(async () => line()!.click());
-    const rows = host.querySelectorAll<HTMLButtonElement>(".queue-forgotten li button");
-    expect(rows).toHaveLength(2);
-    await act(async () => rows[1]!.click());
-    expect(front()).toBe("pull:forja#9");
-    expect(queue.waiting).toBe(1);
-    expect(box()).not.toBeNull();
+    expect(numbers().map(({ textContent }) => textContent)).toEqual(["1", "2"]);
+    expect(numbers()[0]!.title).toBe(`a · forja · ${t("en", "waitsQuestion")}`);
+    expect(numbers()[1]!.title).toContain(t("en", "pullGreen"));
+    expect(marked()).toBe(0);
+    await act(async () => numbers()[1]!.click());
+    expect([front(), marked()]).toEqual(["pull:forja#7", 1]);
   });
 
-  test("stands under the notice that nobody waits, and is not there when nothing is forgotten", async () => {
-    answer = { items: old, waiting: 0 };
+  test("the tab says the same number, also right after he answers", async () => {
     await render(<Rail />);
-    expect(host.textContent).toContain(t("en", "queueEmpty"));
-    expect(line()!.textContent).toContain("2");
+    expect([badge(), numbers().length]).toEqual(["3", 3]);
+    await type("Dale");
+    answer = { items: [item("b"), item("c"), item("a", WORKS)], waiting: 2 };
+    await press("Enter", { target: box()! });
+    expect([badge(), numbers().length, marked()]).toEqual(["2", 2, -1]);
     answer = { items: [], waiting: 0 };
     await beat();
-    expect(line()).toBeNull();
+    expect([badge(), numbers().length]).toEqual([undefined, 0]);
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`the forgotten ones open from the end, out of the number, in ${lang}`, async () => {
+      answer = { items: [item("a"), ...old], waiting: 1 };
+      await render(<Rail lang={lang} />);
+      expect(more()!.textContent).toContain(t(lang, "forgottenMany", { n: 2 }));
+      expect([badge(), numbers().length, host.querySelectorAll(".numbers-old button").length]).toEqual(["1", 1, 0]);
+      await act(async () => more()!.click());
+      const rows = host.querySelectorAll<HTMLButtonElement>(".numbers-old button");
+      expect(rows).toHaveLength(2);
+      await act(async () => rows[1]!.click());
+      expect([front(), badge(), marked()]).toEqual(["pull:forja#9", "1", -1]);
+      expect(rows[1]!.hasAttribute("aria-current")).toBe(true);
+      expect(box()).not.toBeNull();
+    });
+
+  test("one forgotten is still at hand when nobody waits, and nothing is there when none is", async () => {
+    answer = { items: [old[0]!], waiting: 0 };
+    await render(<Rail />);
+    expect(host.textContent).toContain(t("en", "queueEmpty"));
+    expect(more()!.textContent).toContain(t("en", "forgottenOne"));
+    answer = { items: [], waiting: 0 };
+    await beat();
+    expect(more()).toBeNull();
   });
 });
 
@@ -1340,7 +1367,7 @@ describe("the full view", () => {
   test("the list scrolls to the thread in front when it opens and when he moves", async () => {
     const scrolled: (string | null)[] = [];
     dom.Element.prototype.scrollIntoView = function () {
-      scrolled.push(this.querySelector("b")!.textContent);
+      if (this.matches(".threads-item")) scrolled.push(this.querySelector("b")!.textContent);
     };
     await render(<Rail />);
     await press("j");

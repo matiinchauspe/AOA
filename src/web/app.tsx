@@ -24,6 +24,7 @@ import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
 import { Conversation } from "./queue/Conversation";
 import type { Who } from "./queue/OpenThread";
+import { Numbers } from "./queue/Numbers";
 import { RailTabs } from "./queue/RailTabs";
 import { useQueue } from "./queue/useQueue";
 import { useQueueKeys } from "./queue/useQueueKeys";
@@ -262,6 +263,20 @@ export function App() {
   };
   const nameOfId = (id: string) => nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
+  const numbers = queue.ready && (
+    <Numbers
+      queue={queue.queue}
+      forgotten={queue.forgotten}
+      current={queue.front?.id}
+      whoOf={whoOf}
+      lang={lang}
+      onOpen={(id) => {
+        terminal.close();
+        queue.go(id);
+      }}
+      onForgotten={showConversation}
+    />
+  );
 
   return (
     <div className="app">
@@ -449,26 +464,29 @@ export function App() {
             )}
             {village && conversationShown && (
               <div className="rail-view">
-                <RailTabs tab="conversation" lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onAll={toggleFull} onClose={closeRail} />
+                <RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onTerminal={frontAgent && (() => showTerminal(frontAgent))} onAll={toggleFull} onClose={closeRail} />
+                {numbers}
                 <Conversation
                   ready={queue.ready}
-                  queue={queue.queue}
                   front={queue.front}
                   followed={queue.followed}
-                  forgotten={queue.forgotten}
                   whoOf={whoOf}
                   nameOf={nameOfId}
                   reply={reply}
                   now={now}
                   lang={lang}
-                  onGo={queue.go}
                   onShow={queue.show}
                 />
               </div>
             )}
             {terminal.open && (
               <div className="rail-view">
-                {openAgent && <RailTabs tab="terminal" lang={lang} onConversation={() => showConversation(openAgent.id)} onClose={closeRail} />}
+                {openAgent && (
+                  <>
+                    <RailTabs tab="terminal" waiting={queue.waiting} lang={lang} onConversation={() => showConversation(openAgent.id)} onClose={closeRail} />
+                    {numbers}
+                  </>
+                )}
                 <AgentHead
                   title={railWorkshop?.name ?? (openAgent && village ? labelOf(openAgent, village) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}

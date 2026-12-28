@@ -1,7 +1,6 @@
 import { t, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { Answered } from "./Answered";
-import { Forgotten } from "./Forgotten";
 import { OpenThread, type Who } from "./OpenThread";
 import type { Reply } from "./useReply";
 import "./queue.css";
@@ -9,8 +8,6 @@ import "./queue.css";
 interface Props {
   /** False until the first answer, when an empty queue would say nobody waits before anyone looked. */
   ready: boolean;
-  queue: readonly QueueItem[];
-  forgotten: readonly QueueItem[];
   front?: QueueItem;
   followed?: SessionItem;
   whoOf(item: QueueItem): Who;
@@ -18,12 +15,10 @@ interface Props {
   reply: Reply;
   now: number;
   lang: Lang;
-  onGo(id: string): void;
   onShow(id: string): void;
 }
 
-export function Conversation({ ready, queue, forgotten, front, followed, whoOf, nameOf, reply, now, lang, onGo, onShow }: Props) {
-  const old = <Forgotten items={forgotten} current={front?.id} whoOf={whoOf} now={now} lang={lang} onShow={onShow} />;
+export function Conversation({ ready, front, followed, whoOf, nameOf, reply, now, lang, onShow }: Props) {
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
   if (!front)
     return ready ? (
@@ -31,25 +26,11 @@ export function Conversation({ ready, queue, forgotten, front, followed, whoOf, 
         {answered}
         <h2>{t(lang, "queueEmpty")}</h2>
         <p>{t(lang, "queueEmptyHint")}</p>
-        {old}
       </div>
     ) : null;
   return (
     <section className="queue" aria-label={t(lang, "conversation")}>
       {answered}
-      {queue.length > 0 && (
-        <nav className="queue-steps" aria-label={t(lang, "queue")}>
-          {queue.map((item, i) => {
-            const { name, workshop, color } = whoOf(item);
-            return (
-              <button key={item.id} aria-current={item.id === front.id || undefined} title={`${name} · ${workshop}`} style={{ background: color }} onClick={() => onGo(item.id)}>
-                {i + 1}
-              </button>
-            );
-          })}
-        </nav>
-      )}
-      {old}
       <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} now={now} lang={lang} />
     </section>
   );
