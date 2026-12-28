@@ -6,6 +6,8 @@ import { Paper } from "../queue/Paper";
 import { ReplyBox } from "../queue/ReplyBox";
 import { Message } from "../queue/Talk";
 import type { Reply } from "../queue/useReply";
+import type { BeginWindow } from "../terminal/useTerminalPanel";
+import { Delegate } from "./Delegate";
 import "./tickets.css";
 import { useTicketText } from "./useTicketText";
 import { SOURCE_KEY } from "./words";
@@ -19,36 +21,44 @@ const ENTRY: Record<NonNullable<LogEntry["kind"]>, { who: "you" | "agent"; name:
 interface Props {
   item: TicketItem;
   reply: Reply;
+  onCreate: BeginWindow;
   lang: Lang;
 }
 
-export function TicketTalk({ item, reply, lang }: Props) {
+export function TicketTalk({ item, reply, lang, onCreate }: Props) {
   const { text, failed } = useTicketText(item, reply.sendingOf(item.id) === "sending");
   const notes = text?.log.filter(({ kind }) => kind === "note").length;
   const opened = useRef<number>(undefined);
   opened.current ??= notes;
+  const delegate = item.state === "ready" && <Delegate project={item.project} ticket={item.ticket} className="btn-gold" lang={lang} onCreate={onCreate} />;
   if (item.folder === undefined)
     return (
       <>
         <Paper label={item.title} turned={false}>
           <p className="talk-note">{t(lang, "ticketElsewhere", { source: t(lang, SOURCE_KEY[item.source]) })}</p>
         </Paper>
-        {item.url !== undefined && (
-          <div className="reply">
-            <div className="reply-quick">
+        <div className="reply">
+          <div className="reply-quick">
+            {delegate}
+            {item.url !== undefined && (
               <a className="btn" href={item.url} target="_blank" rel="noreferrer">
                 {t(lang, "ticketOpenIn", { source: t(lang, SOURCE_KEY[item.source]) })} ↗
               </a>
-            </div>
+            )}
           </div>
-        )}
+        </div>
       </>
     );
   if (!text)
     return (
-      <p className="ticket-unread" role="status">
-        {t(lang, failed ? "ticketUnreadable" : "loading")}
-      </p>
+      <>
+        <p className="ticket-unread" role="status">
+          {t(lang, failed ? "ticketUnreadable" : "loading")}
+        </p>
+        <div className="reply">
+          <div className="reply-quick">{delegate}</div>
+        </div>
+      </>
     );
   const { folder } = item;
   return (
@@ -69,7 +79,7 @@ export function TicketTalk({ item, reply, lang }: Props) {
         })}
         {text.text === "" && text.log.length === 0 && <p className="talk-note">{t(lang, "ticketSilent")}</p>}
       </Paper>
-      <ReplyBox item={{ ...item, folder, stamp: text.stamp }} reply={reply} lang={lang} />
+      <ReplyBox item={{ ...item, folder, stamp: text.stamp }} reply={reply} lang={lang} quick={delegate} />
     </>
   );
 }

@@ -96,7 +96,7 @@ export function OpenThread({ item, who, nameOf, reply, ideas, now, lang, action,
       ) : item.kind === "idea" ? (
         <IdeaTalk key={item.id} item={item} now={now} lang={lang} />
       ) : item.kind === "ticket" ? (
-        <TicketTalk key={item.id} item={item} reply={reply} lang={lang} />
+        <TicketTalk key={item.id} item={item} reply={reply} lang={lang} onCreate={onCreate} />
       ) : (
         <Talk key={item.id} agent={item.id} name={who.name} item={session} sent={reply.sentOf(item.id)} now={now} lang={lang} />
       )}

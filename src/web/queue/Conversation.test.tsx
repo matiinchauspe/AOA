@@ -97,6 +97,8 @@ let notes: { action: string; project: string; text?: string; id?: string }[];
 let begun: { project?: string; window: object; title: string }[];
 let backlogs: Record<string, Backlog>;
 let ticketText: () => Response;
+let delegated: object[];
+let onDelegate: () => Response;
 let onIdea: () => Response | Promise<Response>;
 let onWork: (order: string) => Response | Promise<Response>;
 let onAnswer: () => Response | Promise<Response>;
@@ -124,6 +126,10 @@ beforeAll(async () => {
       if (url === "/api/answer") {
         answers.push(JSON.parse(String(init!.body)));
         return onAnswer();
+      }
+      if (url === "/api/apprentice") {
+        delegated.push(JSON.parse(String(init!.body)));
+        return onDelegate();
       }
       if (url === "/api/hold") {
         holds.push(JSON.parse(String(init!.body)));
@@ -174,6 +180,8 @@ beforeEach(async () => {
   backlogs = {};
   ticketText = () => Response.json({ text: "", log: [], stamp: "s1" });
   begun = [];
+  delegated = [];
+  onDelegate = () => Response.json({ window: { id: "@7" } });
   onIdea = () => Response.json({ id: "idea:forja/x" });
   onWork = (order) => Response.json({ thread: `new:${order}` });
   onAnswer = () => Response.json({ ok: true });
@@ -1788,6 +1796,33 @@ describe("the channels", () => {
         expect(texts(".say .talk-text")).toEqual(["Another agent wrote."]);
         expect(box()!.placeholder).toBe(t(lang, "notePlaceholder"));
       });
+
+    const delegateIn = (where: string) => act(async () => [...host.querySelectorAll<HTMLElement>(`${where} button`)].find((button) => button.textContent === "Delegate")!.click());
+
+    test("Delegate starts an agent on the ticket and shows its window, from the list and from the thread", async () => {
+      await openHorno();
+      await openRow("Bread 02");
+      await delegateIn(".tickets");
+      await delegateIn(".channel-thread");
+      expect(delegated).toEqual([{ project: "horno", ticket: "pan/01" }, { project: "horno", ticket: "pan/02" }]);
+      expect(begun).toEqual([{ project: "horno", window: { id: "@7" }, title: "pan/01" }, { project: "horno", window: { id: "@7" }, title: "pan/02" }]);
+    });
+
+    test("a refused Delegate says why, and shows no window", async () => {
+      onDelegate = () => Response.json({ error: "No shell" }, { status: 502 });
+      await openHorno();
+      await openRow("Bread 02");
+      await delegateIn(".channel-thread");
+      expect(host.querySelector(".channel-thread [role=alert]")!.textContent).toContain("No shell");
+      expect(begun).toEqual([]);
+    });
+
+    test("a blocked ticket takes a note but is not delegated", async () => {
+      await openHorno();
+      await openRow("Bread 03");
+      expect(texts(".channel-thread .reply-quick button")).toEqual([]);
+      expect(box()).not.toBeNull();
+    });
 
     test("a ticket that leaves the list is no longer in front, and is known to have left", async () => {
       await openHorno();
