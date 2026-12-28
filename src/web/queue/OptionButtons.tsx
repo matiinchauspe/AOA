@@ -1,7 +1,6 @@
 import { t, type Lang } from "../../i18n";
 import type { Part } from "../../model/question";
 import { inline } from "./AgentText";
-import { useSeen } from "./useSeen";
 
 interface Props {
   part: Part;
@@ -13,7 +12,6 @@ interface Props {
 }
 
 export function OptionButtons({ part: { many, options }, picks, busy, lang, onPick, onSend }: Props) {
-  const seen = useSeen();
   const toggled = (n: number) => (picks.includes(n) ? picks.filter((pick) => pick !== n) : [...picks, n]);
   return (
     <>
@@ -22,7 +20,7 @@ export function OptionButtons({ part: { many, options }, picks, busy, lang, onPi
           <button
             key={i}
             className={!many || picks.includes(i + 1) ? "btn btn-gold" : "btn"}
-            disabled={busy || !seen}
+            disabled={busy}
             {...(many && { "aria-pressed": picks.includes(i + 1) })}
             onClick={() => (many ? onPick(toggled(i + 1)) : onSend([i + 1]))}
           >
@@ -34,7 +32,7 @@ export function OptionButtons({ part: { many, options }, picks, busy, lang, onPi
         ))}
       </div>
       {many && (
-        <button className="btn btn-gold" disabled={busy || !seen || picks.length === 0} onClick={() => onSend(picks)}>
+        <button className="btn btn-gold" disabled={busy || picks.length === 0} onClick={() => onSend(picks)}>
           {t(lang, "sendPicks")}
         </button>
       )}

@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 
 const SEEN_MS = 700;
 
-/** Mount its caller once per request. The next one takes this place at once, where a double click would answer it unread. */
-export function useSeen(): boolean {
-  const [seen, setSeen] = useState(false);
+/** What comes next takes this place at once, where a double click would answer it unread. */
+export function useSeen(what: string): boolean {
+  const [seen, setSeen] = useState<string>();
   useEffect(() => {
-    const timer = setTimeout(() => setSeen(true), SEEN_MS);
+    const timer = setTimeout(() => setSeen(what), SEEN_MS);
     return () => clearTimeout(timer);
-  }, []);
-  return seen;
+  }, [what]);
+  return seen === what;
 }

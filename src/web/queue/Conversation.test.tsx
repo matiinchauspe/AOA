@@ -282,6 +282,7 @@ const click = (words: Parameters<typeof t>[1]) =>
   act(async () => {
     [...host.querySelectorAll("button")].find((button) => button.textContent === t("en", words))!.click();
   });
+const look = () => act(() => Bun.sleep(750));
 const talked = (): Extract<Thread, { ok: true }> => ({
   ok: true,
   older: false,
@@ -438,6 +439,7 @@ describe("answering", () => {
     await render(<Rail />);
     await press("s");
     await act(async () => queue.go("a"));
+    await look();
     await click("quickGoOn");
     await beat();
     expect(asked.findLast((url) => url.startsWith("/api/queue"))).not.toContain("later=");
@@ -471,6 +473,7 @@ describe("answering", () => {
   test("a quick reply sends its own words and keeps the draft", async () => {
     await render(<Rail />);
     await type("half a thought");
+    await look();
     await click("quickGoOn");
     expect(answers).toEqual([{ agent: "a", text: t("en", "quickGoOn") }]);
     expect(front()).toBe("b");
@@ -591,6 +594,7 @@ describe("answering", () => {
     await render(<Rail />);
     await type("half a thought");
     onAnswer = () => Response.json({ ok: true, at: 5 });
+    await look();
     await click("quickGoOn");
     await comesBack(5);
     await act(async () => queue.go("a"));
@@ -656,6 +660,7 @@ describe("answering", () => {
     }) as typeof clearTimeout;
     try {
       await render(<Rail />);
+      await look();
       await click("quickGoOn");
       expect(pending.size).toBe(1);
       await render(null);
@@ -701,7 +706,6 @@ describe("a permission", () => {
     });
   const button = (key: Parameters<typeof t>[1], lang: Lang = "en") => [...host.querySelectorAll("button")].find((b) => b.textContent === t(lang, key));
   const click = (key: Parameters<typeof t>[1]) => act(async () => button(key)!.click());
-  const look = () => act(() => Bun.sleep(750));
   beforeEach(() => {
     answer = { items: [asks("a"), asks("b")], waiting: 2 };
   });
@@ -791,7 +795,6 @@ describe("a question with options", () => {
   const options = () => [...host.querySelectorAll<HTMLButtonElement>(".reply-options button")];
   const button = (key: Parameters<typeof t>[1], lang: Lang = "en") => [...host.querySelectorAll("button")].find((b) => b.textContent === t(lang, key));
   const pick = (n: number) => act(async () => options()[n - 1]!.click());
-  const look = () => act(() => Bun.sleep(750));
   beforeEach(() => {
     answer = { items: [poses("a"), poses("b")], waiting: 2 };
   });
@@ -815,6 +818,19 @@ describe("a question with options", () => {
     expect(options()[1]!.disabled).toBe(true);
     await pick(2);
     expect(answers).toEqual([{ agent: "a", call: "call-a", picks: [2] }]);
+  });
+
+  test("a second click does not reach whoever comes next: an agent that ended its turn, or a pull request", async () => {
+    for (const [next, words] of [[item("b"), "quickGoOn"], [pull(7), "sendToFragua"]] as const) {
+      answers.length = 0;
+      answer = { items: [poses("a"), next], waiting: 2 };
+      await render(<Rail key={next.id} />);
+      await look();
+      await pick(1);
+      expect(button(words)!.disabled).toBe(true);
+      await look();
+      expect(button(words)!.disabled).toBe(false);
+    }
   });
 
   test("a text answers something else, though it reads as a number", async () => {
@@ -901,6 +917,7 @@ describe("a pull request in the queue", () => {
     await press("Enter", { target: box()! });
     expect(status()).toBe(`${t("en", "actionFailed")} gh: not mergeable ${t("en", "textKept")}`);
     await type("");
+    await look();
     await click("mergePr");
     await click("confirmMerge");
     expect(status()).toBe(`${t("en", "actionFailed")} gh: not mergeable`);
@@ -922,11 +939,13 @@ describe("a pull request in the queue", () => {
 
   test("merges only when confirmed, and sends to Fragua at once", async () => {
     await render(<Rail />);
+    await look();
     await click("mergePr");
     expect(orders).toEqual([]);
     await click("confirmMerge");
     expect(orders).toEqual([{ project: "forja", number: 7, action: "merge" }]);
     await act(async () => queue.go("pull:forja#7"));
+    await look();
     await click("sendToFragua");
     expect(orders.at(-1)).toEqual({ project: "forja", number: 7, action: "fragua" });
   });
@@ -934,6 +953,7 @@ describe("a pull request in the queue", () => {
   test("has the panel's conditions: no merge on red, no Fragua twice, none where it is not installed", async () => {
     answer = { items: [pull(7, { checks: "fail", labels: ["agent:review"] })], waiting: 1 };
     await render(<Rail />);
+    await look();
     expect(button("mergePr")!.disabled).toBe(true);
     expect(button("sendToFragua")!.disabled).toBe(true);
     answer = { items: [{ ...pull(7), hasFragua: false }], waiting: 1 };

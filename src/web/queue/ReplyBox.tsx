@@ -4,6 +4,7 @@ import type { QueueItem, SessionItem } from "../../model/queue";
 import { PullButtons } from "../pulls/PullButtons";
 import { OptionButtons } from "./OptionButtons";
 import { PermissionButtons } from "./PermissionButtons";
+import { useSeen } from "./useSeen";
 import { askedOf, posedOf, takesText, type Reply } from "./useReply";
 
 const QUICK: readonly Key[] = ["quickGoOn", "quickStop", "quickAdvice"];
@@ -20,15 +21,17 @@ const WORDS = {
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
   const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
+  const asked = askedOf(item);
+  const posed = posedOf(item);
+  const seen = useSeen(asked?.call ?? posed?.call ?? item.id);
   if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}</p>;
   const text = reply.draftOf(item.id);
   const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";
+  const held = busy || !seen;
   const refused = typeof sending === "object" ? sending.reason : undefined;
   const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
   const kept = text.trim() !== "" && t(lang, "textKept");
-  const asked = askedOf(item);
-  const posed = posedOf(item);
   const part = posed?.parts[0];
   const picks = posed && ticked.call === posed.call ? ticked.picks : [];
   const [placeholder, send, hint] = WORDS[item.kind === "pull" ? "pull" : asked ? "permission" : part ? (part.many ? "choices" : "question") : "session"];
@@ -37,22 +40,22 @@ export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply;
     <div className="reply">
       <div className="reply-quick">
         {item.kind === "pull" ? (
-          <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={busy} lang={lang} onAct={(action) => reply.act(item, action)} />
+          <PullButtons key={item.id} pull={item.pull} hasFragua={item.hasFragua} busy={held} lang={lang} onAct={(action) => reply.act(item, action)} />
         ) : asked ? (
-          <PermissionButtons key={asked.call} busy={busy} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
+          <PermissionButtons key={asked.call} busy={held} lang={lang} onDecide={(decision) => void reply.decide(item, asked.call, decision)} />
         ) : posed && part ? (
           <OptionButtons
             key={posed.call}
             part={part}
             picks={picks}
-            busy={busy}
+            busy={held}
             lang={lang}
             onPick={(next) => setTicked({ call: posed.call, picks: next })}
             onSend={(chosen) => void reply.pick(item, posed.call, chosen)}
           />
         ) : (
           QUICK.map((key) => (
-            <button key={key} className="btn" disabled={busy} onClick={() => void reply.send(item, t(lang, key))}>
+            <button key={key} className="btn" disabled={held} onClick={() => void reply.send(item, t(lang, key))}>
               {t(lang, key)}
             </button>
           ))
