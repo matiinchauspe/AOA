@@ -528,7 +528,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     stage?.addEventListener("transitionend", schedule);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (state.covered || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "+" || event.key === "=") zoom.current.by(ZOOM_STEP);
       if (event.key === "-" || event.key === "_") zoom.current.by(1 / ZOOM_STEP);
       if (event.key === "0") zoom.current.fit();
@@ -755,7 +755,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
         const shown = tipOf(tip.target, live.current.village, lang, new Date());
         return shown && <HoverTip tip={shown} at={tip} view={live.current.size} />;
       })()}
-      <div className="zoom" role="group" aria-label={t(lang, "zoom")}>
+      <div className="zoom" role="group" aria-label={t(lang, "zoom")} inert={covered}>
         <button title={`${t(lang, "zoomIn")} (+)`} aria-label={t(lang, "zoomIn")} onClick={() => zoom.current.by(ZOOM_STEP)}>
           +
         </button>
