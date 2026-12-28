@@ -52,7 +52,6 @@ export function useQueue(village: Village | undefined) {
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
-  /** With nobody else waiting in the chosen project, the next one is anybody's. */
   const move = (step: 1 | -1) => {
     const stays = inQueue(shownItems).some(({ id }) => id !== front?.id);
     if (!stays) setChosen(undefined);
