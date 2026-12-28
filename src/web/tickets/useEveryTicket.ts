@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Backlog } from "../../model/backlog";
 import { TICKETS_POLL_MS } from "./useBacklog";
 
-/** The backlog of every channel. Reading it can cost calls to each project's tracker, so out of sight it is read only until the first answer. */
+/** A read can cost calls to every tracker, so out of sight it stops at the first answer. */
 export function useEveryTicket(up: boolean, seen: boolean) {
   const [backlog, setBacklog] = useState<Backlog>();
   const asked = useRef(0);

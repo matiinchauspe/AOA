@@ -8,7 +8,6 @@ import { workIn, type Work } from "./work";
 export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
   names: Readonly<Record<QueueItem["id"], string>>;
   tickets?: readonly TicketItem[];
-  /** The one he recommended last, while it stands. */
   advised?: TicketItem;
 };
 
