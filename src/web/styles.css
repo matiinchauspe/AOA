@@ -271,7 +271,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   width: var(--rail-width);
   display: flex;
   flex-direction: column;
-  background: #1c1510f8;
+  background: #1c1510;
   border-left: 1px solid var(--line);
   box-shadow: -8px 0 24px #0007;
 }
