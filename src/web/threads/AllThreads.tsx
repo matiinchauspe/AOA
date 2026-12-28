@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
-import { projectRows, threadGroups, type Chosen, type HomedQueue, type ThreadGroup } from "../../model/threads";
+import type { HomedQueue } from "../../model/channels";
+import { projectRows, threadGroups, type Chosen, type ThreadGroup } from "../../model/threads";
 import { Answered } from "../queue/Answered";
 import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";

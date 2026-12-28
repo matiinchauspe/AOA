@@ -4,7 +4,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
-import type { HomedQueue } from "../model/threads";
+import type { HomedQueue } from "../model/channels";
 import type { Queue, SessionItem } from "../model/queue";
 import type { TalkPage } from "../model/talk";
 import type { ShellDir } from "../model/shell";
@@ -940,6 +940,11 @@ describe("the queue", () => {
     expect((await busy(""))!.talk).toBeUndefined();
     expect((await busy("?agent=s-busy"))!.talk).toMatchObject({ ok: true });
     expect((await busy("?agent=s-helper"))!.talk).toMatchObject({ ok: true });
+  });
+
+  test("reads every talk for a page that shows them all", async () => {
+    const queue = (await (await fetch(`${await queueUrl(talksFolder())}?talks`)).json()) as Queue;
+    expect(queue.items.find((i) => i.id === "s-busy")).toMatchObject({ state: "working", talk: { ok: true, count: expect.any(Number) } });
   });
 
   test("with no folder given, no talk is read", async () => {

@@ -14,7 +14,9 @@ interface Waiter {
   state: Exclude<SessionState, "ended">;
   asks: boolean;
   since?: string;
+  opened?: string;
   forgotten?: true;
+  wrote?: true;
 }
 
 export interface SessionItem extends Waiter {
@@ -66,7 +68,7 @@ export interface RunItem extends Waiter {
 
 export type QueueItem = SessionItem | PullItem | RunItem;
 
-export type ItemTalk = { ok: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
+export type ItemTalk = { ok: true; count: number; partial?: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 
 export interface Queue {
   items: QueueItem[];
@@ -121,7 +123,7 @@ function itemTalk(talk: Talk): ItemTalk {
   const request = talk.says[asked];
   const closing = talk.says.slice(asked + 1).at(-1);
   const question = closing && questionIn(closing.text);
-  return { ok: true, ...(question !== undefined && { question }), ...(request && { request }), ...(closing && { closing }) };
+  return { ok: true, count: talk.says.length, ...(talk.partial && { partial: true }), ...(question !== undefined && { question }), ...(request && { request }), ...(closing && { closing }) };
 }
 
 const startOf = (since: string | undefined) => {
@@ -238,6 +240,8 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
     ...(question && { question: { ...question, answerable } }),
     asks: why === "hold" || why === "prompt" || why === "question",
     ...(since !== undefined && { since }),
+    ...(session.startedAt !== undefined && { opened: session.startedAt }),
+    ...(record && { wrote: true }),
     ...(record && arrival && { sent: { at: record.at, state: arrival } }),
     runs: whereabouts(session, windows).runs,
     helpers: helpers.map((h) => h.id),
@@ -254,7 +258,8 @@ function pullItems({ pulls, now }: QueueSources): PullItem[] {
     if (pull.draft || (!pull.running && his !== undefined && (moved === undefined || his >= moved))) return [];
     const id = `pull:${project}#${pull.number}`;
     const since = moved === undefined ? undefined : new Date(moved).toISOString();
-    return [{ kind: "pull", id, project, state: pull.running ? "working" : "waiting", asks: false, ...(since !== undefined && { since }), ...(!pull.running && forgottenAt(moved, now)), pull, hasFragua }];
+    const opened = pull.openedAt === undefined ? undefined : new Date(pull.openedAt).toISOString();
+    return [{ kind: "pull", id, project, state: pull.running ? "working" : "waiting", asks: false, ...(since !== undefined && { since }), ...(opened !== undefined && { opened }), ...(!pull.running && forgottenAt(moved, now)), pull, hasFragua }];
   });
 }
 
@@ -273,6 +278,7 @@ function runItems({ runs, now }: QueueSources): RunItem[] {
         state: "waiting",
         asks: parked !== undefined,
         since: new Date(moved).toISOString(),
+        opened: new Date(endedAt ?? moved).toISOString(),
         ...forgottenAt(moved, now),
         ticket,
         title,

@@ -201,6 +201,13 @@ describe("createTalks", () => {
     return root;
   }
 
+  test("a long talk read only near its end says that part of it is missing", () => {
+    const root = long();
+    expect(createTalks(root, 4096).read("s1")).toMatchObject({ ok: true, partial: true });
+    expect(createTalks(root).read("s1")).not.toHaveProperty("partial");
+    expect(createTalks(root, 4096).thread("s1")).not.toHaveProperty("partial");
+  });
+
   test("a thread opens on his last request and says that there is more before it", () => {
     const thread = createTalks(long(), 4096).thread("s1");
     expect(texts(thread)).toEqual(["request 40", expect.stringContaining("x 40"), "done 40"]);

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Home } from "../../model/home";
 import type { QueueItem, SessionItem } from "../../model/queue";
-import { inProject, threadGroups, type Chosen, type HomedQueue } from "../../model/threads";
+import type { HomedQueue } from "../../model/channels";
+import { inProject, threadGroups, type Chosen } from "../../model/threads";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, type Place } from "./place";
 

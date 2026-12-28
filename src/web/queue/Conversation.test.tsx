@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
 import type { PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
-import type { HomedQueue } from "../../model/threads";
+import type { HomedQueue } from "../../model/channels";
 import type { Say, TalkPage } from "../../model/talk";
 import type { Village } from "../../model/village";
 import type { useQueue as UseQueue } from "./useQueue";
@@ -284,7 +284,7 @@ describe("the conversation", () => {
 
   test("shows HTML from the agent, its question and his request as text", async () => {
     const html = "<img src=x onerror=alert(1)>";
-    answer = { items: [item("a", { why: "question", asks: true, talk: { ok: true, question: `${html}?` } })], waiting: 1 };
+    answer = { items: [item("a", { why: "question", asks: true, talk: { ok: true, count: 2, question: `${html}?` } })], waiting: 1 };
     talks.a = { ok: true, older: false, says: [say(0, "you", html), say(1, "agent", `- ${html}\n\n**${html}**\n\n${html}?`)] };
     await render(<Rail />);
     expect(host.querySelector("img")).toBeNull();
@@ -1532,17 +1532,17 @@ describe("the full view", () => {
     const closing = { who: "agent" as const, text: "Two folders hold **old** builds.\n\nShould I delete them?", pos: 2 };
     const part = { question: "Which `oven` first?", header: "Oven", many: false, options: [] };
     const permission = { call: "c", tool: "Bash", command: "rm *.tmp && echo `date` $&", details: [], answerable: true };
-    const said = { ok: true as const, request, closing };
+    const said = { ok: true as const, count: 2, request, closing };
     answer = {
       ...HOMED,
       items: [
         item("a", { why: "question", talk: { ...said, question: "Should I **delete** them?" } }),
         item("b", { why: "done", talk: said }),
         item("c", { why: "prompt", talk: said, question: { call: "q", parts: [part], answerable: true } }),
-        item("d", { why: "prompt", talk: { ok: true, request }, permission }),
+        item("d", { why: "prompt", talk: { ok: true, count: 2, request }, permission }),
         item("e", { why: "prompt", talk: said, permission: { ...permission, tool: "Write", command: undefined } }),
         item("f", { why: "done" }),
-        item("g", { state: "working", why: undefined, talk: { ok: true, request } }),
+        item("g", { state: "working", why: undefined, talk: { ok: true, count: 2, request } }),
       ],
     };
     await render(<Rail />);

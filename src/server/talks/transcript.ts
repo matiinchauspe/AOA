@@ -180,13 +180,14 @@ function take(reading: Reading, bytes: Buffer): void {
   reading.end += from;
 }
 
-const talkOf = ({ says, steps, queued, pending, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
+const talkOf = ({ start, says, steps, queued, pending, broken }: Reading): Extract<Talk, { ok: true }> | NoTalk => {
   const doing = countSteps(steps);
   const done = pending.size > 0 ? countSteps(steps.filter(({ id }) => !pending.has(id))) : undefined;
   if (broken) return { ok: false, reason: "unreadable" };
   return {
     ok: true,
     says,
+    ...(start > 0 && { partial: true }),
     ...(doing && { doing }),
     ...(done && { done }),
     ...(queued.length > 0 && { queued: [...queued] }),
@@ -305,7 +306,7 @@ export function createTalks(folder: string | undefined, firstRead = FIRST_READ):
           const { says } = reading;
           const past = after === undefined ? -1 : says.findIndex((say) => say.pos > after);
           const first = whole ? 0 : after === undefined ? Math.max(0, lastRequest(says)) : past === -1 ? says.length : past;
-          const { pending: _, ...rest } = talk;
+          const { pending: _pending, partial: _partial, ...rest } = talk;
           return { ...rest, says: says.slice(first), older: first > 0 || reading.start > 0 };
         },
         whole ? 0 : after,

@@ -105,13 +105,13 @@ export function startServer(options: ServerOptions) {
     return { ...sources, talks: talksRead, screens };
   }
 
-  async function queueOf(snapshot: Snapshot, agent: string | null): Promise<Queue> {
+  async function queueOf(snapshot: Snapshot, agent: string | null, everyTalk: boolean): Promise<Queue> {
     const windows = (await options.terminals?.windows()) ?? [];
     const pulls = workshops.knownPulls(snapshot);
     const sources = await withScreens({ board: snapshot.board, talks: new Map(), pulls, runs: workshops.runs.list(snapshot, world.endedRuns()), windows, sent, now: Date.now() });
     const isAsked = (item: SessionItem) => agent !== null && (item.id === agent || item.helpers.includes(agent));
-    // A working agent's file changes all the time and can be large.
-    const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
+    // A working agent's file changes all the time and can be large, so it is read only while someone looks at it.
+    const wanted = buildQueue(sources).items.filter((item) => item.kind === "session" && (everyTalk || item.state === "waiting" || item.sent?.state === "queued" || isAsked(item)));
     const queue = buildQueue({ ...sources, talks: new Map([...wanted.map(({ id }) => [id, talks.read(id)] as const), ...sources.talks]) });
     for (const item of queue.items) {
       const record = sent.get(item.id);
@@ -340,7 +340,7 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
-        return Response.json(homed(await queueOf(snapshot, params.get("agent")), options.workshop?.workspace, talks.touched));
+        return Response.json(homed(await queueOf(snapshot, params.get("agent"), params.has("talks")), options.workshop?.workspace, talks.touched));
       },
       "/api/talk": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

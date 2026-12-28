@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { homeOf, needsDeducing, type HomeFacts, type Touched } from "../model/home";
 import type { Queue } from "../model/queue";
 import { HARNESS, REPOS } from "../model/shell";
-import type { HomedQueue } from "../model/threads";
+import type { HomedQueue } from "../model/channels";
 import { foldersIn } from "./artifacts";
 
 export function homed(queue: Queue, workspace: string | undefined, touched: (session: string) => Touched): HomedQueue {

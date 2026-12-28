@@ -1,10 +1,6 @@
 import type { Home } from "./home";
-import { isQueued, type Queue, type QueueItem } from "./queue";
-
-export interface HomedQueue extends Queue {
-  projects: string[];
-  homes: Record<QueueItem["id"], Home>;
-}
+import type { HomedQueue } from "./channels";
+import { isQueued, type QueueItem } from "./queue";
 
 export const THREAD_STATES = ["needs", "running"] as const;
 

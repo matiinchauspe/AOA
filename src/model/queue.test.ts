@@ -476,6 +476,7 @@ describe("what an item tells", () => {
     expect(item).toMatchObject({ why: "question", asks: true });
     expect((item as SessionItem).talk).toEqual({
       ok: true,
+      count: 4,
       question: "Shall I merge?",
       request: { pos: 2, who: "you", text: "ship it" },
       closing: { pos: 3, who: "agent", text: "All green.\n\nShall I merge?" },
@@ -484,7 +485,7 @@ describe("what an item tells", () => {
 
   test("an agent that has not answered the last request has no closing message", () => {
     const [item] = queue(board(session("a")), { a: said(["agent", "Shall I?"], ["you", "yes"]) }).items;
-    expect((item as SessionItem).talk).toEqual({ ok: true, request: { pos: 1, who: "you", text: "yes" } });
+    expect((item as SessionItem).talk).toEqual({ ok: true, count: 2, request: { pos: 1, who: "you", text: "yes" } });
     expect(item!.asks).toBe(false);
   });
 });
@@ -501,5 +502,28 @@ describe("questionIn", () => {
   test("one asked and then answered in passing is not a closing question", () => {
     expect(questionIn("Why did it fail? The port was taken.\nFixed.")).toBeUndefined();
     expect(questionIn("Why did it fail?\nThe port was taken.")).toBeUndefined();
+  });
+});
+
+describe("what a channel needs of an item", () => {
+  test("when its thread opened, which a later turn does not change", () => {
+    const { items } = queue(board(ended("a", 5, { startedAt: ago(90) })), {}, [from(pr(7, 40, { checkedAt: NOW }))], [
+      { project: "aldea", ticket: "aldea/01", title: "One", folder: "aldea", endedAt: NOW - 60_000 },
+    ]);
+    expect(Object.fromEntries(items.map(({ id, opened }) => [id, opened]))).toEqual({ a: ago(90), "pull:aldea#7": ago(40), "run:aldea/aldea/01": ago(1) });
+  });
+
+  test("whether he wrote in it, also once his answer has nothing left to say", () => {
+    const b = board(ended("told", 5), ended("other", 5));
+    const sent = new Map<string, Sent>([["told", { at: NOW - 60_000, place: 0 }]]);
+    const { items } = buildQueue({ board: b, talks: new Map(), pulls: [], runs: [], windows: [], sent, now: NOW });
+    expect(items.map(({ id, wrote }) => [id, wrote])).toEqual([["told", true], ["other", undefined]]);
+  });
+
+  test("how much was said, and that there is more when the talk's start was not read", () => {
+    const talk = said(["you", "do it"], ["agent", "Done."]);
+    const { items } = queue(board(ended("a", 5), ended("b", 5)), { a: talk, b: { ...talk, partial: true } as Talk });
+    expect(items.map((item) => item.kind === "session" && item.talk)).toMatchObject([{ count: 2 }, { count: 2, partial: true }]);
+    expect(items[0]).not.toHaveProperty("talk.partial");
   });
 });
