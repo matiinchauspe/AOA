@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anyoneToTell, foremanBrief, foremanHears, foremanPasses, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import { anyoneToTell, foremanBrief, foremanHears, foremanPasses, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -58,6 +58,8 @@ describe("the brief", () => {
 describe("asking how things are", () => {
   test.each([
     "¿Qué me espera?",
+    "Fijate cómo viene todo",
+    "Check the status",
     "que me espera",
     "¿Quién me espera?",
     "¿Quiénes me esperan?",
@@ -101,7 +103,7 @@ describe("the project he names", () => {
 
   test("is never guessed", () => {
     expect(hears("¿Cómo viene aldeano?")).toEqual({ does: "unclear" });
-    expect(hears("¿Cómo viene horno?", "aldea")).toEqual({ does: "unclear" });
+    expect(hears("¿Cómo viene horno?", "aldea")).toEqual({ does: "unclear", project: "aldea" });
     expect(hears("¿Cómo vienen aldea y forja?")).toEqual({ does: "unclear" });
     expect(foremanHears("¿Cómo viene legal?", undefined, { ...VILLAGE, projects: [...VILLAGE.projects, "legal-forms"] })).toEqual({ does: "unclear" });
   });
@@ -121,7 +123,7 @@ describe("taking him somewhere", () => {
     expect(hears("take me to # general", "aldea")).toEqual({ does: "go" });
   });
 
-  test.each(["Llevame", "Llevame a horno", "Take me to horno", "Abrí un agente en aldea", "Open an agent in aldea"])("%s, which names no channel to open", (said) => expect(hears(said, "forja")).toEqual({ does: "unclear" }));
+  test.each(["Llevame", "Llevame a horno", "Take me to horno"])("%s, which names no channel to open", (said) => expect(hears(said, "forja")).toEqual({ does: "unclear", project: "forja" }));
 });
 
 describe("permissions", () => {
@@ -282,25 +284,151 @@ describe("a message for an agent", () => {
     for (const said of ["Decile a Lola", "Decile a Lola que", "tell Lola:"]) expect(tells(said)).toEqual({ does: "what", ...lola });
   });
 
-  test.each(["Decile que pare", "No le digas a Lola que pare", "Decile a Lola y a Nati que paren", "Tell Lola and Rosa to stop", "Tell me about Lola", "Tell the team to stop", "Write a test for Lola", "Pasale el linter a aldea", "Lola", "A Lola le falta poco"])("%s, which he is not sure of", (said) =>
+  test.each(["Decile que pare", "No le digas a Lola que pare", "Decile a Lola y a Nati que paren", "Tell Lola and Rosa to stop", "Tell me about Lola", "Tell the team to stop", "Lola", "A Lola le falta poco"])("%s, which he is not sure of", (said) =>
     expect(tells(said)).toEqual({ does: "unclear" }),
   );
 });
 
+const PROJECTS = ["aldea", "aldea-chat", "forja", "legal-liquidations", "diseño"];
+
+describe("a piece of work", () => {
+  test.each([
+    "Arreglá los títulos cortados en forja",
+    "arregla los titulos cortados de Forja",
+    "En forja, arreglá los títulos",
+    "Para forja: corregí el menú",
+    "Che, ¿podés arreglar los títulos en forja?",
+    "Quiero que arregles los títulos de forja",
+    "Necesito que cambies el color en forja",
+    "Hay que sacar el botón viejo de forja",
+    "Hacé un botón para exportar en forja",
+    "Haceme un informe de forja",
+    "Fijate por qué falla el login en forja",
+    "Revisá el PR 7 de forja",
+    "Investigá por qué tarda forja",
+    "Agregá un botón para aprobar permisos en forja",
+    "Arreglá el estado de forja",
+    "Arreglá el menú de la app nueva en forja",
+    "Quiero arreglar el menú de forja",
+    "Escribí un test para el login de forja",
+    "Fix the status bar in forja",
+    "Please add a button to forja",
+    "Can you look into the login of forja?",
+    "I need you to remove the old menu in forja",
+    "Let's rename the menu in forja",
+  ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "work", text: said, think: false, project: "forja" }));
+
+  test("is for the open channel's project when he names none", () => {
+    expect(hears("Arreglá los títulos cortados", "aldea")).toEqual({ does: "work", text: "Arreglá los títulos cortados", think: false, project: "aldea" });
+  });
+
+  test("keeps his words as he wrote them", () => {
+    const said = 'Arreglá en forja el "ñandú":\n\n  echo $HOME && `ls`\n  - y que siga';
+    expect(hears(said)).toMatchObject({ does: "work", text: said });
+  });
+
+  test("with no project he asks which, and with two he asks which of them", () => {
+    expect(hears("Arreglá los títulos cortados")).toEqual({ does: "where", text: "Arreglá los títulos cortados", think: false, projects: PROJECTS });
+    expect(hears("Pasá los títulos de forja a aldea", "diseño")).toMatchObject({ does: "unclear" });
+    expect(hears("Copiá los títulos de forja a aldea", "diseño")).toMatchObject({ does: "where", think: false, projects: ["aldea", "forja"] });
+  });
+
+  test("offers an agent already there, by its own name, when a text can reach it", () => {
+    const there = (...items: SessionItem[]): Village => ({
+      ...VILLAGE,
+      items,
+      homes: Object.fromEntries(items.map(({ id }) => [id, { project: id === "away" ? "aldea" : "forja" }])),
+      names: { run: "forja-v2/3", asks: "Vera", gina: "Gina", sven: "Sven", away: "Lola" },
+    });
+    const all = [session("run"), session("away"), session("asks", { why: "prompt", asks: true, permission }), session("gina", { state: "working" }), session("sven")];
+    const near = (village: Village, said = "Arreglá los títulos en forja") => foremanHears(said, undefined, village);
+    expect(near(there(...all))).toMatchObject({ does: "work", near: { agent: "gina", name: "Gina", project: "forja" } });
+    expect(near(there(...all.slice(0, 3)))).not.toHaveProperty("near");
+    expect(near(there(...all), "Quiero crear un tablero en forja")).not.toHaveProperty("near");
+    expect(foremanWorks({ text: "Arreglá esto", think: false }, "forja", there(...all))).toMatchObject({ does: "work", near: { agent: "gina" } });
+  });
+});
+
+describe("something big or new", () => {
+  test.each([
+    "Quiero crear un tablero de ventas en forja",
+    "Me gustaría armar un tablero en forja",
+    "Hacé un módulo de pagos desde cero en forja",
+    "Creá algo nuevo en forja: turnos",
+    "Se me ocurre algo grande para forja",
+    "Tengo algo grande para forja",
+    "Pensemos el menú de forja",
+    "Algo grande para forja: turnos",
+    "I want to build a sales board in forja",
+    "Build a new app in forja",
+    "Something big for forja: bookings",
+    "Let's think through the menu of forja",
+  ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "work", text: said, think: true, project: "forja" }));
+
+  test("is for the open channel's project when he names none", () => {
+    expect(hears("Quiero crear algo nuevo", "aldea")).toEqual({ does: "work", text: "Quiero crear algo nuevo", think: true, project: "aldea" });
+  });
+
+  test("with no project, something new belongs to none, and the rest he asks about", () => {
+    expect(hears("Quiero crear algo nuevo: turnos para talleres mecánicos")).toEqual({ does: "work", text: "Quiero crear algo nuevo: turnos para talleres mecánicos", think: true });
+    expect(hears("I want to build something new: bookings")).toMatchObject({ does: "work", think: true });
+    expect(hears("Quiero crear un tablero de ventas")).toEqual({ does: "where", text: "Quiero crear un tablero de ventas", think: true, projects: PROJECTS });
+  });
+});
+
+describe("an agent he asks for by that name", () => {
+  test.each([
+    ["Abrí un agente en forja que arregle los títulos", "arregle los títulos"],
+    ["Abrí un agente en forja: arreglá los títulos", "arreglá los títulos"],
+    ["Abrime otro agente para forja, para que arregle los títulos", "arregle los títulos"],
+    ["Quiero que abras un agente que arregle los títulos en forja", "arregle los títulos en forja"],
+    ["Open an agent in forja to fix the titles", "fix the titles"],
+    ["Start a new agent on forja: fix the titles", "fix the titles"],
+  ])("%s", (said, text) => expect(hears(said, "aldea")).toEqual({ does: "work", text, think: false, project: "forja" }));
+
+  test("thinks it through first when he says so", () => {
+    expect(hears("Abrí un hilo en forja para pensar los turnos")).toEqual({ does: "work", text: "pensar los turnos", think: true, project: "forja" });
+  });
+
+  test("with nothing to do, he asks what for", () => {
+    expect(hears("Abrí un agente en aldea", "forja")).toEqual({ does: "whatFor", project: "aldea" });
+    expect(hears("Open an agent in aldea:")).toEqual({ does: "whatFor", project: "aldea" });
+    expect(hears("Abrí un agente")).toEqual({ does: "whatFor" });
+  });
+
+  test("in no channel he asks which project", () => {
+    expect(hears("Abrí un agente que arregle los títulos")).toEqual({ does: "where", text: "arregle los títulos", think: false, projects: PROJECTS });
+  });
+});
+
 describe("anything else is not clear", () => {
   test.each([
-    "Agregá un botón para aprobar permisos en aldea",
-    "Arreglá el estado de aldea",
     "Tengo una idea",
-    "Quiero crear algo nuevo",
+    "Tengo una idea: una app nueva",
+    "Mirá, tengo una idea",
+    "Anotá una idea para aldea",
     "dale",
     "No apruebes nada",
-    "Fix the status bar in aldea",
+    "No arregles los títulos",
+    "Los turnos de aldea",
+    "Hace cuánto que está aldea",
+    "Hace dos días que falla aldea",
+    "¿Cambió algo en aldea?",
+    "¿Cambia algo si saco el menú?",
+    "Arrancá lo que recomendás",
+    "Hacé lo que recomendás",
+    "Arreglá",
+    "Pasale el linter a aldea",
     "How do I reject a permission?",
+    "Any update on the menu?",
     "¿Cómo está hecho el login de aldea?",
     "aldea",
     "?",
-  ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "unclear" }));
+  ])("%s", (said) => expect(hears(said, "aldea")).toEqual({ does: "unclear", project: "aldea" }));
+
+  test("and in no channel it has no project", () => {
+    expect(hears("Tengo una idea")).toEqual({ does: "unclear" });
+  });
 });
 
 describe("what he reports", () => {

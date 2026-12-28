@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { t, type Lang } from "../../i18n";
-import type { Move } from "../../model/foreman";
+import type { Addressee, Move } from "../../model/foreman";
 import type { QueueItem } from "../../model/queue";
 import { AgentText } from "../queue/AgentText";
 import { statusOf, type Who } from "../queue/OpenThread";
@@ -12,13 +12,16 @@ import "./foreman.css";
 export interface CardWays {
   items: readonly QueueItem[];
   whoOf(item: QueueItem): Who;
+  colorOf(project: string): string | undefined;
   lang: Lang;
   onShow(id: string): void;
   /** Not given in the channels, where the thread already opens beside its channel. */
   onSeeInChannel?(id: string): void;
 }
 
-function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Omit<CardWays, "items"> & { item: QueueItem }) {
+type Ways = Omit<CardWays, "items" | "colorOf">;
+
+function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem }) {
   return (
     <span className="card-ways">
       <button onClick={() => onShow(item.id)}>{t(lang, "openThread")} →</button>
@@ -27,7 +30,7 @@ function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Omit<CardWays
   );
 }
 
-function ThreadCard({ item, whoOf, lang, onShow, onSeeInChannel }: Omit<CardWays, "items"> & { item: QueueItem }) {
+function ThreadCard({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem }) {
   const who = whoOf(item);
   return (
     <div className="card" data-state={item.state}>
@@ -57,11 +60,18 @@ function SecondsLeft({ until }: { until: number }) {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-type Hands = Pick<Foreman, "hurry" | "stop" | "pick">;
+type Hands = Pick<Foreman, "hurry" | "stop" | "pick" | "open" | "askWhere">;
 
-function OnItsWay({ id, text, stage, foreman, lang }: { id: number; text: string; stage: Stage; foreman: Hands; lang: Lang }) {
+interface Order {
+  id: number;
+  said: string;
+  foreman: Hands;
+  lang: Lang;
+}
+
+function OnItsWay({ id, said, text, near, stage, foreman, lang }: Order & { text: string; near?: Addressee; stage: Stage }) {
   return (
-    <div className="order">
+    <div className="order order-going">
       <blockquote>{text}</blockquote>
       {stage.is === "waits" && (
         <div className="order-ways">
@@ -71,8 +81,54 @@ function OnItsWay({ id, text, stage, foreman, lang }: { id: number; text: string
           <button className="btn" onClick={() => foreman.hurry(id)}>
             {t(lang, "passNow")}
           </button>
+          {near && (
+            <button className="btn" onClick={() => foreman.pick(id, said, near, text)}>
+              {t(lang, "workRather", { name: near.name })}
+            </button>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+function NotClear({ id, said, project, foreman, lang }: Order & { project?: string }) {
+  const open = (think: boolean) => () => {
+    const what = { text: said, think };
+    if (project === undefined) foreman.askWhere(id, what);
+    else foreman.open(id, said, what, project);
+  };
+  return (
+    <div className="order">
+      <blockquote>{said}</blockquote>
+      <div className="order-ways">
+        <button className="btn btn-gold" onClick={open(false)}>
+          {t(lang, "workOpen")}
+        </button>
+        <button className="btn" onClick={open(true)}>
+          {t(lang, "workThink")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function WhichProject({ id, said, move, colorOf, foreman, lang }: Order & { move: Extract<Move, { does: "where" }> } & Pick<CardWays, "colorOf">) {
+  const { projects, ...what } = move;
+  return (
+    <div className="said-choices">
+      {(move.think || projects.length === 0) && (
+        <button className="said-choice" onClick={() => foreman.open(id, said, what)}>
+          <i aria-hidden="true" />
+          {t(lang, "somethingNew")}
+        </button>
+      )}
+      {projects.map((project) => (
+        <button key={project} className="said-choice" onClick={() => foreman.open(id, said, what, project)}>
+          <i style={{ background: colorOf(project) }} aria-hidden="true" />
+          {project}
+        </button>
+      ))}
     </div>
   );
 }
@@ -99,7 +155,9 @@ export function ForemanLine({ message, foreman, now, items, ...ways }: CardWays 
   const name = t(lang, yours ? "you" : "foreman");
   const cards = cardsOf(message).flatMap((id) => items.find((item) => item.id === id) ?? []);
   const { move, stage, to = "" } = "move" in message ? message : {};
-  const passed = move?.does === "pass" && stage?.is === "done" ? items.find(({ id }) => id === move.agent) : undefined;
+  const took = move?.does === "pass" ? move.agent : move?.does === "work" ? move.thread : undefined;
+  const taken = stage?.is === "done" ? items.find(({ id }) => id === took) : undefined;
+  const order = { id: message.id, said: to, foreman, lang };
   return (
     <article className="post said" data-who={message.who}>
       <span className="post-face" aria-hidden="true">
@@ -111,10 +169,13 @@ export function ForemanLine({ message, foreman, now, items, ...ways }: CardWays 
           <time>{sinceWords(lang, message.at, now)}</time>
         </header>
         {yours ? <p className="said-yours">{message.text}</p> : <AgentText text={foremanSays(message, lang)} />}
-        {move?.does === "unclear" && <blockquote>{to}</blockquote>}
-        {move?.does === "pass" && (stage?.is === "waits" || stage?.is === "goes") && <OnItsWay id={message.id} text={move.text} stage={stage} foreman={foreman} lang={lang} />}
+        {move?.does === "unclear" && <NotClear {...order} project={move.project} />}
+        {move?.does === "where" && <WhichProject {...order} move={move} colorOf={ways.colorOf} />}
+        {(move?.does === "pass" || move?.does === "work") && (stage?.is === "waits" || stage?.is === "goes") && (
+          <OnItsWay {...order} text={move.text} near={move.does === "work" ? move.near : undefined} stage={stage} />
+        )}
         {move?.does === "which" && <WhichAgent id={message.id} to={to} move={move} foreman={foreman} items={items} whoOf={ways.whoOf} />}
-        {passed && <ThreadWays item={passed} {...ways} />}
+        {taken && <ThreadWays item={taken} {...ways} />}
         {cards.map((item) => (
           <ThreadCard key={item.id} item={item} {...ways} />
         ))}

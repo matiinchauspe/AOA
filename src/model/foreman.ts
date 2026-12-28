@@ -1,6 +1,7 @@
 import { projectRows, type Channel, type HomedQueue } from "./channels";
-import { isQueued, type QueueItem } from "./queue";
+import { isQueued, type QueueItem, type SessionItem } from "./queue";
 import { addressOf, wordsOf } from "./said";
+import { workIn, type Work } from "./work";
 
 export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
   names: Readonly<Record<QueueItem["id"], string>>;
@@ -30,6 +31,12 @@ export type Kept = Addressee & { does: "keeps"; why: Obstacle | "failed" };
 
 export type What = Addressee & { does: "what" };
 
+/** `near`: one already there who could take it instead. */
+export type Working = Work & { does: "work"; project?: string; near?: Addressee; thread?: QueueItem["id"] };
+
+/** The page only finds these out from the server. */
+export type NotOpened = "long" | "workspace" | "closed" | "failed";
+
 export type Move =
   | Brief
   | Pass
@@ -39,11 +46,15 @@ export type Move =
   | What
   | { does: "permissions"; project?: string; items: QueueItem["id"][] }
   | { does: "go"; channel?: Channel }
-  | { does: "unclear" };
+  | Working
+  | (Work & { does: "where"; projects: string[] })
+  | { does: "whatFor"; project?: string }
+  | { does: "unopened"; why: NotOpened; detail?: string; project?: string }
+  | { does: "unclear"; project?: string };
 
 const FIRST = 3;
 
-const LEAD = String.raw`(?:(?:y|e|a ver|che|hola|buenas|bueno|dale|ok|listo|si|capataz|por favor|podes|podrias|me|decime|contame|mostrame|dame|haceme|un|una|el|and|so|hi|hey|hello|yes|foreman|please|can you|could you|tell me|show me|give me|a|the) )*`;
+const LEAD = String.raw`(?:(?:y|e|a ver|che|hola|buenas|bueno|dale|ok|listo|si|capataz|por favor|podes|podrias|me|decime|contame|mostrame|fijate|mira|check|dame|haceme|un|una|el|and|so|hi|hey|hello|yes|foreman|please|can you|could you|tell me|show me|give me|a|the) )*`;
 const REST = String.raw`(?: (?:a|al|el|la|los|las|lo|de|del|en|con|para|por|mi|todo|todos|eso|cosa|cosas|mano|aca|hoy|ahora|ahi|proyecto|canal|favor|for|me|in|on|at|of|with|to|the|it|all|everything|everyone|things|going|doing|coming|along|project|channel|today|now|here|please))*`;
 const whole = (core: string) => new RegExp(`^${LEAD}(?:${core})${REST}$`);
 
@@ -131,25 +142,45 @@ export function anyoneToTell(channel: Channel, village: Village): string | undef
   return one && names[one.id];
 }
 
+export function foremanWorks({ text, think }: Work, project: string | undefined, village: Village): Working {
+  const { items, homes, names } = village;
+  const reached = items.flatMap(({ kind, id }) => {
+    if (think || project === undefined || kind !== "session" || homes[id]?.project !== project || !GOES_BY_NAME.test(names[id] ?? "")) return [];
+    const near = { agent: id, name: names[id]!, project };
+    return foremanPasses(near, text, village).does === "pass" ? [near] : [];
+  });
+  return { does: "work", text, think, ...(project !== undefined && { project }), ...(reached[0] && { near: reached[0] }) };
+}
+
+export const asksWhere = ({ text, think }: Work, village: Village, among = projectsOf(village)): Move => ({ does: "where", text, think, projects: among });
+
 export function foremanHears(said: string, channel: Channel, village: Village): Move {
   const passed = passOn(said, village);
   if (passed) return passed;
-  const words = wordsOf(said);
-  const { names, rest } = named(words, projectsOf(village));
-  if (names.length > 1) return { does: "unclear" };
+  const projects = projectsOf(village);
+  const { names, rest } = named(wordsOf(said), projects);
   const project = names[0] ?? channel;
+  const its = project !== undefined && { project };
+  const work = workIn(said, rest, projects);
+  if (names.length > 1) return typeof work === "object" ? asksWhere(work, village, names.toSorted()) : { does: "unclear" };
   if (HOW.test(rest)) return foremanBrief(village, project);
   if (DECIDE.test(rest)) {
     const items = village.items.filter((item) => isPermission(item) && (project === undefined || village.homes[item.id]?.project === project));
-    return { does: "permissions", ...(project !== undefined && { project }), items: items.map(({ id }) => id) };
+    return { does: "permissions", ...its, items: items.map(({ id }) => id) };
   }
   if (names[0] !== undefined && GO.test(rest)) return { does: "go", channel: names[0] };
   if (names.length === 0 && / general$/.test(rest) && GO.test(rest.replace(/ general$/, ""))) return { does: "go" };
-  return { does: "unclear" };
+  if (work === "nothing") return { does: "whatFor", ...its };
+  if (work) return project === undefined && !work.anew ? asksWhere(work, village) : foremanWorks(work, project, village);
+  return { does: "unclear", ...its };
 }
 
+/** A permission it stops at on the way is not its first question. */
+export const asksFirst = ({ state, why, question }: SessionItem) => state === "waiting" && (why === "question" || why === "done" || (why === "prompt" && question !== undefined));
+
 export interface Report {
-  does: "back" | "lost";
+  /** `asks` comes only from the page, for an agent that thinks something big through. */
+  does: "back" | "lost" | "asks";
   item: QueueItem["id"];
 }
 

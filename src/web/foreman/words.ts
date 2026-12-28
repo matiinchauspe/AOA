@@ -1,5 +1,5 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { Brief, Kept, Move } from "../../model/foreman";
+import type { Brief, Kept, Move, NotOpened, Working } from "../../model/foreman";
 import type { Message, Stage } from "./useForeman";
 
 const inProject = (lang: Lang, project: string | undefined) => (project === undefined ? "" : t(lang, "foremanIn", { project }));
@@ -12,6 +12,13 @@ function briefWords({ project, waiting, working, first }: Brief, lang: Lang): st
 }
 
 const KEEPS: Record<Kept["why"], Key> = { asks: "keepsAsks", outside: "keepsOutside", unknown: "keepsUnknown", helper: "keepsHelper", gone: "keepsGone", failed: "keepsFailed" };
+
+const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", workspace: "unopenedWorkspace", closed: "unopenedClosed", failed: "unopenedFailed" };
+
+function workWords({ think, project }: Working, stage: Stage | undefined, lang: Lang): string {
+  const done = stage?.is === "done";
+  return t(lang, think ? (done ? "bigDone" : "bigGoes") : done ? "workDone" : "workGoes", { project: project ?? t(lang, "somethingNew") });
+}
 
 function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
   if (stage?.is === "stopped") return t(lang, "foremanStopped");
@@ -36,10 +43,19 @@ function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
       return t(lang, "passNobody", { name: move.name, where: inProject(lang, move.project) });
     case "what":
       return t(lang, "passWhat", { name: move.name });
+    case "work":
+      return workWords(move, stage, lang);
+    case "where":
+      return t(lang, "workWhere");
+    case "whatFor":
+      return t(lang, "workWhat", { where: inProject(lang, move.project) });
+    case "unopened":
+      return t(lang, UNOPENED[move.why], { where: inProject(lang, move.project), detail: move.detail === undefined ? "" : `: ${move.detail}` });
   }
 }
 
 function reportWords({ report, name, project }: Extract<Message, { report: unknown }>, lang: Lang): string {
+  if (report.does === "asks") return t(lang, "bigAsks");
   if (report.does === "lost") return t(lang, "foremanLost", { name });
   return project === undefined ? t(lang, "foremanBackNoProject", { name }) : t(lang, "foremanBackIn", { project });
 }

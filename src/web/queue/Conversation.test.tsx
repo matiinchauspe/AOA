@@ -176,7 +176,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
     pass: reply.pass,
     onGo: queue.openChannel,
   });
-  const cards = { items: queue.threads, whoOf, lang, onShow: queue.show };
+  const cards = { items: queue.threads, whoOf, colorOf: () => undefined, lang, onShow: queue.show };
   if (queue.full)
     return (
       <modules.Channels

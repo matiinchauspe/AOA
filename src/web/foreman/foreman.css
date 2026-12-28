@@ -15,7 +15,8 @@
 .said .card-ways button { padding: 7px 0 0; color: var(--gold); font: 650 13px system-ui, sans-serif; }
 .said .card-ways button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.order { border: 1px dashed var(--gold-deep); border-radius: 10px; padding: 12px 14px; margin-top: 9px; background: #241a11; }
+.order { border: 1px solid var(--gold-deep); border-radius: 10px; padding: 12px 14px; margin-top: 9px; background: #241a11; }
+.order-going { border-style: dashed; }
 .said .order blockquote { margin: 9px 0 12px; border: 0; border-radius: 7px; max-height: 320px; overflow-y: auto; }
 .order-ways { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
 .order-ways .btn { font-size: 12.5px; padding: 6px 11px; }

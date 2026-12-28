@@ -5,6 +5,8 @@ import type { Channel, HomedQueue } from "../../model/channels";
 import type { Village } from "../../model/village";
 import { besides, frontOf, inQueue, type Place } from "./place";
 
+const NONE: HomedQueue["became"] = {};
+
 /** The transcript can grow with no board change to announce it. */
 const POLL_MS = 4_000;
 
@@ -87,6 +89,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     threads: kept ? [...items, { ...kept.item, wrote: true as const }] : items,
     projects: queue?.projects ?? [],
     homes,
+    became: queue?.became ?? NONE,
     queue: inQueue(items),
     forgotten: items.filter((item) => item.forgotten),
     front,

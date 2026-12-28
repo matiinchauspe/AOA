@@ -304,7 +304,7 @@ export function App() {
     onGo: openChannel,
   });
   const example = projectRows(queue.items, queue.homes, queue.projects)[0]?.project;
-  const cards: CardWays = { items: queue.threads, whoOf, lang, onShow: showConversation };
+  const cards: CardWays = { items: queue.threads, whoOf, colorOf: colorNamed, lang, onShow: showConversation };
   const numbers = queue.ready && (
     <Numbers
       queue={queue.queue}

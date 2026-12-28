@@ -27,6 +27,14 @@ export function ForemanBox({ foreman, channel, example, lang, onSay }: Props) {
   return (
     <div className="reply foreman-box">
       <div className="reply-quick">
+        {project !== undefined && (
+          <button className="btn" onClick={() => fill(t(lang, "askFixText", { project }))}>
+            {t(lang, "askFix")}
+          </button>
+        )}
+        <button className="btn" onClick={() => fill(t(lang, "askBigText"))}>
+          {t(lang, "askBig")}
+        </button>
         {name !== undefined && (
           <button className="btn" onClick={() => fill(t(lang, "askTellText", { name }))}>
             {t(lang, "askTell", { name })}

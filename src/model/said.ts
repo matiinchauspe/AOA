@@ -22,6 +22,16 @@ export const wordsOf = (text: string) =>
     .map(({ word }) => word)
     .join(" ");
 
+const textFrom = (said: string, end: number) =>
+  said
+    .slice(end)
+    .replace(/^[^\S\n]*[:,—–]?/, "")
+    .replace(/^(?:[^\S\n]*\n)+|^[^\S\n]+/, "");
+
+const saysSomething = (text: string) => /[\p{L}\p{N}\p{S}\p{P}]/u.test(text);
+
+export const textAfter = (said: string, count: number) => textFrom(said, wordsIn(said)[count - 1]!.end);
+
 interface Opening {
   before: string;
   after?: string;
@@ -111,13 +121,10 @@ export function addressOf(said: string, { names, projects }: Known): Address | "
     const colon = gapAfter(at).includes(":");
     const link = words[at];
     if (!colon && link && /^(?:que|to|that)$/.test(said.slice(link.start, link.end).toLowerCase()) && !(link.word === "que" && ASKS.test(opened[1]!))) at++;
-    let text = said
-      .slice(words[at - 1]!.end)
-      .replace(/^[^\S\n]*[:,—–]?/, "")
-      .replace(/^(?:[^\S\n]*\n)+|^[^\S\n]+/, "");
+    let text = textFrom(said, words[at - 1]!.end);
     if (!colon && new RegExp(`(?:^| )(?:${POLITE}) `).test(opened[0])) text = text.replace(/\s*\?$/, "");
     const named = call === undefined ? [] : Object.keys(names).filter((id) => wordsOf(names[id]!) === call || wordsOf(names[id]!.split(" · ")[0]!) === call);
-    return { name, named, ...(project !== undefined && { project }), text: /[\p{L}\p{N}\p{S}\p{P}]/u.test(text) ? text : "" };
+    return { name, named, ...(project !== undefined && { project }), text: saysSomething(text) ? text : "" };
   }
   return undefined;
 }
