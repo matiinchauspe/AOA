@@ -307,6 +307,9 @@ function runItems({ runs, now }: QueueSources): RunItem[] {
 
 export const isQueued = (item: QueueItem) => item.state === "waiting" && !item.forgotten;
 
+/** Tenaza's own state takes an agent it holds for a working one, so the count comes from the items. */
+export const agentsWorking = (items: readonly QueueItem[]) => items.filter((item): item is SessionItem => item.kind === "session" && item.state === "working");
+
 export function buildQueue(sources: QueueSources): Queue {
   const live = new Map(sources.board.sessions.filter((s) => s.endedAt === undefined).map((s) => [s.id, s]));
   const crews = new Map<BoardSession, BoardSession[]>();

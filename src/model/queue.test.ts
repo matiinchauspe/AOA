@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession, Hold } from "./board";
 import type { OpenPull } from "./pulls";
-import { buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
+import { agentsWorking, buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
 import { readLog } from "./runs";
 import type { Call, Say, Talk } from "./talk";
 
@@ -436,6 +436,23 @@ describe("an action Tenaza holds", () => {
       expect(lapsed.waiting).toBe(0);
       expect(only(lapsed).sent).toBeUndefined();
     });
+  });
+});
+
+describe("who works", () => {
+  const held: Hold = { id: "h", sessionId: "held", tool: "Bash", command: "rm x", since: ago(1), until: NOW + 60_000 };
+  const working = (...sessions: BoardSession[]) => agentsWorking(queue({ ...board(...sessions), holds: [held] }).items).map(({ id }) => id);
+
+  test("is whoever is in its turn, and nobody who waits on him", () => {
+    expect(working(session("busy"), session("held"), ended("done", 5), prompted("prompt", 3), session("quiet", { lastEventTs: ago(31) }))).toEqual(["busy"]);
+  });
+
+  test("leaves out an agent whose helper waits, and counts it once while its helper works", () => {
+    expect(working(session("busy"), session("helper", { parentId: "busy" }), session("parent"), prompted("asks", 1, { parentId: "parent" }))).toEqual(["busy"]);
+  });
+
+  test("leaves out a pull request whose checks run", () => {
+    expect(agentsWorking(pulled(from(pr(1, 5, { running: true }))).items)).toEqual([]);
   });
 });
 

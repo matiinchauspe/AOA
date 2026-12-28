@@ -1,6 +1,6 @@
 import type { Backlog, TicketItem } from "./backlog";
 import { projectRows, type Channel, type HomedQueue } from "./channels";
-import { isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
+import { agentsWorking, isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
 import { ideaIn } from "./idea";
 import { addressOf, wordsOf } from "./said";
 import { workIn, type Work } from "./work";
@@ -137,9 +137,8 @@ function toStart(tickets: readonly TicketItem[], project: string | undefined): T
 export function foremanBrief({ items, homes, tickets = [] }: Pick<Village, "items" | "homes" | "tickets">, project?: string): Brief {
   const mine = items.filter(({ id }) => project === undefined || homes[id]?.project === project);
   const queue = mine.filter(isQueued);
-  const working = mine.filter(({ kind, state }) => kind === "session" && state === "working").length;
   const start = toStart(tickets, project);
-  return { does: "brief", ...(project !== undefined && { project }), waiting: queue.length, working, first: queue.slice(0, FIRST).map(({ id }) => id), ...(start && { start }) };
+  return { does: "brief", ...(project !== undefined && { project }), waiting: queue.length, working: agentsWorking(mine).length, first: queue.slice(0, FIRST).map(({ id }) => id), ...(start && { start }) };
 }
 
 /** An agent's prompt that aldea cannot read may be a permission, so it counts as one. */
