@@ -87,7 +87,7 @@ What waits on the human and has not moved for three days, kept outside the queue
 _Avoid_: stale, archived, expired
 
 **Permission**:
-An agent's request to use one tool, which keeps the agent waiting until the human approves it this once or rejects it. A text to that agent rejects it and is then sent; only the button approves. aldea answers it while the agent's screen shows that same request, and otherwise only shows it. A question with options and a plan the agent presents are not permissions; nor is a hold.
+An agent's request to use one tool, which keeps the agent waiting until the human approves it this once or rejects it. A text from that agent's thread rejects it and is then sent; only the button approves. aldea answers it while the agent's screen shows that same request, and otherwise only shows it. A question with options and a plan the agent presents are not permissions; nor is a hold.
 _Avoid_: prompt, approval
 
 **Hold**:
@@ -115,7 +115,7 @@ A project's threads, or `# general`, read as a chat in the view that covers the 
 _Avoid_: full view
 
 **Foreman**:
-The one the human talks to about all the agents. He says who waits and who works, opens a channel, and reports when an agent the human wrote to waits again or an answer did not arrive. Told to approve or reject, he only shows the permissions and holds that wait. What is written to him in a project's channel is about that project, unless it names another. He has one chat, shown in the rail while no thread is open and in `# general`, with a box at the foot of every channel. The page keeps it, not aldea's server, so loading it again starts a new one.
+The one the human talks to about all the agents. He says who waits and who works, opens a channel, passes a message to the agent the human names, and reports when an agent the human wrote to waits again or an answer did not arrive. A message waits 5 seconds before it goes, for the human to stop it, and is then the same as an answer from that agent's thread. An agent stopped at a permission, a question with options or a hold gets none, since a text would reject or answer it: he shows what it asks instead. Told to approve or reject, he only shows the permissions and holds that wait. What is written to him in a project's channel is about that project, unless it names another. He has one chat, shown in the rail while no thread is open and in `# general`, with a box at the foot of every channel. The page keeps it, not aldea's server, so loading it again starts a new one and drops a message still waiting to go.
 _Avoid_: assistant, bot, orchestrator
 
 **Steps**:
