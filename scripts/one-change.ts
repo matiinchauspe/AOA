@@ -6,8 +6,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { nameOf } from "../src/model/plates";
-import { ownerOf, type QueueItem } from "../src/model/queue";
-import { stateOf } from "../src/model/states";
+import { agentsWorking, ownerOf, type QueueItem } from "../src/model/queue";
 import type { Village } from "../src/model/village";
 
 const args = process.argv.slice(2);
@@ -84,7 +83,6 @@ interface People {
   /** A subagent's pick opens the thread of whoever started it. */
   threadOf: Map<string, string>;
   working: Set<string>;
-  workingIds: Set<string>;
 }
 
 async function readPeople(): Promise<People> {
@@ -97,12 +95,12 @@ async function readPeople(): Promise<People> {
   const { village } = JSON.parse(text.split("\n\n")[0]!.replace(/^data: /, "")) as { village: Village };
   const live = new Map(village.apprentices.map((agent) => [agent.id, agent]));
   const name = (agent: Village["apprentices"][number]) => nameOf(agent, village.apprentices);
-  const working = village.apprentices.filter((agent) => stateOf(agent, village, new Date()) === "working");
+  const { items } = (await (await fetch(`${URL_BASE}/api/queue`)).json()) as { items: QueueItem[] };
+  const workingIds = new Set(agentsWorking(items).map(({ id }) => id));
   return {
     names: new Set(village.apprentices.map(name)),
     threadOf: new Map(village.apprentices.map((agent) => [name(agent), name(ownerOf(agent, live))])),
-    working: new Set(working.map(name)),
-    workingIds: new Set(working.map(({ id }) => id)),
+    working: new Set(village.apprentices.filter(({ id }) => workingIds.has(id)).map(name)),
   };
 }
 
@@ -153,7 +151,7 @@ const CASES: Case[] = [
   { from: "strip", start: "open", pick: inStrip },
   { from: "strip", start: "terminal", pick: inStrip },
   { from: "panel list", start: "workshop", pick: inPanel },
-  ...(["open", "closed", "workshop"] as const).map((start): Case => ({ from: "top bar", start, pick: inTopBar, unloaded: true })),
+  ...(["open", "closed", "workshop"] as const).map((start): Case => ({ from: "map", start, pick: onMap, unloaded: true })),
 ];
 
 async function putIn(page: Page, start: Start, people: People) {
@@ -184,7 +182,7 @@ async function run(browser: Browser, { from, start, pick, unloaded }: Case, peop
     if (!holding || new URL(route.request().url()).pathname !== "/api/queue") return route.continue().catch(() => {});
     const response = await route.fetch();
     const queue = (await response.json()) as { items: QueueItem[] };
-    await route.fulfill({ response, json: { ...queue, items: queue.items.filter((item) => !people.workingIds.has(item.id)) } }).catch(() => {});
+    await route.fulfill({ response, json: { ...queue, items: queue.items.filter(({ kind }) => kind !== "session") } }).catch(() => {});
   });
   await page.addInitScript(record);
   await page.goto(URL_BASE);
