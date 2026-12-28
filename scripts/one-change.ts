@@ -159,6 +159,8 @@ const CASES: Case[] = [
 async function putIn(page: Page, start: Start, people: People) {
   if (start === "closed") {
     await page.keyboard.press("Escape");
+    await page.locator(".foreman-stream").waitFor();
+    await page.keyboard.press("Escape");
     await page.locator(".rail").waitFor({ state: "detached" });
   }
   if (start === "workshop") {
@@ -186,6 +188,8 @@ async function run(browser: Browser, { from, start, pick, unloaded }: Case, peop
   });
   await page.addInitScript(record);
   await page.goto(URL_BASE);
+  await page.locator(".foreman-stream .said").first().waitFor();
+  await page.locator(".numbers-row button").first().click();
   await page.locator(".queue-head").waitFor();
   await putIn(page, start, people);
   await page.waitForTimeout(500 + 2 * LATE);
