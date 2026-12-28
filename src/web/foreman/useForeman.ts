@@ -18,7 +18,6 @@ interface Around extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   ready: boolean;
   /** False until the pull requests are read too, and his greeting would count fewer than wait. */
   whole: boolean;
-  /** Whether his chat is on the screen, where what he says is no longer new. */
   seen: boolean;
   nameOf(item: QueueItem): string;
   onGo(channel: Channel): void;

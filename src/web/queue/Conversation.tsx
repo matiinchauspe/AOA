@@ -9,7 +9,6 @@ import type { Reply } from "./useReply";
 import "./queue.css";
 
 interface Props {
-  /** Shown while no thread is open. */
   foreman: ReactNode;
   fresh: number;
   onForeman(): void;

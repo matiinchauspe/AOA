@@ -9,7 +9,6 @@ export interface Place {
 
 export const inQueue = (items: readonly QueueItem[]) => items.filter(isQueued);
 
-/** Nobody chosen leaves the place to the foreman. */
 export function frontOf(items: readonly QueueItem[], { id, picked = false, owner }: Place): QueueItem | undefined {
   if (id === undefined) return undefined;
   const chosen = items.find((item) => item.id === id || item.id === owner || (item.kind === "session" && item.helpers.includes(id)));

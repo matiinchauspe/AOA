@@ -5,7 +5,6 @@ import type { Foreman } from "./useForeman";
 interface Props {
   foreman: Foreman;
   channel?: Channel;
-  /** Whom the examples name where no project is open. */
   example?: string;
   lang: Lang;
   onSay(text: string): void;

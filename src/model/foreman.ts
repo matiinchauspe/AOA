@@ -43,7 +43,7 @@ const HOW = whole(
 const GO = whole("llevame|abrime|abri|abre|anda|vamos|ir|quiero ir|mostrame|take me|bring me|go|open|show me");
 const DECIDE = new RegExp(`^${LEAD}(?:aprob|aprueb|rechaz|autoriz|approv|reject|deny)`);
 
-/** Every project the words name, the longest name first, and the words without them. */
+/** The longest name goes first, since it can hold another project's. */
 function named(words: string, projects: readonly string[]): { names: string[]; rest: string } {
   let rest = ` ${words} `;
   const cut = (name: string) => {
