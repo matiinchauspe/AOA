@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Say } from "../../model/talk";
-import { joined, openingOf, settle } from "./thread";
+import { joined, openingOf, placeOf, settle } from "./thread";
 
 const say = (pos: number, who: Say["who"] = "agent", text = `m${pos}`): Say => ({ pos, who, text });
 const thread = (says: Say[], more: { older?: boolean; doing?: { ran: number }; queued?: string[] } = {}) => ({ ok: true as const, older: false, says, ...more });
@@ -38,17 +38,38 @@ describe("joining what arrives to what is held", () => {
 });
 
 describe("where a talk opens", () => {
-  test("on the agent's last message, with the request it answers", () => {
-    expect(openingOf([say(1, "you"), say(2), say(3), say(4)])).toEqual({ from: 4, request: say(1, "you") });
+  test("on his last request, with all that came after it", () => {
+    expect(openingOf([say(1, "you"), say(2), say(3, "you"), say(4), say(5)])).toBe(3);
   });
 
-  test("after a request that has no answer yet", () => {
-    expect(openingOf([say(1, "you"), say(2), say(3, "you")])).toEqual({ from: 4, request: say(3, "you") });
+  test("on the agent's last message where he asked for nothing", () => {
+    expect(openingOf([])).toBe(0);
+    expect(openingOf([say(1), say(2)])).toBe(2);
+  });
+});
+
+describe("where the message he sent goes", () => {
+  const FROM = 1_000_000;
+  const late = (pos: number, who: Say["who"], text: string, ms: number): Say => ({ ...say(pos, who, text), at: new Date(FROM + ms).toISOString() });
+  const sent = { said: "Go  on\nplease", from: FROM };
+
+  test("at the end, until something is said after it", () => {
+    const old = late(1, "agent", "Ready.", -5_000);
+    expect(placeOf(sent, [old])).toEqual({ before: 1 });
+    expect(placeOf(sent, [old, late(2, "agent", "On it.", 3_000)])).toEqual({ before: 1 });
   });
 
-  test("at the start of a talk nobody opened with a request", () => {
-    expect(openingOf([])).toEqual({ from: 0 });
-    expect(openingOf([say(1), say(2)])).toEqual({ from: 2 });
+  test("in the talk's own copy once there is one, however its spaces came", () => {
+    expect(placeOf(sent, [late(1, "agent", "Ready.", -5_000), late(2, "you", "Go on please", -200)])).toEqual({ own: 2 });
+    expect(placeOf(sent, [say(3, "you", "Go on please")])).toEqual({ own: 3 });
+  });
+
+  test("the same words said long before, or by the agent, are not it", () => {
+    expect(placeOf(sent, [late(1, "you", "Go on please", -60_000), late(2, "agent", "Go on please", 10)])).toEqual({ before: 1 });
+  });
+
+  test("nowhere while the talk shows it queued", () => {
+    expect(placeOf(sent, [say(1)], ["Go on please"])).toBeUndefined();
   });
 });
 
@@ -72,7 +93,10 @@ describe("where the reader is left when the talk grows", () => {
     expect(settle({ top: 900, end: 900, marks: marks([1, 0]) }, { top: 900, end: 924, marks: marks([1, 0]) })).toBe(924);
   });
 
-  test("a talk that just arrived opens at its top", () => {
-    expect(settle({ top: 0, end: 0, marks: [] }, { top: 0, end: 700, marks: marks([1, 60]) })).toBe(0);
+  test("a talk that just arrived opens on the start of its last block", () => {
+    const opens = (end: number) => settle({ top: 0, end: 0, marks: [] }, { top: 0, end, marks: marks([1, 0], [2, 600]) });
+    expect(opens(400)).toBe(400);
+    expect(opens(2000)).toBeLessThan(600);
+    expect(opens(2000)).toBeGreaterThan(550);
   });
 });

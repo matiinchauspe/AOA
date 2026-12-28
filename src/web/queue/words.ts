@@ -1,6 +1,7 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { SessionItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
+import type { SentText } from "./kept";
 
 const ARRIVAL = { sent: "answerSent", queued: "answerQueued", returned: "answerReturned", stopped: "answerStopped" } as const;
 
@@ -8,6 +9,14 @@ export function arrivalKey({ state }: SessionItem, sent: NonNullable<SessionItem
   if (sent.state !== "taken") return ARRIVAL[sent.state];
   if (state === "working") return "answerTaken";
   return state === "waiting" ? "answerTakenWaits" : STATE_KEY[state];
+}
+
+/** Its arrival is news only until the agent speaks again, unless it did not arrive. */
+export function besideSent(lang: Lang, sent: SentText, item: SessionItem | undefined, followed: boolean, now: number): string | undefined {
+  if (sent.at === undefined) return t(lang, "answerSending");
+  const arrival = item?.sent?.at === sent.at ? item.sent : undefined;
+  if (followed && arrival?.state !== "returned") return sinceWords(lang, new Date(sent.from).toISOString(), now);
+  return t(lang, item && arrival ? arrivalKey(item, arrival) : "answerSent");
 }
 
 export function sinceWords(lang: Lang, since: string | undefined, now: number): string | undefined {

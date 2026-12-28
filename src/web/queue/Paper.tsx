@@ -5,6 +5,8 @@ interface Props {
   label: string;
   /** A change he made himself, after which the paper stays where it is instead of following the text. */
   turned: unknown;
+  /** When he sent his last message, which he sees wherever he was reading. */
+  sent?: number;
   children: ReactNode;
 }
 
@@ -25,9 +27,14 @@ export class Paper extends Component<Props> {
     return this.paper.current && previous.turned === this.props.turned ? viewOf(this.paper.current) : null;
   }
 
-  override componentDidUpdate(_props: Props, _state: unknown, before: View | null) {
+  override componentDidUpdate(previous: Props, _state: unknown, before: View | null) {
     const paper = this.paper.current;
-    if (!paper || !before) return;
+    if (!paper) return;
+    if (this.props.sent !== undefined && previous.sent !== this.props.sent) {
+      paper.scrollTop = paper.scrollHeight;
+      return;
+    }
+    if (!before) return;
     const top = settle(before, viewOf(paper));
     if (Math.abs(top - paper.scrollTop) >= 1) paper.scrollTop = top;
   }

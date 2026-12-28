@@ -45,7 +45,6 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action }: Prop
   const sent = session?.why === undefined ? session?.sent : undefined;
   const sentAt = sent?.state === "sent" || sent?.state === "queued" ? sent.at : undefined;
   const since = sinceWords(lang, sentAt === undefined ? item.since : new Date(sentAt).toISOString(), now);
-  const question = session?.why !== undefined && !session.question && session.talk?.ok ? session.talk.question : undefined;
   const helper = session?.waitingHelper;
   return (
     <>
@@ -63,11 +62,11 @@ export function OpenThread({ item, who, nameOf, reply, now, lang, action }: Prop
         {action}
       </header>
       {item.kind === "pull" ? (
-        <PullTalk key={item.id} pull={item.pull} name={who.name} now={now} lang={lang} />
+        <PullTalk key={item.id} pull={item.pull} sent={reply.sentOf(item.id)} name={who.name} now={now} lang={lang} />
       ) : item.kind === "run" ? (
         <RunTalk key={item.id} item={item} name={who.name} lang={lang} />
       ) : (
-        <Talk key={item.id} agent={item.id} name={who.name} question={question} asks={session} now={now} lang={lang} />
+        <Talk key={item.id} agent={item.id} name={who.name} item={session} sent={reply.sentOf(item.id)} now={now} lang={lang} />
       )}
       <ReplyBox item={item} reply={reply} lang={lang} />
     </>

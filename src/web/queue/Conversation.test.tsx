@@ -54,7 +54,7 @@ function talkAnswer(params: URLSearchParams): TalkPage {
   const talk = talks[params.get("agent")!] ?? { ok: true, says: [], older: false };
   if (!talk.ok) return talk;
   const after = params.get("after");
-  const first = params.has("whole") ? 0 : after === null ? talk.says.findLastIndex((s) => s.who === "you") : talk.says.findIndex((s) => s.pos > Number(after));
+  const first = params.has("whole") ? 0 : after === null ? Math.max(0, talk.says.findLastIndex((s) => s.who === "you")) : talk.says.findIndex((s) => s.pos > Number(after));
   return { ...talk, says: first === -1 ? [] : talk.says.slice(first), older: first > 0 };
 }
 
@@ -279,7 +279,7 @@ describe("the conversation", () => {
     talks.a = { ok: true, older: false, says: [say(0, "you", html), say(1, "agent", `- ${html}\n\n**${html}**\n\n${html}?`)] };
     await render(<Rail />);
     expect(host.querySelector("img")).toBeNull();
-    expect(paper().textContent!.split(html)).toHaveLength(6);
+    expect(paper().textContent!.split(html)).toHaveLength(5);
   });
 
   test("says when a talk cannot be read, and keeps its agent in front", async () => {
@@ -346,7 +346,7 @@ describe("the whole talk", () => {
 
   test("opens on his last request and the closing message, with the steps between them on one line", async () => {
     await render(<Rail />);
-    inOrder(t("en", "youAsked"), "Document it.", "1 file read", "Documented.");
+    inOrder(t("en", "you"), "Document it.", "1 file read", "Documented.");
     expect(paper().textContent).not.toContain("DEMO_PORT");
   });
 
@@ -381,19 +381,17 @@ describe("the whole talk", () => {
   });
 
   test("steps are not shown where the message before them is hidden", async () => {
-    const says = talked().says.slice(0, 3);
-    talks.a = { ...talked(), says };
+    talks.a = { ...talked(), says: [say(20, "agent", "Looking."), say(30, "agent", "It comes from DEMO_PORT.", { edited: 1 })] };
     await render(<Rail />);
-    inOrder("Read the port.", "It comes from DEMO_PORT.");
+    expect(paper().textContent).toContain("It comes from DEMO_PORT.");
+    expect(paper().textContent).not.toContain("Looking.");
     expect(paper().textContent).not.toContain("1 file edited");
   });
 
-  test("a question that comes later stands with the message that asks it", async () => {
+  test("a permission stands after what the agent said before asking", async () => {
+    answer = { items: [item("a", { why: "prompt", permission: { call: "c1", answerable: true, tool: "Bash", command: "rm -rf dist", details: [] } })], waiting: 1 };
     await render(<Rail />);
-    talks.a = { ...talked(), says: [...talked().says, say(60, "agent", "All set. Ship it?")] };
-    answer = { items: [item("a", { why: "question", asks: true, talk: { ok: true, question: "Ship it?" } })], waiting: 1 };
-    await beat();
-    inOrder("Documented.", "Ship it?", "All set.");
+    inOrder("Document it.", "Documented.", "rm -rf dist");
   });
 });
 
@@ -418,6 +416,55 @@ describe("answering", () => {
     expect(queue.waiting).toBe(2);
     expect(box()!.value).toBe("");
     expect(document.activeElement).toBe(box());
+  });
+
+  test("his message shows at once at the end with its arrival, once when the talk brings it, and the reply lands under it", async () => {
+    talks.a = talked();
+    answer = { items: [item("a")], waiting: 1 };
+    let arrive = (_: Response) => {};
+    onAnswer = () => new Promise((resolve) => (arrive = resolve));
+    await render(<Rail />);
+    await type("Dale");
+    const from = Date.now();
+    await press("Enter", { target: box()! });
+    inOrder("Documented.", t("en", "answerSending"), "Dale");
+    await act(async () => arrive(Response.json({ ok: true, at: 5 })));
+    inOrder("Documented.", t("en", "answerSent"), "Dale");
+    const mine = { ...say(60, "you", "Dale"), at: new Date(from + 5).toISOString() };
+    talks.a = { ...talked(), says: [...talked().says, mine] };
+    answer = { items: [item("a", { ...WORKS, sent: { at: 5, state: "taken" } })], waiting: 0 };
+    await beat();
+    await beat();
+    expect(paper().textContent!.split("Dale")).toHaveLength(2);
+    inOrder("Documented.", t("en", "answerTaken"), "Dale");
+    talks.a = { ...talked(), says: [...talked().says, mine, { ...say(70, "agent", "On it."), at: new Date(from + 9_000).toISOString() }] };
+    await beat();
+    inOrder("Documented.", "Dale", "On it.");
+    expect(paper().textContent).not.toContain(t("en", "answerTaken"));
+  });
+
+  test("the option he picked stays in the talk, which never brings it, over what the agent says next", async () => {
+    const posed = { call: "q1", answerable: true, parts: [{ header: "Oven", question: "Which oven?", many: false, options: [{ label: "Clay" }, { label: "Iron" }] }] };
+    talks.a = talked();
+    answer = { items: [item("a", { why: "prompt", question: posed })], waiting: 1 };
+    await render(<Rail />);
+    await look();
+    await act(async () => host.querySelector<HTMLElement>(".reply-options .btn")!.click());
+    talks.a = { ...talked(), says: [...talked().says, { ...say(60, "agent", "Clay it is."), at: new Date(Date.now() + 50).toISOString() }] };
+    answer = { items: [item("a", WORKS)], waiting: 0 };
+    await beat();
+    inOrder("Documented.", "Clay", "Clay it is.");
+    expect([...paper().querySelectorAll('.say[data-who="you"]')].map((mine) => mine.lastElementChild!.textContent)).toEqual(["Document it.", "Clay"]);
+  });
+
+  test("a message that did not arrive says so beside it, also after a reload", async () => {
+    talks.a = talked();
+    await render(<Rail />);
+    await sendAt(5, "Dale");
+    await comesBack(5);
+    inOrder("Documented.", t("en", "answerReturned"), "Dale");
+    await reload();
+    inOrder("Documented.", t("en", "answerReturned"), "Dale");
   });
 
   test("the thread he answered stays though it left the queue before the server answered him", async () => {
@@ -903,6 +950,17 @@ describe("an action Tenaza holds", () => {
     expect(answers).toEqual([]);
   });
 
+  test("a rejection with a message stays in front, with the message in the talk", async () => {
+    await render(<Rail />);
+    const held = queue.front!;
+    await type("Not that folder");
+    answer = { items: [item("next"), { ...held, state: "working", why: undefined, hold: undefined } as SessionItem], waiting: 1 };
+    await press("Enter", { target: box()! });
+    expect(holds).toEqual([expect.objectContaining({ answer: "reject", text: "Not that folder" })]);
+    expect(front()).toBe(held.id);
+    inOrder(t("en", "answerSent"), "Not that folder");
+  });
+
   test("says when nothing tells what the action carries", async () => {
     answer = { items: [held("a", { hold: { id: "h", tool: "mcp__linear__save", details: [], detailsUnknown: true } })], waiting: 1 };
     await render(<Rail />);
@@ -1080,6 +1138,7 @@ describe("a pull request in the queue", () => {
     expect(answers).toEqual([]);
     expect([front(), queue.waiting, queue.items.length]).toEqual(["pull:forja#7", 1, 1]);
     expect(host.querySelector(".queue-head p")!.textContent).toContain(t("en", "notWaiting"));
+    inOrder(t("en", "pullRequest"), t("en", "answerSent"), "Dale");
     await press("j");
     expect(front()).toBe("b");
     await press("k");
