@@ -29,7 +29,6 @@ interface Props {
   color?: string;
   stateOf(apprentice: Apprentice): SessionState;
   apprentices: Apprentice[];
-  openApprentice?: string;
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
   onCreate: BeginWindow;
@@ -384,7 +383,6 @@ function ApprenticeRow({
   apprentice,
   among,
   state,
-  open,
   color,
   lang,
   onSelect,
@@ -392,7 +390,6 @@ function ApprenticeRow({
   apprentice: Apprentice;
   among: readonly Apprentice[];
   state: SessionState;
-  open: boolean;
   color?: string;
   lang: Lang;
   onSelect(apprentice: Apprentice): void;
@@ -402,7 +399,7 @@ function ApprenticeRow({
   const datum = [datumOf(apprentice, state, words, new Date()), startedOf(apprentice, words)].filter((part) => part !== undefined).join(" · ");
   return (
     <li>
-      <button className="wp-apprentice" data-state={state} aria-current={open || undefined} onClick={() => onSelect(apprentice)}>
+      <button className="wp-apprentice" data-state={state} onClick={() => onSelect(apprentice)}>
         <span className="wp-avatar" style={{ background: color ?? "#8a8178" }} aria-hidden="true">
           {initialsOf(apprentice, name)}
         </span>
@@ -419,7 +416,6 @@ function ApprenticeRow({
 function Panel({
   payload,
   apprentices,
-  openApprentice,
   color,
   lang,
   stateOf,
@@ -498,7 +494,6 @@ function Panel({
                 apprentice={apprentice}
                 among={agents}
                 state={stateOf(apprentice)}
-                open={apprentice.id === openApprentice}
                 color={color}
                 lang={lang}
                 onSelect={onSelectApprentice}
@@ -560,7 +555,6 @@ export function WorkshopPanel({
   color,
   stateOf,
   apprentices,
-  openApprentice,
   lang,
   onSelectApprentice,
   onCreate,
@@ -618,7 +612,6 @@ export function WorkshopPanel({
         <Panel
           payload={state.payload}
           apprentices={apprentices}
-          openApprentice={openApprentice}
           color={color}
           lang={lang}
           stateOf={stateOf}

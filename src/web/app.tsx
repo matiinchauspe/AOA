@@ -5,7 +5,7 @@ import { loadMuted, saveMuted } from "../model/alerts";
 import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
-import type { QueueItem } from "../model/queue";
+import { ownerOf, type QueueItem } from "../model/queue";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
@@ -23,6 +23,7 @@ import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
 import { Conversation } from "./queue/Conversation";
+import type { Absent } from "./queue/Awaited";
 import type { Who } from "./queue/OpenThread";
 import { Numbers } from "./queue/Numbers";
 import { RailTabs } from "./queue/RailTabs";
@@ -46,7 +47,7 @@ import { AllThreads } from "./threads/AllThreads";
 import { usePlates } from "./usePlates";
 import { useSelection } from "./useSelection";
 import { escapeStep } from "./escape";
-import { cycleTarget, selectionOf, type Counter } from "./cycle";
+import { cycleTarget, type Counter } from "./cycle";
 import { useVillage } from "./useVillage";
 
 /** Stalled is a matter of silence, which no board frame announces, so the bar re-reads the clock. */
@@ -121,13 +122,6 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
-  /** The apprentice's own panel replaces whichever was open, so the two never show different workshops. */
-  const openApprentice = (apprentice: Apprentice) => {
-    const next = selectionOf(apprentice);
-    select(next, fromForge && next?.project === selection?.project ? "forge" : undefined);
-    void terminal.select(apprentice, village ? labelOf(apprentice, village) : apprentice.id, village?.apprentices ?? []);
-    setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
-  };
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
   const workshopOf = (item: QueueItem) => {
     if (item.kind !== "session") return item.project;
@@ -137,7 +131,8 @@ export function App() {
   const showConversation = (id?: string) => {
     terminal.close();
     choice.select(undefined);
-    queue.show(id);
+    const agent = agentOf(id);
+    queue.show(id, agent && ownerOf(agent, new Map(village!.apprentices.map((a) => [a.id, a]))).id);
   };
   const openConversation = (apprentice: Apprentice) => showConversation(apprentice.id);
   const toggleFull = () => {
@@ -168,7 +163,7 @@ export function App() {
     },
     toggleFull,
   });
-  const frontId = queue.open && village !== undefined && terminal.open === undefined ? queue.front?.id : undefined;
+  const frontId = queue.open && village !== undefined && terminal.open === undefined ? (queue.absent ?? queue.front?.id) : undefined;
   useEffect(() => {
     const project = queue.front && workshopOf(queue.front);
     if (frontId === undefined || (project === undefined && agentOf(frontId) === undefined)) return;
@@ -248,7 +243,7 @@ export function App() {
   }
   const waitingAt = village ? waitingByProject(village, new Date(now)) : new Map<string, number>();
   const openAgent = agentOf(terminal.open?.apprenticeId);
-  const frontAgent = conversationShown ? agentOf(queue.front?.id) : undefined;
+  const frontAgent = conversationShown ? agentOf(queue.absent ?? queue.front?.id) : undefined;
   const railWorkshop = village?.workshops.find((w) => w.project === (openAgent === undefined ? terminal.open?.project : openAgent.place === "workshop" ? openAgent.project : undefined));
   const colorNamed = (name: string) => {
     const workshop = village?.workshops.find((w) => w.name === name);
@@ -261,6 +256,21 @@ export function App() {
     const { project, deduced } = queue.homes[item.id] ?? {};
     return { name, workshop: project ?? t(lang, "noProject"), color: project && colorNamed(project), ...(deduced && { deduced }) };
   };
+  const whoWaited = (agent: Apprentice): Who => {
+    const workshop = agent.place === "workshop" ? village?.workshops.find((w) => w.project === agent.project) : undefined;
+    return { name: nameOf(agent, village?.apprentices ?? []), workshop: workshop?.name ?? t(lang, "noProject"), color: workshop && colorOf(workshop) };
+  };
+  const awaited = agentOf(queue.absent);
+  // Whoever is gone took with it everything that named it.
+  const lastShown = useRef<Absent & { id: string }>(undefined);
+  if (awaited) lastShown.current = { id: awaited.id, who: whoWaited(awaited), why: "ended" };
+  else if (queue.front && (queue.front.kind !== "session" || agentOf(queue.front.id)))
+    lastShown.current = { id: queue.front.id, who: whoOf(queue.front), why: queue.front.kind === "session" ? "ended" : "left" };
+  const absentOf = (id: string): Absent => {
+    if (awaited) return { who: whoWaited(awaited), why: "loading" };
+    return lastShown.current?.id === id ? lastShown.current : { who: { name: nameFor(id), workshop: t(lang, "noProject") }, why: "ended" };
+  };
+  const absent = queue.absent === undefined ? undefined : absentOf(queue.absent);
   const nameOfId = (id: string) => nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
   const numbers = queue.ready && (
@@ -270,10 +280,7 @@ export function App() {
       current={queue.front?.id}
       whoOf={whoOf}
       lang={lang}
-      onOpen={(id) => {
-        terminal.close();
-        queue.go(id);
-      }}
+      onOpen={showConversation}
       onForgotten={showConversation}
     />
   );
@@ -416,6 +423,7 @@ export function App() {
             projects={queue.projects}
             chosen={queue.chosen}
             front={queue.front}
+            absent={absent}
             followed={queue.followed}
             whoOf={whoOf}
             nameOf={nameOfId}
@@ -452,9 +460,8 @@ export function App() {
                   color={selected ? colorOf(selected) : undefined}
                   stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
                   apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
-                  openApprentice={terminal.open?.apprenticeId}
                   lang={lang}
-                  onSelectApprentice={openApprentice}
+                  onSelectApprentice={openConversation}
                   onCreate={terminal.begin}
                   training={selection.project === undefined ? undefined : training}
                   onBack={fromForge ? openForge : undefined}
@@ -469,13 +476,14 @@ export function App() {
                 <Conversation
                   ready={queue.ready}
                   front={queue.front}
+                  absent={absent}
                   followed={queue.followed}
                   whoOf={whoOf}
                   nameOf={nameOfId}
                   reply={reply}
                   now={now}
                   lang={lang}
-                  onShow={queue.show}
+                  onShow={showConversation}
                 />
               </div>
             )}
@@ -494,10 +502,7 @@ export function App() {
                   current={terminal.open.apprenticeId}
                   lang={lang}
                   back={panelOpen ? { to: panelTitle, go: terminal.close } : undefined}
-                  onSelect={(id) => {
-                    const next = village?.apprentices.find((a) => a.id === id);
-                    if (next) (queue.open ? showTerminal : openApprentice)(next);
-                  }}
+                  onSelect={showConversation}
                   onClose={openAgent ? undefined : closeRail}
                 />
                 {"window" in terminal.open ? (

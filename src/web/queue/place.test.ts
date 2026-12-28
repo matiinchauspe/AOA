@@ -14,7 +14,11 @@ describe("frontOf", () => {
   test("one that left the queue gives its place to the first, unless he picked it to look at", () => {
     expect(frontOf(items, { id: "busy" })?.id).toBe("a");
     expect(frontOf(items, { id: "busy", picked: true })?.id).toBe("busy");
-    expect(frontOf(items, { id: "gone", picked: true })?.id).toBe("a");
+    expect(frontOf(items, { id: "gone" })?.id).toBe("a");
+  });
+
+  test("nobody takes the place of one he picked that is not there", () => {
+    expect(frontOf(items, { id: "gone", picked: true })).toBeUndefined();
   });
 
   test("one forgotten is shown only when he picks it, and is no step of the queue", () => {
@@ -27,6 +31,7 @@ describe("frontOf", () => {
 
   test("a subagent is looked at through its parent", () => {
     expect(frontOf(items, { id: "helper", picked: true })?.id).toBe("busy");
+    expect(frontOf(items, { id: "ended helper", owner: "busy", picked: true })?.id).toBe("busy");
   });
 
   test("is nothing when nobody waits", () => {

@@ -3,13 +3,16 @@ import { isQueued, type QueueItem } from "../../model/queue";
 export interface Place {
   id?: string;
   picked?: boolean;
+  /** Whose thread shows a subagent's work, kept because the subagent ends first. */
+  owner?: string;
 }
 
 export const inQueue = (items: readonly QueueItem[]) => items.filter(isQueued);
 
-export function frontOf(items: readonly QueueItem[], { id, picked = false }: Place): QueueItem | undefined {
-  const chosen = id === undefined ? undefined : items.find((item) => item.id === id || (item.kind === "session" && item.helpers.includes(id)));
+export function frontOf(items: readonly QueueItem[], { id, picked = false, owner }: Place): QueueItem | undefined {
+  const chosen = id === undefined ? undefined : items.find((item) => item.id === id || item.id === owner || (item.kind === "session" && item.helpers.includes(id)));
   if (chosen && (picked || isQueued(chosen))) return chosen;
+  if (picked) return undefined;
   return inQueue(items)[0];
 }
 

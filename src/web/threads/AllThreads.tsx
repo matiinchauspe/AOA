@@ -3,6 +3,7 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { projectRows, threadGroups, type Chosen, type HomedQueue, type ThreadGroup } from "../../model/threads";
 import { Answered } from "../queue/Answered";
+import { Awaited, type Absent } from "../queue/Awaited";
 import { OpenThread, statusOf, type Who } from "../queue/OpenThread";
 import type { Reply } from "../queue/useReply";
 import { plain, sinceWords, titleOf } from "../queue/words";
@@ -12,6 +13,7 @@ import "./threads.css";
 interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   chosen?: Chosen;
   front?: QueueItem;
+  absent?: Absent;
   followed?: SessionItem;
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
@@ -37,7 +39,7 @@ function snippetOf(item: QueueItem, name: string, title: string, lang: Lang): st
   return title === name ? said : `${name}: ${said}`;
 }
 
-export function AllThreads({ items, homes, projects, chosen, front, followed, whoOf, nameOf, colorOf, reply, now, lang, onChoose, onShow, onBack }: Props) {
+export function AllThreads({ items, homes, projects, chosen, front, absent, followed, whoOf, nameOf, colorOf, reply, now, lang, onChoose, onShow, onBack }: Props) {
   const [unfolded, setUnfolded] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -117,7 +119,9 @@ export function AllThreads({ items, homes, projects, chosen, front, followed, wh
       </div>
       <div className="threads-open queue">
         {followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />}
-        {front ? (
+        {absent ? (
+          <Awaited {...absent} lang={lang} />
+        ) : front ? (
           <OpenThread
             item={front}
             who={whoOf(front)}

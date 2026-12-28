@@ -418,7 +418,6 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 }
 .wp-apprentice:hover { border-color: #5a4535; background: #2a2019; }
 .wp-apprentice[data-state="waiting"] { border-color: #7a2f27; background: #3a1d17; }
-.wp-apprentice[aria-current="true"] { border-color: var(--gold-deep); box-shadow: inset 4px 0 0 var(--gold); }
 .fp-hint { margin-bottom: 10px; }
 .fp-station[data-marked="true"] { border-color: #5a4535; }
 .fp-mark { padding: 2px 8px; border-radius: 999px; font: 700 11px system-ui, sans-serif; white-space: nowrap; }

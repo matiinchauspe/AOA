@@ -69,6 +69,9 @@
 .say[data-who="you"] { background: #33261b; border-radius: 10px; padding: 10px 13px; }
 .say[data-who="you"] header b { color: var(--gold); }
 .talk-note { margin: 0; color: var(--mute); }
+/* A talk that comes at once would only make it blink. */
+.talk-loading { animation: talk-loading 0s 0.2s both; }
+@keyframes talk-loading { from { visibility: hidden; } }
 
 .talk-text { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .talk-text > * { margin: 0 0 9px; }

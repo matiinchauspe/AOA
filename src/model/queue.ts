@@ -129,7 +129,7 @@ const startOf = (since: string | undefined) => {
   return Number.isNaN(at) ? Number.POSITIVE_INFINITY : at;
 };
 
-function ownerOf(session: BoardSession, live: ReadonlyMap<string, BoardSession>): BoardSession {
+export function ownerOf<T extends Pick<BoardSession, "id" | "parentId">>(session: T, live: ReadonlyMap<string, T>): T {
   let owner = session;
   const seen = new Set([owner.id]);
   while (owner.parentId !== undefined && live.has(owner.parentId) && !seen.has(owner.parentId)) {

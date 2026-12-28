@@ -18,7 +18,7 @@ export function useQueue(village: Village | undefined) {
   const asked = useRef(0);
   const shown = useRef(0);
   const up = village !== undefined;
-  const picked = place.picked ? place.id : undefined;
+  const picked = place.picked ? (place.owner ?? place.id) : undefined;
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
@@ -49,7 +49,8 @@ export function useQueue(village: Village | undefined) {
   const kept = aside && picked === aside.item.id && !items.some(({ id }) => id === picked) ? aside : undefined;
   const homes = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }) };
   const shownItems = inProject(items, homes, chosen);
-  const front = (kept && inProject([kept.item], homes, chosen)[0]) ?? frontOf(shownItems, place) ?? (chosen && shownItems[0]);
+  const absent = !kept && frontOf(items, place) === undefined ? picked : undefined;
+  const front = (kept && inProject([kept.item], homes, chosen)[0]) ?? frontOf(shownItems, place) ?? (absent === undefined && chosen ? shownItems[0] : undefined);
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
@@ -82,9 +83,11 @@ export function useQueue(village: Village | undefined) {
     queue: inQueue(items),
     forgotten: items.filter((item) => item.forgotten),
     front,
+    /** The one he picked, when it is not among the items: it has not loaded, or it is gone. */
+    absent,
     followed,
     /** For a subagent this is not the item in front. */
-    picked,
+    picked: place.picked ? place.id : undefined,
     open,
     full: open && full,
     chosen,
@@ -100,12 +103,11 @@ export function useQueue(village: Village | undefined) {
       const first = threads.flatMap((group) => group.threads)[0] ?? threads[0]?.forgotten[0];
       if (first && !(front && inProject([front], homes, next).length > 0)) setPlace({ id: first.id, picked: true });
     },
-    show(id?: string) {
+    show(id?: string, owner?: string) {
       setOpen(true);
-      if (id !== undefined && !shownItems.some((item) => item.id === id)) setChosen(undefined);
-      if (id !== undefined) setPlace({ id, picked: true });
+      if (id !== undefined && !shownItems.some((item) => item.id === (owner ?? id))) setChosen(undefined);
+      if (id !== undefined) setPlace({ id, picked: true, owner });
     },
-    go: (id: string) => setPlace({ id }),
     close() {
       closeFull();
       setOpen(false);

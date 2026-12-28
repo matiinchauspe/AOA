@@ -1,6 +1,7 @@
 import { t, type Lang } from "../../i18n";
 import type { QueueItem, SessionItem } from "../../model/queue";
 import { Answered } from "./Answered";
+import { Awaited, type Absent } from "./Awaited";
 import { OpenThread, type Who } from "./OpenThread";
 import type { Reply } from "./useReply";
 import "./queue.css";
@@ -9,6 +10,7 @@ interface Props {
   /** False until the first answer, when an empty queue would say nobody waits before anyone looked. */
   ready: boolean;
   front?: QueueItem;
+  absent?: Absent;
   followed?: SessionItem;
   whoOf(item: QueueItem): Who;
   nameOf(id: string): string;
@@ -18,8 +20,15 @@ interface Props {
   onShow(id: string): void;
 }
 
-export function Conversation({ ready, front, followed, whoOf, nameOf, reply, now, lang, onShow }: Props) {
+export function Conversation({ ready, front, absent, followed, whoOf, nameOf, reply, now, lang, onShow }: Props) {
   const answered = followed && followed.id !== front?.id && <Answered item={followed} who={whoOf(followed)} lang={lang} onShow={onShow} />;
+  if (absent)
+    return (
+      <section className="queue" aria-label={t(lang, "conversation")}>
+        {answered}
+        <Awaited {...absent} lang={lang} />
+      </section>
+    );
   if (!front)
     return ready ? (
       <div className="queue-free">

@@ -66,6 +66,8 @@ let answer: Queue & Partial<HomedQueue>;
 let asked: string[];
 let talks: Record<string, TalkPage>;
 let beats: (() => void)[];
+let alive: Set<string>;
+let late: Promise<void> | undefined;
 let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
 let answers: object[];
@@ -104,6 +106,7 @@ beforeAll(async () => {
         return onAnswer();
       }
       asked.push(url);
+      await late;
       return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : answer);
     },
     setInterval: (beat: () => void) => beats.push(beat),
@@ -131,6 +134,8 @@ beforeEach(async () => {
   onAnswer = () => Response.json({ ok: true });
   talks = {};
   beats = [];
+  alive = new Set();
+  late = undefined;
   answer = { items: [item("a"), item("b"), item("c")], waiting: 3 };
   const { createRoot } = await import("react-dom/client");
   dom.sessionStorage.clear();
@@ -150,11 +155,13 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
   queue = modules.useQueue(village);
   reply = modules.useReply(queue);
   modules.useQueueKeys(true, queue.open, { ...queue, reply: () => reply.box.current?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
+  const absent = queue.absent === undefined ? undefined : { who: { name: queue.absent, workshop: "forja" }, why: alive.has(queue.absent) ? ("loading" as const) : ("ended" as const) };
   const whoOf = ({ id }: QueueItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", deduced: queue.homes[id]?.deduced });
   if (queue.full)
     return (
       <modules.AllThreads
         {...queue}
+        absent={absent}
         whoOf={whoOf}
         nameOf={(id) => id}
         colorOf={() => undefined}
@@ -169,10 +176,11 @@ function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: La
   return (
     <>
       <modules.RailTabs tab="conversation" waiting={queue.waiting} lang={lang} onClose={queue.close} />
-      <modules.Numbers queue={queue.queue} forgotten={queue.forgotten} current={queue.front?.id} whoOf={whoOf} lang={lang} onOpen={queue.go} onForgotten={queue.show} />
+      <modules.Numbers queue={queue.queue} forgotten={queue.forgotten} current={queue.front?.id} whoOf={whoOf} lang={lang} onOpen={queue.show} onForgotten={queue.show} />
       <modules.Conversation
         ready={queue.ready}
         front={queue.front}
+        absent={absent}
         followed={queue.followed}
         whoOf={whoOf}
         nameOf={(id) => id}
@@ -338,6 +346,91 @@ const inOrder = (...parts: string[]) => {
   expect(places).not.toContain(-1);
   expect(places).toEqual(places.toSorted((a, b) => a - b));
 };
+
+describe("an agent picked before it loads", () => {
+  let arrive: () => void;
+  const hold = () => (late = new Promise((ok) => (arrive = ok)));
+  const text = () => host.querySelector(".queue")?.textContent ?? "";
+  const pick = (id: string, owner?: string) => act(async () => queue.show(id, owner));
+
+  for (const lang of ["en", "es"] as const)
+    test(`shows its name, that it is loading and no box in ${lang}, until its thread comes`, async () => {
+      await render(<Rail lang={lang} />);
+      alive.add("new");
+      hold();
+      await pick("new");
+      expect(host.querySelector(".queue-head h2")!.textContent).toBe("new");
+      expect(text()).toContain(t(lang, "loading"));
+      expect(host.querySelector("textarea")).toBeNull();
+      expect(host.querySelector(".queue-paper")).toBeNull();
+
+      await press("x");
+      await press("Enter");
+      expect(answers).toEqual([]);
+      expect(["a", "b", "c"].map((id) => reply.draftOf(id))).toEqual(["", "", ""]);
+
+      answer = { items: [...answer.items, item("new", { state: "working", why: undefined })], waiting: 3 };
+      await act(async () => arrive());
+      expect(front()).toBe("new");
+      expect(host.querySelector("textarea")).not.toBeNull();
+    });
+
+  test("the late answer to the one before does not take its place", async () => {
+    await render(<Rail />);
+    alive.add("new");
+    talks.b = { ok: true, says: [say(1, "you", "b asked"), say(2, "agent", "b said")], older: false };
+    hold();
+    await pick("b");
+    await pick("new");
+    await act(async () => arrive());
+    expect(text()).not.toContain("b said");
+    expect(host.querySelector(".queue-head h2")!.textContent).toBe("new");
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`says in ${lang} that it ended before it loaded`, async () => {
+      await render(<Rail lang={lang} />);
+      alive.add("new");
+      hold();
+      await pick("new");
+      alive.delete("new");
+      await act(async () => arrive());
+      expect(host.querySelector(".queue-head h2")!.textContent).toBe("new");
+      expect(text()).toContain(t(lang, "agentEnded"));
+      expect(host.querySelector("textarea")).toBeNull();
+    });
+
+  test("shows it in the full view too, in place of another's thread", async () => {
+    await render(<Rail />);
+    await press("v");
+    alive.add("new");
+    await pick("new");
+    expect(host.querySelector(".threads-open h2")!.textContent).toBe("new");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  test("a subagent that ends leaves its parent's thread where it was", async () => {
+    answer = { items: [item("a"), item("busy", { state: "working", helpers: ["helper"] })], waiting: 1 };
+    await render(<Rail />);
+    await pick("helper", "busy");
+    expect(front()).toBe("busy");
+    answer = { items: [item("a"), item("busy", { state: "working" })], waiting: 1 };
+    await act(async () => beats.forEach((beat) => beat()));
+    expect(front()).toBe("busy");
+  });
+
+  test("says that its talk is loading until it comes", async () => {
+    talks.b = { ok: true, says: [say(1, "you", "b asked"), say(2, "agent", "b said")], older: false };
+    await render(<Rail />);
+    hold();
+    await pick("b");
+    expect(front()).toBe("b");
+    expect(text()).toContain(t("en", "loading"));
+    await act(async () => arrive());
+    expect(text()).toContain("b said");
+    expect(text()).not.toContain(t("en", "loading"));
+  });
+});
 
 describe("the whole talk", () => {
   beforeEach(() => {
@@ -651,7 +744,7 @@ describe("answering", () => {
     await press("Enter", { target: box()! });
     await press("Enter", { target: box()! });
     expect(answers).toHaveLength(1);
-    await act(async () => queue.go("c"));
+    await act(async () => queue.show("c"));
     await act(async () => arrive(Response.json({ ok: true })));
     expect(front()).toBe("c");
   });
@@ -712,7 +805,7 @@ describe("answering", () => {
     await render(<Rail />);
     await sendAt(5, "Dale");
     await comesBack(5);
-    await act(async () => queue.go("a"));
+    await act(async () => queue.show("a"));
     await type("");
     await beat();
     expect(box()!.value).toBe("");
@@ -729,7 +822,7 @@ describe("answering", () => {
     await look();
     await click("quickGoOn");
     await comesBack(5);
-    await act(async () => queue.go("a"));
+    await act(async () => queue.show("a"));
     expect(box()!.value).toBe(`${t("en", "quickGoOn")}\nhalf a thought`);
   });
 
@@ -737,10 +830,10 @@ describe("answering", () => {
     await render(<Rail />);
     await sendAt(5, "Dale");
     await comesBack(5);
-    await act(async () => queue.go("a"));
+    await act(async () => queue.show("a"));
     await sendAt(9, "Dale");
     await comesBack(5);
-    await act(async () => queue.go("a"));
+    await act(async () => queue.show("a"));
     expect(box()!.value).toBe("");
     await comesBack(9);
     expect(box()!.value).toBe("Dale");
@@ -819,7 +912,7 @@ describe("answering", () => {
     answer = { items: cases.map(([more], i) => item(`${i}`, more)), waiting: cases.length };
     await render(<Rail />);
     for (const [i, [, notice]] of cases.entries()) {
-      await act(async () => queue.go(`${i}`));
+      await act(async () => queue.show(`${i}`));
       expect(host.textContent).toContain(t("en", notice));
       expect(box()).toBeNull();
       expect(queue.waiting).toBe(cases.length);
@@ -908,7 +1001,7 @@ describe("a permission", () => {
     answer = { items: [asks("a", { runs: "outside", ...unanswerable }), asks("b", unanswerable)], waiting: 2 };
     await render(<Rail />);
     for (const [id, notice] of [["a", "answerOutside"], ["b", "answerInTerminal"]] as const) {
-      await act(async () => queue.go(id));
+      await act(async () => queue.show(id));
       expect(host.querySelector(".request pre")!.textContent).toBe(COMMAND);
       expect(host.textContent).toContain(t("en", notice));
       expect([button("approveOnce"), button("reject"), box()]).toEqual([undefined, undefined, null]);
@@ -1104,7 +1197,7 @@ describe("a question with options", () => {
     answer = { items: [poses("a", { question }), poses("b", { question, runs: "outside" })], waiting: 2 };
     await render(<Rail />);
     for (const [id, notice] of [["a", "questionInTerminal"], ["b", "answerOutside"]] as const) {
-      await act(async () => queue.go(id));
+      await act(async () => queue.show(id));
       expect(host.querySelector(".posed")!.textContent).toBe(`${GATE.question}GreenLike the hedge.Ñandú blueAnd when?SpringMild.`);
       expect(host.textContent).toContain(t("en", notice));
       expect([options().length, box()]).toEqual([0, null]);
@@ -1202,7 +1295,7 @@ describe("a pull request in the queue", () => {
     expect(orders).toEqual([]);
     await click("confirmMerge");
     expect(orders).toEqual([{ project: "forja", number: 7, action: "merge" }]);
-    await act(async () => queue.go("pull:forja#7"));
+    await act(async () => queue.show("pull:forja#7"));
     await look();
     await click("sendToFragua");
     expect(orders.at(-1)).toEqual({ project: "forja", number: 7, action: "fragua" });

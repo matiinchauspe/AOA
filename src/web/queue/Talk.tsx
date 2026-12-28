@@ -113,6 +113,11 @@ export function Talk({ agent, name, item, sent, now, lang }: Props) {
           </Fragment>
         );
       })}
+      {!thread && !failed && (
+        <p className="talk-note talk-loading" role="status">
+          {t(lang, "loading")}
+        </p>
+      )}
       {thread && !place && !shown.some((say) => say.who === "agent") && <p className="talk-note">{t(lang, "talkSilent")}</p>}
       {work && <StepLine steps={work} lang={lang} />}
       {atEnd && askedAfter && mine}
