@@ -857,7 +857,7 @@ describe("a question with options", () => {
     const question = { call: "q", parts, answerable: false };
     answer = { items: [poses("a", { question }), poses("b", { question, runs: "outside" })], waiting: 2 };
     await render(<Rail />);
-    for (const [id, notice] of [["a", "answerInTerminal"], ["b", "answerOutside"]] as const) {
+    for (const [id, notice] of [["a", "questionInTerminal"], ["b", "answerOutside"]] as const) {
       await act(async () => queue.go(id));
       expect(host.querySelector(".posed")!.textContent).toBe(`${GATE.question}GreenLike the hedge.Ñandú blueAnd when?SpringMild.`);
       expect(host.textContent).toContain(t("en", notice));

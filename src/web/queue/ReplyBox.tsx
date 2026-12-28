@@ -20,7 +20,7 @@ const WORDS = {
 
 export function ReplyBox({ item, reply, lang }: { item: QueueItem; reply: Reply; lang: Lang }) {
   const [ticked, setTicked] = useState<{ call?: string; picks: readonly number[] }>({ picks: [] });
-  if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, ELSEWHERE[item.runs])}</p>;
+  if (item.kind === "session" && !takesText(item)) return <p className="reply reply-elsewhere">{t(lang, item.runs === "here" && item.question ? "questionInTerminal" : ELSEWHERE[item.runs])}</p>;
   const text = reply.draftOf(item.id);
   const sending = reply.sendingOf(item.id);
   const busy = sending === "sending";

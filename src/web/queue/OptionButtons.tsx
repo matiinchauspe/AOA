@@ -21,7 +21,7 @@ export function OptionButtons({ part: { many, options }, picks, busy, lang, onPi
         {options.map(({ label, description }, i) => (
           <button
             key={i}
-            className="btn"
+            className={!many || picks.includes(i + 1) ? "btn btn-gold" : "btn"}
             disabled={busy || !seen}
             {...(many && { "aria-pressed": picks.includes(i + 1) })}
             onClick={() => (many ? onPick(toggled(i + 1)) : onSend([i + 1]))}
