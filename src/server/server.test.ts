@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
@@ -719,7 +719,17 @@ describe("work he asks for in his own words", () => {
       return seen;
     };
     let seen = await queue();
-    return { root, opened, closed, ask, queue, live, base };
+    const idea = async (body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const response = await fetch(`${base}/api/idea`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ action: "note", project: "telar", text: TEXT, ...body }) });
+      return { status: response.status, body: (await response.json().catch(() => ({}))) as { id?: string; error?: string } };
+    };
+    const ideas = join(root, ".yun", "ideas");
+    const file = (project = "telar") => readFileSync(join(ideas, `${project}.md`), "utf8");
+    const byHand = (text: string, project = "telar") => {
+      mkdirSync(ideas, { recursive: true });
+      writeFileSync(join(ideas, `${project}.md`), text);
+    };
+    return { root, opened, closed, ask, queue, live, base, idea, ideas, file, byHand };
   }
 
   test("opens an agent with his words in a project whose workshop does not stand, and takes none of its tickets", async () => {
@@ -801,6 +811,99 @@ describe("work he asks for in his own words", () => {
     const { items, became } = await queue();
     expect(items).toEqual([]);
     expect(became).toEqual({ "new:o1": { closed: true } });
+  });
+
+  describe("ideas", () => {
+    const today = new Date().toLocaleDateString("sv");
+    const SHELL = 'un "timer" con \'comillas\', $(touch pwned) `touch pwned` $HOME\n\n- y una lista';
+
+    test("one is noted in its project's file, whole, and shows in its channel outside the number", async () => {
+      const { root, file, idea, queue } = await asking();
+      const { status, body } = await idea({ text: `  ${SHELL}\n` });
+      expect(status).toBe(200);
+      expect(file()).toBe(`# Ideas: telar\n\n- ${today} · open · ${SHELL.replace("\n\n- y", "\n\n  - y")}\n`);
+      const { items, homes, waiting } = await queue();
+      expect(items).toMatchObject([{ kind: "idea", id: body.id, project: "telar", state: "stalled", at: today, text: SHELL }]);
+      expect(homes[body.id!]).toEqual({ project: "telar" });
+      expect(waiting).toBe(0);
+      expect(readdirSync(root).sort()).toEqual([".yun", "repos"]);
+      expect(readdirSync(join(root, ".yun", "ideas"))).toEqual(["telar.md"]);
+    });
+
+    test("one written by hand is there too, and what was changed since it was read stays", async () => {
+      const { byHand, file, idea, queue } = await asking();
+      byHand("Mis ideas\n\n- que hable\n- 2026-12-01 · taken · ya está\n- 2026-12-02 · discarded · no va\n\nFin.\n");
+      const [one] = (await queue()).items;
+      expect(one).toMatchObject({ kind: "idea", text: "que hable" });
+      byHand(`Otra nota\n\n${file()}`);
+      expect((await idea({ action: "discard", id: one!.id })).status).toBe(200);
+      expect(file()).toBe("Otra nota\n\nMis ideas\n\n- discarded · que hable\n- 2026-12-01 · taken · ya está\n- 2026-12-02 · discarded · no va\n\nFin.\n");
+      expect((await queue()).items).toEqual([]);
+    });
+
+    test("undoing takes out only that one, and not once it is no longer the open one he saw", async () => {
+      const { byHand, file, idea } = await asking();
+      byHand("Notas.\n");
+      const { id } = (await idea({})).body;
+      expect((await idea({ action: "undo", id })).status).toBe(200);
+      expect(file()).toBe("Notas.\n\n");
+      expect(await idea({ action: "undo", id })).toEqual({ status: 409, body: { error: "changed" } });
+      const again = (await idea({})).body.id;
+      await idea({ action: "discard", id: again });
+      expect((await idea({ action: "undo", id: again })).status).toBe(409);
+      expect(file()).toContain("· discarded ·");
+    });
+
+    test("a project the channels do not have, a foreign origin and an order with nothing in it write nothing", async () => {
+      const { root, idea, base } = await asking();
+      for (const project of ["nowhere", "../telar", "../../telar", "telar/../horno", "telar\0", "TELAR", ".", ""]) expect((await idea({ project })).status).toBe(404);
+      expect((await idea({}, { origin: "http://evil.example" })).status).toBe(403);
+      for (const wrong of [{ text: " \n" }, { text: 7 }, { project: 7 }, { action: "burn" }, { action: "undo" }, { action: "discard", id: 7 }]) expect((await idea(wrong)).status).toBe(400);
+      expect((await fetch(`${base}/api/idea`)).status).toBe(405);
+      expect(existsSync(join(root, ".yun", "ideas"))).toBe(false);
+    });
+
+    test("a project whose name is a path has no file", async () => {
+      const { root, idea, live } = await asking();
+      await live([{ id: "a", project: ".." }]);
+      expect((await idea({ project: ".." })).status).toBe(404);
+      expect(existsSync(join(root, ".yun", "ideas"))).toBe(false);
+    });
+
+    test("starting one takes it whole to an agent that thinks it through, and marks it once the agent has a session", async () => {
+      const { root, opened, file, idea, ask, queue, live } = await asking();
+      const { id } = (await idea({ text: SHELL })).body;
+      expect(await ask({ project: "telar", text: SHELL, think: true, idea: id })).toMatchObject({ status: 200 });
+      expect(opened[0]!.command![1]).toEndWith(`\n\n${SHELL}`);
+      expect(opened[0]!.command![1]).toContain("build nothing until they tell you to");
+      expect(file()).toContain("· open ·");
+      expect((await queue()).items.map(({ kind }) => kind)).toEqual(["session"]);
+      expect(await ask({ project: "telar", text: SHELL, think: true, idea: id })).toEqual({ status: 409, body: { error: "changed" } });
+      await live([{ id: "s", project: root, tmux: pane(1) }]);
+      expect(file()).toContain("· taken ·");
+      expect(opened).toHaveLength(1);
+    });
+
+    test("one whose agent does not open stays open", async () => {
+      const long = await asking({ refuse: new CommandTooLong("command too long") });
+      const { id } = (await long.idea({})).body;
+      expect(await long.ask({ project: "telar", think: true, idea: id })).toEqual({ status: 413, body: { error: "long" } });
+      expect(long.file()).toContain("· open ·");
+      const { ask, closed, idea, queue, file } = await asking();
+      const other = (await idea({})).body.id;
+      await ask({ project: "telar", think: true, idea: other });
+      closed.add("@1");
+      expect((await queue()).items).toMatchObject([{ id: other }]);
+      expect(file()).toContain("· open ·");
+    });
+
+    test("one changed by hand while it waited opens no agent", async () => {
+      const { opened, byHand, file, idea, ask } = await asking();
+      const { id } = (await idea({ text: "un timer" })).body;
+      byHand(file().replace("un timer", "dos timers"));
+      expect(await ask({ project: "telar", text: "un timer", think: true, idea: id })).toEqual({ status: 409, body: { error: "changed" } });
+      expect(opened).toEqual([]);
+    });
   });
 });
 
