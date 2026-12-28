@@ -1128,7 +1128,40 @@ describe("the full view", () => {
     answer = { ...HOMED, items: [item("a", { why: "question", talk: talk as never }), item("busy", { state: "working", why: undefined, talk: talk as never })] };
     await render(<Rail />);
     await press("v");
-    expect([...host.querySelectorAll(".threads-snippet")].map((line) => line.textContent)).toEqual([t("en", "waitsQuestion"), `${t("en", "you")}: Set up the backups`]);
+    expect([...host.querySelectorAll(".threads-snippet")].map((line) => line.textContent)).toEqual([`a: ${t("en", "waitsQuestion")}`, `busy: ${t("en", "working")}`]);
+  });
+
+  test("a session's row is titled with what it asks, or else with what he asked, and then says who and its closing words", async () => {
+    const request = { who: "you" as const, text: "Tidy the notes\nand the drafts", pos: 1 };
+    const closing = { who: "agent" as const, text: "Two folders hold **old** builds.\n\nShould I delete them?", pos: 2 };
+    const part = { question: "Which `oven` first?", header: "Oven", many: false, options: [] };
+    const permission = { call: "c", tool: "Bash", command: "rm *.tmp && echo `date` $&", details: [], answerable: true };
+    const said = { ok: true as const, request, closing };
+    answer = {
+      ...HOMED,
+      items: [
+        item("a", { why: "question", talk: { ...said, question: "Should I **delete** them?" } }),
+        item("b", { why: "done", talk: said }),
+        item("c", { why: "prompt", talk: said, question: { call: "q", parts: [part], answerable: true } }),
+        item("d", { why: "prompt", talk: { ok: true, request }, permission }),
+        item("e", { why: "prompt", talk: said, permission: { ...permission, tool: "Write", command: undefined } }),
+        item("f", { why: "done" }),
+        item("g", { state: "working", why: undefined, talk: { ok: true, request } }),
+      ],
+    };
+    await render(<Rail />);
+    await press("v");
+    const words = "Two folders hold old builds.\n\nShould I delete them?";
+    expect([...host.querySelectorAll(".threads-item")].map((row) => [row.querySelector("b")!.textContent, row.querySelector(".threads-snippet")!.textContent])).toEqual([
+      ["Should I delete them?", `a: ${words}`],
+      ["Tidy the notes", `b: ${words}`],
+      ["Which oven first?", `c: ${words}`],
+      ["Run a command: rm *.tmp && echo `date` $&", `d: ${t("en", "waitsPermission")}`],
+      [t("en", "permissionAsks", { tool: "Write" }), `e: ${words}`],
+      ["f", t("en", "waitsDone")],
+      ["Tidy the notes", `g: ${t("en", "working")}`],
+    ]);
+    expect(host.querySelector(".queue-head h2")!.textContent).toStartWith("a");
   });
 
   test("a chosen project filters the list and shows its first thread; going back keeps that thread", async () => {

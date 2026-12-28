@@ -31,13 +31,21 @@ const GROUP: Record<ThreadGroup["state"], { label: Key; dot: QueueItem["state"] 
 
 const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
 
-function snippetOf(item: QueueItem, name: string, lang: Lang): string {
+function titleOf(item: QueueItem, name: string, lang: Lang): string {
+  if (item.kind !== "session") return name;
+  const { permission, question, talk, why } = item;
+  if (permission) return permission.command === undefined ? t(lang, "permissionAsks", { tool: permission.tool }) : t(lang, "permissionRuns", { command: permission.command.slice(0, 200) });
+  if (question) return plain(question.parts[0]!.question);
+  if (!talk?.ok) return name;
+  return plain((why && talk.question) ?? talk.request?.text.trim().split("\n")[0] ?? "") || name;
+}
+
+function snippetOf(item: QueueItem, name: string, title: string, lang: Lang): string {
   const status = statusOf(item).map((key) => t(lang, key)).join(" · ");
   if (item.kind === "run") return item.parked ? plain(item.parked.question) : status;
-  if (item.kind === "pull" || !item.talk?.ok) return status;
-  const { question, closing, request } = item.talk;
-  if (question ?? closing) return `${name}: ${plain(question ?? closing!.text)}`;
-  return request && item.state !== "waiting" ? `${t(lang, "you")}: ${plain(request.text)}` : status;
+  if (item.kind === "pull") return status;
+  const said = item.talk?.ok && item.talk.closing ? plain(item.talk.closing.text) : status;
+  return title === name ? said : `${name}: ${said}`;
 }
 
 export function AllThreads({ items, homes, projects, chosen, front, followed, whoOf, nameOf, colorOf, reply, now, lang, onChoose, onShow, onBack }: Props) {
@@ -52,6 +60,7 @@ export function AllThreads({ items, homes, projects, chosen, front, followed, wh
 
   const row = (item: QueueItem): ReactNode => {
     const who = whoOf(item);
+    const title = titleOf(item, who.name, lang);
     return (
       <button key={item.id} className="threads-item" aria-current={item.id === front?.id || undefined} onClick={() => onShow(item.id)}>
         <span className="threads-top">
@@ -64,8 +73,8 @@ export function AllThreads({ items, homes, projects, chosen, front, followed, wh
           {who.deduced && <small title={t(lang, "deducedHint")}>{t(lang, "deduced")}</small>}
           <time>{sinceWords(lang, item.since, now)}</time>
         </span>
-        <b>{who.name}</b>
-        <span className="threads-snippet">{snippetOf(item, who.name, lang)}</span>
+        <b>{title}</b>
+        <span className="threads-snippet">{snippetOf(item, who.name, title, lang)}</span>
       </button>
     );
   };
