@@ -123,7 +123,7 @@ only need GitHub.
   workspace root in the rail, labelled with the project and the ticket, and the agent
   reads the ticket through the harness.
 - **Open** replaces Delegate on a ticket an agent already holds, next to that agent's state. It
-  opens the agent's window. A ticket is held when a live session's project is the workshop's and
+  opens the agent's conversation. A ticket is held when a live session's project is the workshop's and
   its `ticket` label is the ticket's id.
 - **Resume**, on a baton, opens a new agent that reads it, checks it against git, reports where
   the work was left, and waits for you. Batons in the Outskirts have no project, so they offer no
