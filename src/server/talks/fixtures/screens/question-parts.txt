@@ -1,0 +1,11 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Wall   Start   Submit
+
+  What should we plant by the wall?
+  ❯ 1. Roses
+       Thorny.
+    2. Ivy
+       Fast.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

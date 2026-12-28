@@ -1,5 +1,5 @@
 import type { Board } from "../model/board";
-import { buildQueue, type PermissionAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
+import { buildQueue, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { AgentGone, HostTooOld, type TerminalHost, type TerminalViewer } from "../terminal/host";
@@ -76,13 +76,12 @@ export function startServer(options: ServerOptions) {
 
   const sent = new Map<string, Sent>();
 
-  /** The answer to a permission is judged by the agent's own screen, since Tenaza keeps showing the prompt for a while. */
   async function withScreens(sources: QueueSources, only?: string): Promise<QueueSources> {
     const talksRead = new Map(sources.talks);
     const screens = new Map<string, ScreenRead>();
     const depends = buildQueue(sources).items.filter((item) => {
       const record = sent.get(item.id);
-      return item.kind === "session" && (only === undefined || item.id === only) && (item.why === "prompt" || (record !== undefined && "wait" in record && record.permission !== undefined));
+      return item.kind === "session" && (only === undefined || item.id === only) && (item.why === "prompt" || (record !== undefined && "wait" in record && record.prompt !== undefined));
     });
     await Promise.all(
       depends.map(async ({ id }) => {
@@ -129,12 +128,12 @@ export function startServer(options: ServerOptions) {
     if (!item.permission?.answerable || item.permission.call !== call) return refuse("changed");
     const before = sent.get(item.id);
     const wait = item.since!;
-    const record = (did: PermissionAnswer["did"]) => {
+    const record = (did: PromptAnswer["did"]) => {
       const at = Date.now();
-      sent.set(item.id, { at, wait, permission: { call, did } });
+      sent.set(item.id, { at, wait, prompt: { call, did } });
       return at;
     };
-    const at = record(answer === "approve" ? "approved" : "rejected");
+    const at = record(answer === "approve" ? "answered" : "rejected");
     try {
       await terminals.press(window, pane, answer === "approve" ? "1" : "Escape");
     } catch (error) {

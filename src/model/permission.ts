@@ -4,7 +4,6 @@ export interface Permission {
   call: string;
   tool: string;
   command?: string;
-  /** Everything else the call carries: he must not approve what he did not see. */
   details: readonly { name: string; text: string }[];
 }
 

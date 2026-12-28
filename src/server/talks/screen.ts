@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { questionOf, type Option, type Part } from "../../model/question";
 import type { Call } from "../../model/talk";
 
 /** Claude Code's screen is not a public contract, so nothing outside this file may know its shape. */
@@ -120,8 +121,82 @@ function holds(body: string, text: string): boolean {
 
 const asksFor = ({ question }: Prompt, file: unknown) => holds(question, basename(String(file)));
 
+interface Row {
+  number: number;
+  text: string;
+  tick?: string;
+  focused: boolean;
+}
+
+interface Menu {
+  header: string;
+  question: string;
+  rows: readonly Row[];
+  /** A short pane leaves some options out, and says how many. */
+  unseen: number;
+  keys: string;
+}
+
+const FREE_ENTRY = "Type something else";
+const OPTION = /^ {2}([ ❯↑↓]) (\d+)\. (?:\[(.)\] )?(.*)$/;
+const SUBMIT = /^ {2}([ ❯]) {4}Submit\s*$/;
+
+/** An agent's question, which has its own layout. */
+function menuOn(screen: string): Menu | undefined {
+  const lines = screen.split("\n").filter((line) => line.trim() !== "");
+  const keys = lines.pop();
+  if (!keys?.includes("esc to cancel")) return undefined;
+  const top = lines.findLastIndex((line) => RULE.test(line)) + 1;
+  const header = lines[top]?.match(/^\s*Ask · (.+)$/)?.[1];
+  const first = lines.findIndex((line, i) => i > top && OPTION.test(line));
+  if (header === undefined || first === -1) return undefined;
+  const rows: Row[] = [];
+  let unseen = 0;
+  for (const line of lines.slice(first)) {
+    const option = line.match(OPTION);
+    const more = line.match(/^\s*\+(\d+) more options?\s*$/);
+    if (option) rows.push({ number: Number(option[2]), text: option[4]!, focused: option[1] === "❯", ...(option[3] !== undefined && { tick: option[3] }) });
+    else if (more) unseen = Number(more[1]);
+    else if (!SUBMIT.test(line)) rows.at(-1)!.text += line;
+  }
+  const question = lines.slice(top + 1, first).map((line) => line.replace(/^\s*│/, "")).join("");
+  return { header, question, rows, unseen, keys };
+}
+
+const optionText = ({ label, description = "" }: Option) => squash(label + description);
+
+function asks(menu: Menu, { question, header, many, options }: Part): boolean {
+  if (squash(menu.question) !== squash(question) || squash(menu.header) !== squash(header)) return false;
+  if (!menu.keys.includes(many ? "space to toggle" : "enter to select") || (many && menu.unseen > 0)) return false;
+  const texts = [...options.map(optionText), squash(FREE_ENTRY)];
+  return (
+    menu.rows.length + menu.unseen === texts.length &&
+    menu.rows.every(({ number, tick }) => number < texts.length || tick === undefined || tick === " ") &&
+    menu.rows.every(({ number, text, tick }, i) => number === menu.rows[0]!.number + i && squash(text) === texts[number - 1] && (tick !== undefined) === many)
+  );
+}
+
+export const ticked = (screen: string): number[] => (menuOn(screen)?.rows ?? []).filter(({ tick = " " }) => tick !== " ").map(({ number }) => number);
+
+export function freeEntryOpen(screen: string): boolean {
+  const menu = menuOn(screen);
+  return menu?.keys.includes("enter to submit") === true && menu.rows.some(({ focused, text }) => focused && text.trim() === FREE_ENTRY);
+}
+
+/** Read from the bottom only: a long text pushes the question out of the pane. */
+export function onSubmit(screen: string): boolean {
+  const lines = screen.split("\n").filter((line) => line.trim() !== "");
+  return lines.at(-1)?.includes("esc to cancel") === true && lines.slice(-3).some((line) => line.match(SUBMIT)?.[1] === "❯");
+}
+
 /** A doubt is a no: a key is sent on this answer. */
-export function shows(screen: string, { tool, input }: Call): boolean {
+export function shows(screen: string, call: Call): boolean {
+  const { tool, input } = call;
+  if (tool === "AskUserQuestion") {
+    const [part, ...others] = questionOf(call)?.parts ?? [];
+    const menu = menuOn(screen);
+    return part !== undefined && others.length === 0 && menu !== undefined && asks(menu, part);
+  }
   const prompt = promptOn(screen);
   if (prompt === undefined) return false;
   const body = prompt.body.map(ungutter);
@@ -136,10 +211,9 @@ export function shows(screen: string, { tool, input }: Call): boolean {
   return !prompt.cut && texts.length > 0 && texts.every((text) => holds(body.join("\n"), text));
 }
 
-/** Enter picks an option in any menu, a permission or not. */
 export function hasPrompt(screen: string): boolean {
   const lines = screen.split("\n").filter((line) => line.trim() !== "");
-  return lines.at(-1)?.includes("esc to cancel") === true && lines.some((line) => /^[\s❯]*1\. /.test(line));
+  return lines.at(-1)?.includes("esc to cancel") === true && lines.some((line) => /^[\s❯↑↓]*\d+\. /.test(line));
 }
 
 /** The one sign that no prompt is open: an unknown prompt has no input box either. */

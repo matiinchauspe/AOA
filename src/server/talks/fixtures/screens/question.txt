@@ -1,0 +1,14 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Gate
+
+  │ Which color should the garden gate be? It faces the street, so the neighbours will see it every day of the year, and the
+  │ paint must last through a wet winter.
+  ❯ 1. Green (Recommended)
+       Blends with the hedge, and hides the dirt that the rain throws up from the path, so it needs washing only once a year.
+    2. Ñandú blue
+       Bright.
+    3. Leave it
+       Bare wood; it costs nothing.
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

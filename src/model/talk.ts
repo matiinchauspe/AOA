@@ -23,12 +23,11 @@ interface Said {
   ok: true;
   says: readonly Say[];
   doing?: Steps;
-  /** `doing` without the pending calls. */
   done?: Steps;
   queued?: readonly string[];
 }
 
-/** `pending` holds calls that neither started nor ended: whether one waits for a permission, only the agent's screen tells. */
+/** Whether a pending call waits for a permission, only the agent's screen tells. */
 export type Talk = (Said & { pending?: readonly Call[] }) | NoTalk;
 
 export type Thread = (Said & { older: boolean }) | NoTalk;

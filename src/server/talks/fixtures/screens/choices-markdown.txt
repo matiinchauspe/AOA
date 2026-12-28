@@ -1,0 +1,19 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Beds
+
+  │ Which of **these** goes in `beds.txt`?
+  │
+  │ 1. The list is _long_
+  │ 2. It uses `$HOME` and "quotes"
+  ❯ 1. [ ] `Beans`
+           Uses **poles** — see `a.txt`.
+    2. [ ] Peas & leeks
+           Fast  with two spaces.
+    3. [ ] Corn
+           Tall.
+    4. [ ] Kale
+           Hardy.
+    5. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel
