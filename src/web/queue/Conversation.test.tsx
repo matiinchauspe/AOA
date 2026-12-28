@@ -73,6 +73,7 @@ let queue: ReturnType<typeof UseQueue>;
 let reply: Reply;
 let answers: object[];
 let orders: object[];
+let holds: object[];
 let onAnswer: () => Response | Promise<Response>;
 let modules: {
   Conversation: typeof import("./Conversation").Conversation;
@@ -93,6 +94,10 @@ beforeAll(async () => {
     fetch: async (url: string, init?: RequestInit) => {
       if (url === "/api/answer") {
         answers.push(JSON.parse(String(init!.body)));
+        return onAnswer();
+      }
+      if (url === "/api/hold") {
+        holds.push(JSON.parse(String(init!.body)));
         return onAnswer();
       }
       if (url === "/api/pull" || url === "/api/run") {
@@ -123,6 +128,7 @@ beforeEach(async () => {
   asked = [];
   answers = [];
   orders = [];
+  holds = [];
   onAnswer = () => Response.json({ ok: true });
   talks = {};
   beats = [];
@@ -812,6 +818,92 @@ describe("a permission", () => {
       expect(host.textContent).toContain(t("en", notice));
       expect([button("approveOnce"), button("reject"), box()]).toEqual([undefined, undefined, null]);
     }
+  });
+});
+
+describe("an action Tenaza holds", () => {
+  const COMMAND = "git push --force origin <main>";
+  const held = (id: string, more: Partial<SessionItem> = {}): SessionItem => item(id, { why: "hold", asks: true, hold: { id: `h-${id}`, tool: "Bash", command: COMMAND, details: [] }, ...more });
+  const working = (id: string, more: Partial<SessionItem> = {}) => item(id, { state: "working", why: undefined, ...more });
+  const button = (key: Parameters<typeof t>[1], lang: Lang = "en") => [...host.querySelectorAll("button")].find((b) => b.textContent === t(lang, key));
+  const click = (key: Parameters<typeof t>[1]) => act(async () => button(key)!.click());
+  const status = () => host.querySelector("[role=status]")?.textContent;
+  beforeEach(() => {
+    answer = { items: [held("a"), held("b")], waiting: 2 };
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`shows its command as text, with a permission's ways out, in ${lang}`, async () => {
+      await render(<Rail lang={lang} />);
+      expect(host.querySelector(".request h3")!.textContent).toBe(t(lang, "holdAsks", { tool: "Bash" }));
+      expect(host.querySelector(".request pre")!.textContent).toBe(COMMAND);
+      expect(host.querySelector(".queue-head p")!.textContent).toContain(t(lang, "waitsHold"));
+      for (const key of ["approveOnce", "reject", "rejectSend"] as const) expect(button(key, lang)).toBeDefined();
+      expect(button("quickGoOn", lang)).toBeUndefined();
+      expect(status()).toBe(t(lang, "holdHint"));
+    });
+
+  test("each way out answers the hold and not the agent, wherever the agent runs", async () => {
+    answer = { items: [held("a"), held("b", { runs: "outside" }), held("c", { runs: "unknown" })], waiting: 3 };
+    await render(<Rail />);
+    await look();
+    await click("approveOnce");
+    await look();
+    await click("reject");
+    await type("Usá otra rama");
+    await press("Enter", { target: box()! });
+    expect(holds).toEqual([{ hold: "h-a", answer: "approve" }, { hold: "h-b", answer: "reject" }, { hold: "h-c", answer: "reject", text: "Usá otra rama" }]);
+    expect(answers).toEqual([]);
+  });
+
+  test("says when nothing tells what the action carries", async () => {
+    answer = { items: [held("a", { hold: { id: "h", tool: "mcp__linear__save", details: [], detailsUnknown: true } })], waiting: 1 };
+    await render(<Rail />);
+    expect(host.querySelector(".request")!.textContent).toContain(t("en", "holdUnseen"));
+  });
+
+  for (const runs of ["here", "outside"] as const)
+    test(`one that is over says so, in place of an approval, and stays in front to say it (${runs})`, async () => {
+      onAnswer = () => {
+        answer = { items: [working("a", { runs }), held("b")], waiting: 1 };
+        return Response.json({ error: "over" }, { status: 409 });
+      };
+      await render(<Rail />);
+      await look();
+      await click("approveOnce");
+      expect(front()).toBe("a");
+      expect(status()).toStartWith(t("en", "replyOver"));
+      expect(host.querySelector("[role=status]")!.getAttribute("data-failed")).not.toBeNull();
+      expect(host.textContent).not.toContain(t("en", "replySent"));
+    });
+
+  test("what was said of one that is over is not said of the next one", async () => {
+    onAnswer = () => Response.json({ error: "over" }, { status: 409 });
+    await render(<Rail />);
+    await look();
+    await click("approveOnce");
+    expect(status()).toStartWith(t("en", "replyOver"));
+    answer = { items: [held("a", { hold: { id: "h-next", tool: "Bash", command: "ls", details: [] } })], waiting: 1 };
+    await beat();
+    expect(status()).toBe(t("en", "holdHint"));
+  });
+
+  test("one that lapses leaves for the next item, but not from under what he is writing", async () => {
+    await render(<Rail />);
+    answer = { items: [working("a"), held("b"), held("c")], waiting: 2 };
+    await beat();
+    expect(front()).toBe("b");
+    await type("Usá otra");
+    answer = { items: [working("a"), working("b"), held("c")], waiting: 1 };
+    await beat();
+    expect([front(), box()!.value]).toEqual(["b", "Usá otra"]);
+  });
+
+  test("titles its row of the full view with its command", async () => {
+    answer = { items: [held("a"), held("b", { hold: { id: "h", tool: "mcp__linear__save", details: [] } })], waiting: 2, projects: [], homes: {} };
+    await render(<Rail />);
+    await press("v");
+    expect([...host.querySelectorAll(".threads-item > b")].map((title) => title.textContent)).toEqual([t("en", "permissionRuns", { command: COMMAND }), t("en", "holdAsks", { tool: "mcp__linear__save" })]);
   });
 });
 
