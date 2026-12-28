@@ -1263,7 +1263,6 @@ describe("answering a prompt", () => {
     const asked = { agent: "s-asks", call: "t2" };
     const one = (more: Start = {}) => start({ prompt: capture("question"), questions: [GATE], ...more });
 
-    /** Draws what Claude Code drew for each key. */
     function several(more: Start = {}) {
       const ticks = new Set<string>();
       const draw = () => capture("choices").replace(/(\d)\. \[ \]/g, (row, n: string) => (ticks.has(n) ? `${n}. [✔]` : row));

@@ -31,7 +31,7 @@ export interface SessionItem extends Waiter {
   talk?: ItemTalk;
 }
 
-/** `queued` is Claude Code's own queue, where a message to a working agent waits. A `stopped` agent does nothing until he writes to it. */
+/** `queued` is Claude Code's own queue, for a working agent. A `stopped` agent does nothing until he writes to it. */
 export type Arrival = "sent" | "taken" | "returned" | "queued" | "stopped";
 
 export interface PromptAnswer {
