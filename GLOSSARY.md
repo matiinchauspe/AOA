@@ -82,12 +82,16 @@ _Avoid_: inbox, list, backlog
 What waits on the human and has not moved for three days, kept outside the queue and its number until it moves again, or until an answer to it does not arrive. The human's own comment on a pull request does not move it.
 _Avoid_: stale, archived, expired
 
+**Permission**:
+An agent's request to use one tool, which holds the agent until the human approves it this once or rejects it. A text to that agent rejects it and is then sent; only the button approves. aldea answers it while the agent's screen shows that same request, and otherwise only shows it. A question from the agent and a plan it presents are not permissions; nor is an action held by Tenaza, which is an Inbox item there.
+_Avoid_: prompt, approval, Inbox item
+
 **Arrival**:
-What became of an answer after it was sent. A waiting agent takes it, or it is returned after 15 seconds without a sign. A working agent leaves it queued, in Claude Code's own queue and not in this one, for as long as it needs. aldea never sends it again. The browser tab, not aldea's server, keeps its text until it is taken.
+What became of an answer after it was sent. A waiting agent takes it, or it is returned after 15 seconds without a sign. The sign for a permission is that the request left the agent's screen: an approved tool can run long after it, and a rejected agent stops until the human writes to it. A working agent leaves it queued, in Claude Code's own queue and not in this one, for as long as it needs. aldea never sends it again. The browser tab, not aldea's server, keeps its text until it is taken.
 _Avoid_: delivery, receipt
 
 **Conversation**:
-Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question, the last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
+Everything the human and an agent said to each other, shown in the rail in place of its terminal and opened at its end: the question or the permission, the human's last request and the agent's closing message. It grows while the agent works. Any live agent has one, waiting or not.
 _Avoid_: chat, transcript, thread
 
 **Steps**:
