@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { foremanBrief, foremanHears, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import { anyoneToTell, foremanBrief, foremanHears, foremanPasses, reportsOf, type Followed, type Report, type Village } from "./foreman";
 import type { PullItem, SessionItem } from "./queue";
 
 const session = (id: string, more: Partial<SessionItem> = {}): SessionItem => ({ kind: "session", id, project: "x", state: "waiting", asks: false, runs: "here", helpers: [], ...more });
@@ -39,6 +39,7 @@ const VILLAGE: Village = {
     [pull.id]: { project: "forja" },
   },
   projects: ["aldea", "aldea-chat", "forja", "legal-liquidations", "diseño"],
+  names: {},
 };
 const hears = (said: string, channel?: string) => foremanHears(said, channel, VILLAGE);
 const ALL = { does: "brief", waiting: 4, working: 2, first: ["held", "asked", "options"] };
@@ -135,12 +136,162 @@ describe("permissions", () => {
   });
 });
 
+describe("a message for an agent", () => {
+  const TEAM: Village = {
+    items: [
+      session("lola", { why: "done" }),
+      session("nati-1", { state: "working" }),
+      session("nati-2", { why: "question" }),
+      session("gina-1", { state: "working" }),
+      session("gina-2", { state: "working" }),
+      session("run", { state: "working" }),
+      session("held", { why: "hold", asks: true }),
+      session("asked", { why: "prompt", asks: true, permission }),
+      session("options", { why: "prompt", asks: true, question }),
+      session("old", { why: "prompt", permission, forgotten: true }),
+      session("away", { runs: "outside" }),
+      session("lost", { runs: "unknown", why: "prompt" }),
+      session("mother", { state: "working", helpers: ["tito"] }),
+      pull,
+    ],
+    homes: { lola: { project: "aldea" }, "nati-1": { project: "aldea" }, "nati-2": { project: "forja" }, "gina-1": { project: "forja" }, "gina-2": { project: "forja" } },
+    projects: VILLAGE.projects,
+    names: {
+      lola: "Lola",
+      "nati-1": "Nati",
+      "nati-2": "Nati",
+      "gina-1": "Gina · 3f2a",
+      "gina-2": "Gina · 90bc",
+      run: "aldea-v8/21",
+      held: "Rosa",
+      asked: "Darío",
+      options: "Vera",
+      old: "Irma",
+      away: "Yuri",
+      lost: "Rufo",
+      mother: "Sven",
+      tito: "Tito",
+    },
+  };
+  const tells = (said: string, channel?: string) => foremanHears(said, channel, TEAM);
+  const lola = { agent: "lola", name: "Lola", project: "aldea" };
+
+  test.each([
+    ["Decile a Lola que pare", "pare"],
+    ["decile a lola: pará", "pará"],
+    ["decíle a Lola, pará", "pará"],
+    ["Decile a Lola que me resuma dónde está", "me resuma dónde está"],
+    ["Che, decile a Lola que pare", "pare"],
+    ["¿Podés decirle a Lola que pare?", "pare"],
+    ["Dile a Lola que pare", "pare"],
+    ["Avisale a Lola que ya mergeé", "ya mergeé"],
+    ["avisale a Lola de la reunión", "de la reunión"],
+    ["Preguntale a Lola cómo viene aldea", "cómo viene aldea"],
+    ["Preguntale a Lola si terminó", "si terminó"],
+    ["Contale a Lola que forja y diseño ya están", "forja y diseño ya están"],
+    ["Preguntale a Lola qué falta", "qué falta"],
+    ["Preguntale a Lola que falta", "que falta"],
+    ["Pedile a Lola que apruebe el PR", "apruebe el PR"],
+    ["Quiero que le digas a Lola que pare", "pare"],
+    ["Pasale esto a Lola: seguí", "seguí"],
+    ["Mandale un mensaje a Lola: seguí", "seguí"],
+    ["Respondele a Lola que sí", "sí"],
+    ["A Lola decile que pare", "pare"],
+    ["Decile a Lola de aldea que pare", "pare"],
+    ["Decile a Lola en aldea falla el test", "en aldea falla el test"],
+    ["Tell Lola to stop", "stop"],
+    ["tell Lola that I merged it", "I merged it"],
+    ["Please tell Lola: stop", "stop"],
+    ["Can you ask Lola to run the tests?", "run the tests"],
+    ["Ask Lola if she is done", "if she is done"],
+    ["Let Lola know that I merged it", "I merged it"],
+    ["Let Lola know I merged it", "I merged it"],
+    ["Send Lola a message: go on", "go on"],
+    ["Send a message to Lola: go on", "go on"],
+    ["Message Lola: go on", "go on"],
+    ["Tell Lola in aldea to stop", "stop"],
+  ])("%s", (said, text) => expect(tells(said, "forja")).toEqual({ does: "pass", ...lola, text }));
+
+  test("keeps the text as he wrote it", () => {
+    const text = "corré \"ñandú\" en `src`:\n\n  echo $HOME && echo 'año'\n  - y que siga";
+    expect(tells(`Decile a Lola que ${text}`)).toMatchObject({ text });
+    expect(tells(`Decile a Lola:\n  if x:\n    y()`)).toMatchObject({ text: "  if x:\n    y()" });
+    expect(tells("Decile a Lola que `ls` falla")).toMatchObject({ text: "`ls` falla" });
+    expect(tells("Decile a Lola ./run falla")).toMatchObject({ text: "./run falla" });
+  });
+
+  test("an agent on a ticket goes by its ticket, and one with a twin by its whole name", () => {
+    expect(tells("Decile a aldea-v8/21 que pare")).toMatchObject({ does: "pass", agent: "run", text: "pare" });
+    expect(tells("Decile a Gina · 90bc que pare")).toMatchObject({ does: "pass", agent: "gina-2", text: "pare" });
+  });
+
+  test("a name two agents share is asked about, unless he says the project", () => {
+    expect(tells("Decile a Nati que pare", "forja")).toEqual({
+      does: "which",
+      name: "Nati",
+      agents: [
+        { agent: "nati-1", name: "Nati", project: "aldea" },
+        { agent: "nati-2", name: "Nati", project: "forja" },
+      ],
+      text: "pare",
+    });
+    expect(tells("Decile a Gina que pare")).toMatchObject({ does: "which", agents: [{ agent: "gina-1" }, { agent: "gina-2" }] });
+    expect(tells("Decile a Nati de forja que pare")).toMatchObject({ does: "pass", agent: "nati-2", text: "pare" });
+  });
+
+  test.each([
+    ["Decile a Marta que pare", "Marta"],
+    ["Preguntale a Marta: ¿terminaste?", "Marta"],
+    ["Avisale a Lolita que pare", "Lolita"],
+    ["Tell Marta to stop", "Marta"],
+  ])("%s, whom nobody is called", (said, name) => expect(tells(said)).toEqual({ does: "nobody", name }));
+
+  test("a name nobody has in the project he says", () => {
+    expect(tells("Decile a Lola de forja que pare")).toEqual({ does: "nobody", name: "Lola", project: "forja" });
+  });
+
+  test("one stopped at a permission, a question with options or a hold gets nothing", () => {
+    expect(tells("Decile a Rosa que pare")).toEqual({ does: "keeps", agent: "held", name: "Rosa", why: "asks" });
+    expect(tells("Decile a Dario que pare")).toMatchObject({ does: "keeps", agent: "asked", why: "asks" });
+    expect(tells("Tell Vera to stop")).toMatchObject({ does: "keeps", agent: "options", why: "asks" });
+    expect(tells("Decile a Irma que pare")).toMatchObject({ does: "keeps", agent: "old", why: "asks" });
+  });
+
+  test("one out of reach gets nothing either", () => {
+    expect(tells("Decile a Yuri que pare")).toMatchObject({ does: "keeps", agent: "away", why: "outside" });
+    expect(tells("Decile a Rufo que pare")).toMatchObject({ does: "keeps", agent: "lost", why: "unknown" });
+    expect(tells("Decile a Tito que pare")).toMatchObject({ does: "keeps", agent: "tito", why: "helper" });
+  });
+
+  test("is checked against what the agent is doing by then", () => {
+    expect(foremanPasses(lola, "pare", TEAM)).toEqual({ does: "pass", ...lola, text: "pare" });
+    expect(foremanPasses(lola, "pare", { ...TEAM, items: [session("lola", { why: "prompt", permission })] })).toEqual({ does: "keeps", ...lola, why: "asks" });
+    expect(foremanPasses(lola, "pare", { ...TEAM, items: [] })).toEqual({ does: "keeps", ...lola, why: "gone" });
+  });
+
+  test("the example names someone who can get it, by a name only theirs, from the open channel first", () => {
+    const only = (...ids: string[]) => ({ ...TEAM, items: TEAM.items.filter(({ id }) => ids.includes(id)) });
+    expect(anyoneToTell(undefined, TEAM)).toBe("Lola");
+    expect(anyoneToTell("forja", TEAM)).toBe("Gina · 3f2a");
+    expect(anyoneToTell(undefined, only("run", "asked", "mother"))).toBe("Sven");
+    expect(anyoneToTell(undefined, only("run", "asked"))).toBe("aldea-v8/21");
+    expect(anyoneToTell(undefined, only("asked", "away", pull.id))).toBeUndefined();
+  });
+
+  test("with nothing to say, he asks what", () => {
+    for (const said of ["Decile a Lola", "Decile a Lola que", "tell Lola:"]) expect(tells(said)).toEqual({ does: "what", ...lola });
+  });
+
+  test.each(["Decile que pare", "No le digas a Lola que pare", "Decile a Lola y a Nati que paren", "Tell Lola and Rosa to stop", "Tell me about Lola", "Tell the team to stop", "Write a test for Lola", "Pasale el linter a aldea", "Lola", "A Lola le falta poco"])("%s, which he is not sure of", (said) =>
+    expect(tells(said)).toEqual({ does: "unclear" }),
+  );
+});
+
 describe("anything else is not clear", () => {
   test.each([
     "Agregá un botón para aprobar permisos en aldea",
     "Arreglá el estado de aldea",
     "Tengo una idea",
-    "Decile a Nati que me espere",
     "Quiero crear algo nuevo",
     "dale",
     "No apruebes nada",

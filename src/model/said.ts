@@ -1,0 +1,125 @@
+interface Word {
+  word: string;
+  start: number;
+  end: number;
+}
+
+const fold = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f'’]/g, "");
+
+function wordsIn(text: string): Word[] {
+  return [...text.matchAll(/[\p{L}\p{N}\p{M}'’]+/gu)].flatMap(({ 0: raw, index }) => {
+    const word = fold(raw);
+    return word === "" ? [] : [{ word, start: index, end: index + raw.length }];
+  });
+}
+
+export const wordsOf = (text: string) =>
+  wordsIn(text)
+    .map(({ word }) => word)
+    .join(" ");
+
+interface Opening {
+  before: string;
+  after?: string;
+  /** Said with a name nobody has, it is still an order to pass something on. */
+  sure?: true;
+}
+
+const POLITE = "podes|podrias|puedes|can you|could you|would you";
+const LEAD = `(?:(?:${POLITE}|y|a ver|che|hola|buenas|bueno|dale|ok|listo|si|capataz|por favor|quiero que|necesito que|and|so|hi|hey|hello|yes|foreman|please|i want you to) )*`;
+const TELL = "decile|dile|decirle|avisale|avisarle|preguntale|preguntarle|contale|cuentale|contarle|pedile|pidele|pedirle|comentale|comentarle|recordale|recuerdale|recordarle|respondele|responderle|contestale|contestarle|le (?:digas|avises|preguntes|cuentes|pidas|recuerdes)";
+const SEND = "pasale|pasarle|mandale|mandarle|enviale|enviarle|escribile|escribele|escribirle";
+const OPENINGS: readonly Opening[] = [
+  { before: `(?:${TELL}) al?`, sure: true },
+  { before: "(?:tell|ask)", sure: true },
+  { before: `(?:${SEND})(?: (?:(?:un|el|este) )?(?:mensaje|aviso|texto)| esto| eso)? al?` },
+  { before: "(?:un )?mensaje (?:al?|para)" },
+  { before: "al?", after: `(?:${TELL}|${SEND})` },
+  { before: "let", after: "know" },
+  { before: "(?:send|give)", after: "(?:a|the|this) (?:message|note)" },
+  { before: "(?:send|pass|give) (?:this|(?:(?:a|the|this) )?(?:message|note|word))(?: on)? to" },
+  { before: "(?:a )?message (?:to|for)" },
+  { before: "(?:message|ping|text|remind|warn|answer|reply to|write to|say to)" },
+];
+const NOT_A_NAME = /^(?:me|us|him|her|them|it|the|a|an|my|your|this|that|what|who|how|if|el|la|los|las|ella|ellos|ellas|vos|mi)$/;
+const ASKS = /^pregunt/;
+
+const leads = (words: string, start: string) => words === start || words.startsWith(`${start} `);
+
+export interface Address {
+  /** As he wrote it. */
+  name: string;
+  named: string[];
+  project?: string;
+  text: string;
+}
+
+export interface Known {
+  names: Readonly<Record<string, string>>;
+  projects: readonly string[];
+}
+
+/** Whom a message is for, and the message without the words that say so. `several` when he names more than one agent. */
+export function addressOf(said: string, { names, projects }: Known): Address | "several" | undefined {
+  const words = wordsIn(said);
+  const from = (at: number) =>
+    words
+      .slice(at)
+      .map(({ word }) => word)
+      .join(" ");
+  const gapAfter = (at: number) => said.slice(words[at - 1]?.end ?? 0, words[at]?.start ?? said.length);
+  const calls = Object.values(names).flatMap((name) => [wordsOf(name), wordsOf(name.split(" · ")[0]!)]);
+  const longestAt = (at: number, among: readonly string[]) => among.filter((name) => name !== "" && leads(from(at), name)).toSorted((a, b) => b.length - a.length)[0];
+  const past = (at: number, matched: string) => at + matched.trim().split(" ").length;
+
+  for (const { before, after, sure } of OPENINGS) {
+    const opened = new RegExp(`^${LEAD}(${before}) `).exec(`${from(0)} `);
+    if (!opened) continue;
+    const nameAt = past(0, opened[0]);
+    const call = longestAt(nameAt, calls);
+    if (call === undefined && (!sure || words[nameAt] === undefined || NOT_A_NAME.test(words[nameAt].word))) continue;
+    let at = call === undefined ? nameAt + 1 : past(nameAt, call);
+    if (call === undefined) {
+      const stop = words.slice(nameAt, nameAt + 3).findIndex((_, i) => /[:,\n]/.test(gapAfter(nameAt + i + 1)) || /^(?:que|to|that)$/.test(words[nameAt + i + 1]?.word ?? ""));
+      if (stop > 0) at = nameAt + stop + 1;
+    }
+    const name = said.slice(words[nameAt]!.start, words[at - 1]!.end);
+    if (after !== undefined) {
+      const closed = new RegExp(`^${after} `).exec(`${from(at)} `);
+      if (!closed) continue;
+      at = past(at, closed[0]);
+    }
+
+    const other = /^(?:(y|e|o|and|or) )?(?:al? )?/.exec(from(at))!;
+    const otherAt = other[0] === "" ? at : past(at, other[0]);
+    const otherCall = longestAt(otherAt, calls);
+    if (otherCall !== undefined && (other[1] !== undefined || (gapAfter(at).includes(",") && /^(?:y|e|o|and|or|que|to)$/.test(words[past(otherAt, otherCall)]?.word ?? "")))) return "several";
+
+    let project: string | undefined;
+    if (/^(?:de|en|from|in|at)$/.test(words[at]?.word ?? "")) {
+      const place = longestAt(at + 1, projects.map(wordsOf));
+      const end = place === undefined ? at : past(at + 1, place);
+      // "Tell Lola in aldea the test fails" is part of the message.
+      if (place !== undefined && (end === words.length || /[:,]/.test(gapAfter(end)) || /^(?:que|to|that)$/.test(words[end]!.word))) {
+        project = projects.find((one) => wordsOf(one) === place);
+        at = end;
+      }
+    }
+
+    const colon = gapAfter(at).includes(":");
+    const link = words[at];
+    if (!colon && link && /^(?:que|to|that)$/.test(said.slice(link.start, link.end).toLowerCase()) && !(link.word === "que" && ASKS.test(opened[1]!))) at++;
+    let text = said
+      .slice(words[at - 1]!.end)
+      .replace(/^[^\S\n]*[:,—–]?/, "")
+      .replace(/^(?:[^\S\n]*\n)+|^[^\S\n]+/, "");
+    if (!colon && new RegExp(`(?:^| )(?:${POLITE}) `).test(opened[0])) text = text.replace(/\s*\?$/, "");
+    const named = call === undefined ? [] : Object.keys(names).filter((id) => wordsOf(names[id]!) === call || wordsOf(names[id]!.split(" · ")[0]!) === call);
+    return { name, named, ...(project !== undefined && { project }), text: /[\p{L}\p{N}\p{S}\p{P}]/u.test(text) ? text : "" };
+  }
+  return undefined;
+}

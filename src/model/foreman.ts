@@ -1,7 +1,11 @@
 import { projectRows, type Channel, type HomedQueue } from "./channels";
 import { isQueued, type QueueItem } from "./queue";
+import { addressOf, wordsOf } from "./said";
 
-export type Village = Pick<HomedQueue, "items" | "homes" | "projects">;
+export type Village = Pick<HomedQueue, "items" | "homes" | "projects"> & {
+  /** By id, subagents too. */
+  names: Readonly<Record<QueueItem["id"], string>>;
+};
 
 export interface Brief {
   does: "brief";
@@ -11,18 +15,35 @@ export interface Brief {
   first: QueueItem["id"][];
 }
 
-export type Move = Brief | { does: "permissions"; project?: string; items: QueueItem["id"][] } | { does: "go"; channel?: Channel } | { does: "unclear" };
+export interface Addressee {
+  agent: QueueItem["id"];
+  name: string;
+  project?: string;
+}
+
+/** `asks`: a text would reject or answer what is on its screen. */
+export type Obstacle = "asks" | "outside" | "unknown" | "helper" | "gone";
+
+export type Pass = Addressee & { does: "pass"; text: string };
+
+/** `failed` comes only from the page, when a send went wrong. */
+export type Kept = Addressee & { does: "keeps"; why: Obstacle | "failed" };
+
+/** He named the agent and said nothing for it. */
+export type What = Addressee & { does: "what" };
+
+export type Move =
+  | Brief
+  | Pass
+  | Kept
+  | { does: "which"; name: string; agents: Addressee[]; text: string }
+  | { does: "nobody"; name: string; project?: string }
+  | What
+  | { does: "permissions"; project?: string; items: QueueItem["id"][] }
+  | { does: "go"; channel?: Channel }
+  | { does: "unclear" };
 
 const FIRST = 3;
-
-const wordsOf = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f'’]/g, "")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-    .join(" ");
 
 const LEAD = String.raw`(?:(?:y|e|a ver|che|hola|buenas|bueno|dale|ok|listo|si|capataz|por favor|podes|podrias|me|decime|contame|mostrame|dame|haceme|un|una|el|and|so|hi|hey|hello|yes|foreman|please|can you|could you|tell me|show me|give me|a|the) )*`;
 const REST = String.raw`(?: (?:a|al|el|la|los|las|lo|de|del|en|con|para|por|mi|todo|todos|eso|cosa|cosas|mano|aca|hoy|ahora|ahi|proyecto|canal|favor|for|me|in|on|at|of|with|to|the|it|all|everything|everyone|things|going|doing|coming|along|project|channel|today|now|here|please))*`;
@@ -60,7 +81,7 @@ function named(words: string, projects: readonly string[]): { names: string[]; r
 
 const projectsOf = ({ items, homes, projects }: Village) => projectRows(items, homes, projects).map(({ project }) => project);
 
-export function foremanBrief({ items, homes }: Village, project?: string): Brief {
+export function foremanBrief({ items, homes }: Pick<Village, "items" | "homes">, project?: string): Brief {
   const mine = items.filter(({ id }) => project === undefined || homes[id]?.project === project);
   const queue = mine.filter(isQueued);
   const working = mine.filter(({ kind, state }) => kind === "session" && state === "working").length;
@@ -70,7 +91,52 @@ export function foremanBrief({ items, homes }: Village, project?: string): Brief
 /** An agent's prompt that aldea cannot read may be a permission, so it counts as one. */
 const isPermission = (item: QueueItem) => isQueued(item) && item.kind === "session" && (item.why === "hold" || (item.why === "prompt" && !item.question));
 
+function obstacleTo(agent: QueueItem["id"], { items }: Village): Obstacle | undefined {
+  const item = items.find(({ id }) => id === agent);
+  if (item?.kind !== "session") return items.some((one) => one.kind === "session" && one.helpers.includes(agent)) ? "helper" : "gone";
+  if (item.runs !== "here") return item.runs;
+  return item.why === "hold" || item.why === "prompt" ? "asks" : undefined;
+}
+
+/** Asked again when the wait ends, since the agent may have stopped at something meanwhile. */
+export function foremanPasses({ agent, name, project }: Addressee, text: string, village: Village): Pass | Kept | What {
+  const to = { agent, name, ...(project !== undefined && { project }) };
+  const why = obstacleTo(agent, village);
+  if (why !== undefined) return { does: "keeps", ...to, why };
+  return text === "" ? { does: "what", ...to } : { does: "pass", ...to, text };
+}
+
+function passOn(said: string, village: Village): Move | undefined {
+  const { names, homes } = village;
+  const address = addressOf(said, { names, projects: projectsOf(village) });
+  if (address === undefined) return undefined;
+  if (address === "several") return { does: "unclear" };
+  const { name, project, text } = address;
+  const agents = address.named
+    .map((agent): Addressee => ({ agent, name: names[agent]!, ...(homes[agent]?.project !== undefined && { project: homes[agent].project }) }))
+    .filter((one) => project === undefined || one.project === project);
+  const [only] = agents;
+  if (only === undefined) return { does: "nobody", name, ...(project !== undefined && { project }) };
+  return agents.length > 1 ? { does: "which", name, agents, text } : foremanPasses(only, text, village);
+}
+
+const GOES_BY_NAME = /^\p{L}+( · .*)?$/u;
+
+/** Someone he can be told to pass a message to right now, by a name that is only theirs. */
+export function anyoneToTell(channel: Channel, village: Village): string | undefined {
+  const { items, homes, names } = village;
+  const order = (id: QueueItem["id"]) => Number(!GOES_BY_NAME.test(names[id]!)) * 2 + Number(channel !== undefined && homes[id]?.project !== channel);
+  const agents = items.filter(({ kind, id }) => kind === "session" && names[id] !== undefined).toSorted((a, b) => order(a.id) - order(b.id));
+  const one = agents.find(({ id }) => {
+    const move = passOn(`tell ${names[id]}: ok`, village);
+    return move?.does === "pass" && move.agent === id;
+  });
+  return one && names[one.id];
+}
+
 export function foremanHears(said: string, channel: Channel, village: Village): Move {
+  const passed = passOn(said, village);
+  if (passed) return passed;
   const words = wordsOf(said);
   const { names, rest } = named(words, projectsOf(village));
   if (names.length > 1) return { does: "unclear" };
