@@ -1608,10 +1608,10 @@ describe("the channels", () => {
       expect([full(), queue.channel, front()]).toEqual([true, undefined, "busy"]);
     });
 
-  test("the open thread's post scrolls into sight when it opens and when he moves", async () => {
+  test("the open thread's post scrolls into sight with who it is from, when it opens and when he moves", async () => {
     const scrolled: (string | null)[] = [];
     dom.Element.prototype.scrollIntoView = function () {
-      if (this.matches(".post button")) scrolled.push(this.closest(".post")!.querySelector("header > b")!.textContent);
+      if (this.matches(".post")) scrolled.push(this.querySelector("header > b")!.textContent);
     };
     await render(<Rail />);
     await press("v");

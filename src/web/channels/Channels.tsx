@@ -61,7 +61,7 @@ export function Channels(props: Props) {
     if (atEnd.current) box.scrollTop = box.scrollHeight;
   }, [channel, posts.length]);
   useLayoutEffect(() => {
-    stream.current!.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    stream.current!.querySelector("[aria-current]")?.closest(".post")!.scrollIntoView({ block: "nearest" });
   }, [channel, front?.id]);
 
   const post = (item: QueueItem) => {
