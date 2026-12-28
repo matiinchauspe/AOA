@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PullAction } from "../../model/pulls";
-import type { PullItem, QueueItem, RunItem } from "../../model/queue";
+import type { PullItem, QueueItem, RunItem, SessionItem } from "../../model/queue";
 import type { Question } from "../../model/question";
 import { actOnPull } from "../pulls/actOnPull";
 import { broughtBack, loadReplies, saveReplies, settled, type Kept } from "./kept";
@@ -11,7 +11,7 @@ const REFUSALS = ["gone", "prompt", "changed", "untold", "unfinished"] as const;
 
 type Failure = "failed" | (typeof REFUSALS)[number] | { reason: string } | { over: string };
 type Sending = "sending" | "sent" | Failure;
-type Outcome = { failure: Failure } | { at?: number };
+export type Outcome = { failure: Failure } | { at?: number };
 
 export type Decision = "approve" | "reject";
 
@@ -56,38 +56,39 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem
   const [replies, setReplies] = useState(loadReplies);
   const [sendings, setSendings] = useState<Record<string, Sending | undefined>>({});
   const box = useRef<HTMLTextAreaElement>(null);
-  const onTheWay = useRef(new Set<string>());
+  const onTheWay = useRef(new Map<string, Promise<Outcome>>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   // The answer arrives renders later, when he may already be on another item.
   const latest = useRef(queue);
   latest.current = queue;
+  const written = useRef(replies);
+  written.current = replies;
   useEffect(() => setReplies((all) => settled(all, queue.items)), [queue.items]);
   useEffect(() => saveReplies(replies), [replies]);
 
   const keep = (id: string, change: (kept: Kept) => Kept) => setReplies((all) => ({ ...all, [id]: change(all[id] ?? { draft: "" }) }));
   const mark = (id: string, sending?: Sending) => setSendings((all) => ({ ...all, [id]: sending }));
 
-  async function deliver(item: QueueItem, go: () => Promise<Outcome>, { said, text, goesOn = false }: { said?: string; text?: string; goesOn?: boolean }): Promise<void> {
-    if (onTheWay.current.has(item.id)) return;
-    onTheWay.current.add(item.id);
+  async function deliver(item: QueueItem, go: () => Promise<Outcome>, { said, text, goesOn = false, focus = !goesOn }: { said?: string; text?: string; goesOn?: boolean; focus?: boolean }): Promise<Outcome | undefined> {
+    if (onTheWay.current.has(item.id)) return undefined;
     mark(item.id, "sending");
     const from = Date.now();
-    const before = replies[item.id];
+    const before = written.current[item.id];
     const typed = text !== undefined && before?.draft === text;
     keep(item.id, (kept) => ({ draft: typed ? "" : kept.draft, sent: said === undefined ? kept.sent : { said, text, from } }));
-    if (!goesOn) {
-      latest.current.stay(item);
-      box.current?.focus();
-    }
-    const outcome = await go();
+    if (!goesOn) latest.current.stay(item);
+    if (focus) box.current?.focus();
+    const going = go();
+    onTheWay.current.set(item.id, going);
+    const outcome = await going;
     onTheWay.current.delete(item.id);
     if ("failure" in outcome) {
       keep(item.id, ({ draft }) => ({ draft: typed ? broughtBack(draft, text) : draft, sent: before?.sent }));
       mark(item.id, outcome.failure);
       if (typeof outcome.failure === "object" && "over" in outcome.failure) latest.current.stay(item);
       latest.current.refresh();
-      return;
+      return outcome;
     }
     if (said !== undefined) keep(item.id, ({ draft }) => ({ draft, sent: { said, text, from, at: outcome.at ?? from } }));
     mark(item.id, "sent");
@@ -99,6 +100,7 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem
     // Or J and K, which move him on, would be typed into the next one's box.
     if (goesOn && latest.current.front?.id === item.id) box.current?.blur();
     latest.current.answered(item, goesOn);
+    return outcome;
   }
 
   return {
@@ -112,6 +114,11 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem
       latest.current.stay(item);
       keep(id, (kept) => ({ ...kept, draft: text }));
       setSendings((all) => (all[id] === "sending" ? all : { ...all, [id]: undefined }));
+    },
+    /** From outside its thread, whose box keeps what he was writing there and never gets this text back. */
+    async pass(item: SessionItem, text: string): Promise<Outcome> {
+      while (onTheWay.current.has(item.id)) await onTheWay.current.get(item.id);
+      return (await deliver(item, () => toAgent(item.id, { text }), { said: text, focus: false }))!;
     },
     async send(item: QueueItem, text: string, picks: readonly number[] = []) {
       if (text.trim() === "") return;
