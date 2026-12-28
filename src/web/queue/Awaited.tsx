@@ -4,10 +4,10 @@ import { CloseThread, type Who } from "./OpenThread";
 
 export interface Absent {
   who: Who;
-  why: "loading" | "ended" | "left";
+  why: "loading" | "ended" | "left" | "ticketLeft";
 }
 
-const WHY = { loading: "loading", ended: "agentEnded", left: "leftQueue" } as const;
+const WHY = { loading: "loading", ended: "agentEnded", left: "leftQueue", ticketLeft: "ticketLeft" } as const;
 
 interface Props extends Absent {
   lang: Lang;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Channel, HomedQueue } from "../../model/channels";
 import { anyoneToTell, foremanBrief, asksFirst, asksWhere, foremanHears, foremanIsTold, foremanNotes, foremanPasses, foremanWorks, reportsOf, type Addressee, type Followed, type Kept, type Move, type Noted, type Pass, type Report, type Village, type Working } from "../../model/foreman";
 import type { Work } from "../../model/work";
-import type { IdeaItem, QueueItem, SessionItem } from "../../model/queue";
+import type { IdeaItem, QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { IdeaWays } from "../queue/IdeaTalk";
 import { broughtBack } from "../queue/kept";
 import type { Outcome } from "../queue/useReply";
@@ -31,7 +31,7 @@ interface Around extends Pick<HomedQueue, "items" | "homes" | "projects" | "beca
   /** False until the pull requests are read too, and his greeting would count fewer than wait. */
   whole: boolean;
   seen: boolean;
-  front?: QueueItem;
+  front?: ThreadItem;
   full: boolean;
   closeThread(): void;
   nameOf(id: string): string;

@@ -1,3 +1,4 @@
+import type { TicketItem } from "./backlog";
 import type { Board, BoardSession, Hold } from "./board";
 import { lastMoves, type OpenPull } from "./pulls";
 import { sessionState, type SessionState } from "./sessionstate";
@@ -76,6 +77,9 @@ export interface IdeaItem extends Waiter {
 }
 
 export type QueueItem = SessionItem | PullItem | RunItem | IdeaItem;
+
+/** A ticket opens as a thread but never enters the queue, so it never counts. */
+export type ThreadItem = QueueItem | TicketItem;
 
 export type ItemTalk = { ok: true; count: number; partial?: true; question?: string; request?: Say; closing?: Say } | Extract<Talk, { ok: false }>;
 

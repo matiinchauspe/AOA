@@ -1,5 +1,5 @@
 import { t, type Key, type Lang } from "../../i18n";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
 import type { SentText } from "./kept";
 
@@ -40,7 +40,7 @@ export const plain = (text: string) => text.replace(/[*`#]/g, "").slice(0, 200);
 /** A pull request's or a run's full name is its title. */
 export const shortNameOf = (item: QueueItem, name: string) => (item.kind === "pull" ? "GitHub" : item.kind === "run" ? item.ticket : name);
 
-export function titleOf(item: QueueItem, name: string, lang: Lang): string {
+export function titleOf(item: ThreadItem, name: string, lang: Lang): string {
   if (item.kind === "idea") return plain(item.text.split("\n")[0]!) || name;
   if (item.kind !== "session") return name;
   const { hold, permission, question, talk, why } = item;
@@ -58,6 +58,6 @@ export function subjectOf(item: QueueItem, name: string, lang: Lang): string | u
   return item.talk?.ok && item.talk.count === 0 ? t(lang, "freshSession") : undefined;
 }
 
-export const commandOf = (item: QueueItem) => (item.kind === "session" ? (item.hold ?? item.permission)?.command : undefined);
+export const commandOf = (item: ThreadItem) => (item.kind === "session" ? (item.hold ?? item.permission)?.command : undefined);
 
 export const headingOf = (item: QueueItem, name: string, lang: Lang) => commandOf(item) ?? subjectOf(item, name, lang) ?? name;

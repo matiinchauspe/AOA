@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import { t, type Lang } from "../../i18n";
 import { messagesIn, postsOf, type Channel, type HomedQueue } from "../../model/channels";
 import type { Backlog } from "../../model/backlog";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import { ForemanBox } from "../foreman/ForemanBox";
 import { ForemanLine } from "../foreman/ForemanLine";
 import type { Foreman } from "../foreman/useForeman";
@@ -25,11 +25,11 @@ interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   channel: Channel;
   backlog?: Backlog;
   waiting: number;
-  front?: QueueItem;
+  front?: ThreadItem;
   absent?: Absent;
   after?: QueueItem;
   followed?: SessionItem;
-  whoOf(item: QueueItem): Who;
+  whoOf(item: ThreadItem): Who;
   nameOf(id: string): string;
   colorOf(project: string): string | undefined;
   reply: Reply;
@@ -140,7 +140,7 @@ export function Channels(props: Props) {
           {absent ? (
             <Awaited {...absent} lang={lang} action={jump} onClose={onCloseThread} />
           ) : (
-            front && <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} ideas={foreman.ideas} now={now} lang={lang} action={jump} onClose={onCloseThread} />
+            front && <OpenThread item={front} who={whoOf(front)} nameOf={nameOf} reply={reply} ideas={foreman.ideas} now={now} lang={lang} action={jump} onShow={onShow} onCreate={props.onCreate} onClose={onCloseThread} />
           )}
           {after && (
             <button className="channels-next" onClick={onNext}>

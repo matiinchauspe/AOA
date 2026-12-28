@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PullAction } from "../../model/pulls";
-import type { PullItem, QueueItem, RunItem, SessionItem } from "../../model/queue";
+import type { PullItem, QueueItem, RunItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { Question } from "../../model/question";
 import { actOnPull } from "../pulls/actOnPull";
 import { broughtBack, loadReplies, saveReplies, settled, type Kept } from "./kept";
@@ -52,7 +52,7 @@ export const takesText = (item: QueueItem) =>
 
 export type Reply = ReturnType<typeof useReply>;
 
-export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem; answered(item: QueueItem, goesOn: boolean): void; stay(item: QueueItem): void; refresh(): void }) {
+export function useReply(queue: { items: readonly QueueItem[]; front?: ThreadItem; answered(item: ThreadItem, goesOn: boolean): void; stay(item: ThreadItem): void; refresh(): void }) {
   const [replies, setReplies] = useState(loadReplies);
   const [sendings, setSendings] = useState<Record<string, Sending | undefined>>({});
   const box = useRef<HTMLTextAreaElement>(null);
@@ -70,7 +70,7 @@ export function useReply(queue: { items: readonly QueueItem[]; front?: QueueItem
   const keep = (id: string, change: (kept: Kept) => Kept) => setReplies((all) => ({ ...all, [id]: change(all[id] ?? { draft: "" }) }));
   const mark = (id: string, sending?: Sending) => setSendings((all) => ({ ...all, [id]: sending }));
 
-  async function deliver(item: QueueItem, go: () => Promise<Outcome>, { said, text, goesOn = false, focus = !goesOn }: { said?: string; text?: string; goesOn?: boolean; focus?: boolean }): Promise<Outcome | undefined> {
+  async function deliver(item: ThreadItem, go: () => Promise<Outcome>, { said, text, goesOn = false, focus = !goesOn }: { said?: string; text?: string; goesOn?: boolean; focus?: boolean }): Promise<Outcome | undefined> {
     if (onTheWay.current.has(item.id)) return undefined;
     mark(item.id, "sending");
     const from = Date.now();

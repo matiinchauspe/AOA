@@ -57,6 +57,8 @@ export interface DayEntry {
   at: number;
 }
 
+export const homeOfTicket = (id: string): string | undefined => id.match(/^ticket:([^/]+)\//)?.[1];
+
 const DAY_MS = 24 * 60 * 60_000;
 
 const itemId = (home: string, ticket: string) => `ticket:${home}/${ticket}`;

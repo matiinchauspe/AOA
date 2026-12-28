@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Home } from "../../model/home";
-import type { QueueItem, SessionItem } from "../../model/queue";
+import type { QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { Channel, HomedQueue } from "../../model/channels";
 import type { Village } from "../../model/village";
+import { homeOfTicket } from "../../model/backlog";
 import { useBacklog } from "../tickets/useBacklog";
 import { besides, frontOf, inQueue, type Place } from "./place";
 
@@ -23,12 +24,13 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
   const shown = useRef(0);
   const up = village !== undefined;
   const picked = place.picked ? (place.owner ?? place.id) : undefined;
+  const ticketHome = picked === undefined ? undefined : homeOfTicket(picked);
   const channels = open && full;
-  const backlogs = useBacklog(village, channels && channel !== undefined ? [channel] : []);
+  const backlogs = useBacklog(village, [channels ? channel : undefined, ticketHome].filter((home) => home !== undefined));
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
-    const wanted = [picked !== undefined && `agent=${encodeURIComponent(picked)}`, channels && "talks"].filter(Boolean).join("&");
+    const wanted = [picked !== undefined && ticketHome === undefined && `agent=${encodeURIComponent(picked)}`, channels && "talks"].filter(Boolean).join("&");
     try {
       const response = await fetch(`/api/queue${wanted && `?${wanted}`}`);
       if (!response.ok) return;
@@ -44,7 +46,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
-  }, [picked, channels, pullsRead]);
+  }, [picked, ticketHome, channels, pullsRead]);
 
   useEffect(() => {
     if (up) void read();
@@ -58,9 +60,10 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
   const items = queue?.items ?? [];
   // GitHub's list drops a pull request once his word is the last, and he is still reading it.
   const kept = aside && picked === aside.item.id && !items.some(({ id }) => id === picked) ? aside : undefined;
-  const homes = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }) };
-  const absent = !kept && frontOf(items, place) === undefined ? picked : undefined;
-  const front = kept?.item ?? frontOf(items, place);
+  const homes: Record<string, Home> = { ...queue?.homes, ...(kept?.home && { [kept.item.id]: kept.home }), ...(ticketHome !== undefined && { [picked!]: { project: ticketHome } }) };
+  const ticket = ticketHome === undefined ? undefined : backlogs[ticketHome]?.items.find(({ id }) => id === picked);
+  const front: ThreadItem | undefined = kept?.item ?? ticket ?? frontOf(items, place);
+  const absent = front === undefined ? picked : undefined;
   const followed = items
     .filter((item): item is SessionItem => item.kind === "session" && item.sent !== undefined)
     .toSorted((a, b) => b.sent!.at - a.sent!.at)[0];
@@ -101,6 +104,8 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     front,
     /** The one he picked, when it is not among the items: it has not loaded, or it is gone. */
     absent,
+    /** Its project's tickets were read and it is not among them. */
+    ticketLeft: absent !== undefined && ticketHome !== undefined && backlogs[ticketHome] !== undefined,
     after: after?.id === front?.id ? undefined : after,
     followed,
     /** For a subagent this is not the item in front. */
@@ -109,7 +114,7 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     full: channels,
     channel,
     backlog: channel === undefined ? undefined : backlogs[channel],
-    openFull(id?: QueueItem["id"]) {
+    openFull(id?: ThreadItem["id"]) {
       const shown = id ?? (open ? (front?.id ?? absent) : undefined);
       setChannel(shown === undefined ? undefined : homes[shown]?.project);
       if (id !== undefined) setPlace({ id, picked: true });
@@ -136,10 +141,10 @@ export function useQueue(village: Village | undefined, pullsRead: boolean) {
     next: () => step(1),
     previous: () => step(-1),
     refresh: () => void read(),
-    stay(item: QueueItem) {
+    stay(item: ThreadItem) {
       if (front?.id === item.id && !place.picked) setPlace({ id: item.id, picked: true });
     },
-    answered(item: QueueItem, goesOn: boolean) {
+    answered(item: ThreadItem, goesOn: boolean) {
       if (front?.id === item.id) {
         if (goesOn) move(1);
         else setPlace({ id: item.id, picked: true });

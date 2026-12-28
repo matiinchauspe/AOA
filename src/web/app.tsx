@@ -6,7 +6,8 @@ import { badgesOf, labelOf, nameOf, pullCount, waitingByProject } from "../model
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import { nameFor } from "../model/names";
 import { projectRows, type Channel } from "../model/channels";
-import { ownerOf, type QueueItem, type SessionItem } from "../model/queue";
+import { homeOfTicket } from "../model/backlog";
+import { ownerOf, type SessionItem, type ThreadItem } from "../model/queue";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
@@ -76,7 +77,7 @@ function storage(): Storage | undefined {
 }
 
 type Starting = SessionItem & Required<Pick<SessionItem, "starting">>;
-const isStarting = (item: QueueItem): item is Starting => item.kind === "session" && item.starting !== undefined;
+const isStarting = (item: ThreadItem): item is Starting => item.kind === "session" && item.starting !== undefined;
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => loadLang(storage()));
@@ -133,7 +134,8 @@ export function App() {
 
   const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
   const pathOf = (project: Channel) => village?.workshops.find(({ name }) => name === project)?.project;
-  const workshopOf = (item: QueueItem) => {
+  const workshopOf = (item: ThreadItem) => {
+    if (item.kind === "ticket") return pathOf(item.home);
     if (item.kind === "idea") return pathOf(item.project);
     if (item.kind !== "session") return item.project;
     const agent = agentOf(item.id);
@@ -285,10 +287,10 @@ export function App() {
     const workshop = village?.workshops.find((w) => w.name === name);
     return workshop && colorOf(workshop);
   };
-  const whoOf = (item: QueueItem): Who => {
+  const whoOf = (item: ThreadItem): Who => {
     const agent = agentOf(item.id);
     const name =
-      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : item.kind === "idea" ? t(lang, "idea") : item.starting ? t(lang, "newAgent") : agent ? nameOf(agent, village?.apprentices ?? []) : nameFor(item.id);
+      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : item.kind === "idea" ? t(lang, "idea") : item.kind === "ticket" ? item.title : item.starting ? t(lang, "newAgent") : agent ? nameOf(agent, village?.apprentices ?? []) : nameFor(item.id);
     const { project, deduced } = queue.homes[item.id] ?? {};
     return { name, workshop: project ?? t(lang, "noProject"), project, color: project && colorNamed(project), ...(deduced && { deduced }) };
   };
@@ -301,10 +303,13 @@ export function App() {
   const lastShown = useRef<Absent & { id: string }>(undefined);
   if (awaited) lastShown.current = { id: awaited.id, who: whoWaited(awaited), why: "ended" };
   else if (queue.front && (queue.front.kind !== "session" || queue.front.starting || agentOf(queue.front.id)))
-    lastShown.current = { id: queue.front.id, who: whoOf(queue.front), why: queue.front.kind === "session" ? "ended" : "left" };
+    lastShown.current = { id: queue.front.id, who: whoOf(queue.front), why: queue.front.kind === "session" ? "ended" : queue.front.kind === "ticket" ? "ticketLeft" : "left" };
   const absentOf = (id: string): Absent => {
     if (awaited) return { who: whoWaited(awaited), why: "loading" };
-    return lastShown.current?.id === id ? lastShown.current : { who: { name: nameFor(id), workshop: t(lang, "noProject") }, why: "ended" };
+    if (lastShown.current?.id === id) return lastShown.current;
+    const home = homeOfTicket(id);
+    if (home !== undefined) return { who: { name: id.slice(`ticket:${home}/`.length), workshop: home, color: colorNamed(home) }, why: queue.ticketLeft ? "ticketLeft" : "loading" };
+    return { who: { name: nameFor(id), workshop: t(lang, "noProject") }, why: "ended" };
   };
   const absent = queue.absent === undefined ? undefined : absentOf(queue.absent);
   const nameOfId = (id: string) => queue.items.some((item) => item.id === id && isStarting(item)) ? t(lang, "newAgent") : nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
@@ -534,6 +539,7 @@ export function App() {
                   ideas={foreman.ideas}
                   now={now}
                   lang={lang}
+                  onCreate={terminal.begin}
                   onShow={showConversation}
                   channel={queue.front && queue.homes[queue.front.id]?.project}
                   onChannel={toggleFull}

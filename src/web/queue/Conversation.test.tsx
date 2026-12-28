@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { t, type Lang } from "../../i18n";
 import type { OpenPull } from "../../model/pulls";
-import type { IdeaItem, PullItem, Queue, QueueItem, RunItem, SessionItem } from "../../model/queue";
+import type { IdeaItem, PullItem, Queue, QueueItem, RunItem, SessionItem, ThreadItem } from "../../model/queue";
 import type { HomedQueue } from "../../model/channels";
 import type { Backlog, TicketItem } from "../../model/backlog";
 import type { Say, TalkPage } from "../../model/talk";
@@ -96,6 +96,7 @@ let works: { order: string; text: string; think: boolean; project?: string; idea
 let notes: { action: string; project: string; text?: string; id?: string }[];
 let begun: { project?: string; window: object; title: string }[];
 let backlogs: Record<string, Backlog>;
+let ticketText: () => Response;
 let onIdea: () => Response | Promise<Response>;
 let onWork: (order: string) => Response | Promise<Response>;
 let onAnswer: () => Response | Promise<Response>;
@@ -142,6 +143,7 @@ beforeAll(async () => {
       }
       asked.push(url);
       await late;
+      if (url.startsWith("/api/ticket?")) return ticketText();
       if (url.startsWith("/api/tickets")) return Response.json(backlogs[new URL(url, "http://aldea").searchParams.get("project")!] ?? { items: [], unavailable: [] });
       return Response.json(url.startsWith("/api/talk") ? talkAnswer(new URL(url, "http://aldea").searchParams) : { homes: {}, projects: [], became: {}, ...answer });
     },
@@ -170,6 +172,7 @@ beforeEach(async () => {
   works = [];
   notes = [];
   backlogs = {};
+  ticketText = () => Response.json({ text: "", log: [], stamp: "s1" });
   begun = [];
   onIdea = () => Response.json({ id: "idea:forja/x" });
   onWork = (order) => Response.json({ thread: `new:${order}` });
@@ -205,7 +208,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
   reply = modules.useReply(queue);
   modules.useQueueKeys(true, queue.open, { ...queue, reply: () => (reply.box.current ?? foreman.box.current)?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
   const absent = queue.absent === undefined ? undefined : { who: { name: queue.absent, workshop: "forja" }, why: alive.has(queue.absent) ? ("loading" as const) : ("ended" as const) };
-  const whoOf = ({ id }: QueueItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", project: queue.homes[id]?.project, deduced: queue.homes[id]?.deduced });
+  const whoOf = ({ id }: ThreadItem) => ({ name: id, workshop: queue.homes[id]?.project ?? "forja", project: queue.homes[id]?.project, deduced: queue.homes[id]?.deduced });
   foreman = modules.useForeman({
     ...queue,
     seen: queue.full ? queue.channel === undefined : queue.open && queue.front === undefined && absent === undefined,
@@ -213,6 +216,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
     pass: reply.pass,
     onGo: queue.openChannel,
   });
+  const onCreate = (project?: string) => (window: object, title: string) => void begun.push({ project, window, title });
   const cards = { items: queue.threads, whoOf, colorOf: () => undefined, lang, onShow: queue.show, onSeeIdea: queue.openFull };
   if (queue.full)
     return (
@@ -230,7 +234,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
         onChannel={queue.openChannel}
         onShow={queue.show}
         onSeeIdea={queue.openFull}
-        onCreate={(project) => (window, title) => void begun.push({ project, window, title })}
+        onCreate={onCreate}
         onNext={queue.next}
         onCloseThread={queue.closeThread}
         onVillage={queue.closeFull}
@@ -255,6 +259,7 @@ function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: 
         now={0}
         lang={lang}
         onShow={queue.show}
+        onCreate={onCreate}
         onChannel={() => queue.openFull()}
         channel={queue.front && queue.homes[queue.front.id]?.project}
       />
@@ -1691,6 +1696,47 @@ describe("the channels", () => {
       expect(texts(".tickets [role=status]")).toEqual(["GitHub: HTTP 401"]);
       await clickOn("# forja");
       expect(line()).toBeNull();
+    });
+
+    const openRow = async (title: string) => {
+      await act(async () => line()!.click());
+      await act(async () => [...host.querySelectorAll<HTMLElement>(".ticket-open")].find((row) => row.textContent.startsWith(title))!.click());
+    };
+
+    test("a click on a ticket opens it beside the channel, and its blocker opens from there", async () => {
+      await openHorno();
+      await openRow("Bread 03");
+      expect([queue.full, queue.channel, front()]).toEqual([true, "horno", third.id]);
+      expect(host.querySelector(".queue-head p")!.textContent).toBe("blocked");
+      await clickOn("Waits for: Bread 01 →");
+      expect(front()).toBe(first.id);
+      expect(host.querySelector(".queue-head p")!.textContent).toBe("ready to start");
+      expect(texts(".queue-head .ticket-id, .queue-head .ticket-unblocks")).toEqual(["pan/01", "unblocks 2"]);
+    });
+
+    test("a blocker that opens nothing is only named", async () => {
+      backlogs = { horno: { items: [{ ...third, waitsFor: [{ ticket: "pan/09" }] }], unavailable: [] } };
+      await openHorno();
+      await openRow("Bread 03");
+      expect(texts(".queue-head p")).toContain("Waits for: pan/09");
+      expect(host.querySelector(".ticket-blocker")).toBeNull();
+    });
+
+    test("an open ticket stays open in the rail, and coming back from there lands in its channel", async () => {
+      await openHorno();
+      await openRow("Bread 01");
+      await press("v");
+      expect([queue.full, front()]).toEqual([false, first.id]);
+      await press("v");
+      expect([queue.full, queue.channel, front()]).toEqual([true, "horno", first.id]);
+    });
+
+    test("a ticket that leaves the list is no longer in front, and is known to have left", async () => {
+      await openHorno();
+      await openRow("Bread 01");
+      backlogs = { horno: { items: [second], unavailable: [] } };
+      await beat();
+      expect([queue.front, queue.absent, queue.ticketLeft]).toEqual([undefined, first.id, true]);
     });
 
     test("the ready ones never count in the number", async () => {

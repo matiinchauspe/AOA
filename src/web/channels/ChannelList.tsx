@@ -1,13 +1,13 @@
 import { t, type Lang } from "../../i18n";
 import { agentsOf, projectRows, type Channel, type HomedQueue } from "../../model/channels";
-import type { QueueItem } from "../../model/queue";
+import type { ThreadItem } from "../../model/queue";
 import type { Who } from "../queue/OpenThread";
 
 interface Props extends Pick<HomedQueue, "items" | "homes" | "projects"> {
   channel: Channel;
   waiting: number;
-  front?: QueueItem;
-  whoOf(item: QueueItem): Who;
+  front?: ThreadItem;
+  whoOf(item: ThreadItem): Who;
   colorOf(project: string): string | undefined;
   lang: Lang;
   onChannel(channel: Channel): void;

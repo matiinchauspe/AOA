@@ -17,7 +17,7 @@ export function frontOf(items: readonly QueueItem[], { id, picked = false, owner
   return inQueue(items)[0];
 }
 
-export function besides(items: readonly QueueItem[], front: QueueItem | undefined, step: 1 | -1): string | undefined {
+export function besides(items: readonly QueueItem[], front: { id: string } | undefined, step: 1 | -1): string | undefined {
   const queue = inQueue(items);
   const at = queue.findIndex((item) => item.id === front?.id);
   if (at === -1) return queue.at(step === 1 ? 0 : -1)?.id;

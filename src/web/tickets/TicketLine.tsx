@@ -3,6 +3,7 @@ import { t, type Lang } from "../../i18n";
 import { ticketGroups, type Backlog } from "../../model/backlog";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { Delegate } from "./Delegate";
+import { TicketMarks } from "./TicketMarks";
 import "./tickets.css";
 import { countOf, failedIn, SOURCE_KEY } from "./words";
 
@@ -37,18 +38,17 @@ export function TicketLine({ project, backlog, current, lang, onShow, onCreate }
           ))}
           <ul>
             {groups.flatMap(({ tickets }) =>
-              tickets.map(({ id, state, title, ticket, unblocks, waitsFor, project: label }) => (
-                <li key={id} data-state={state}>
+              tickets.map((item) => (
+                <li key={item.id} data-state={item.state}>
                   <span className="queue-dot" aria-hidden="true" />
-                  <button className="ticket-open" aria-current={id === current || undefined} onClick={() => onShow(id)}>
-                    {title}
+                  <button className="ticket-open" aria-current={item.id === current || undefined} onClick={() => onShow(item.id)}>
+                    {item.title}
                     <small>
-                      <span className="ticket-id">{ticket}</span>
-                      {state === "ready" && unblocks > 0 && <span className="ticket-unblocks">{t(lang, "ticketUnblocks", { n: unblocks })}</span>}
-                      {waitsFor.length > 0 && <span>{t(lang, "ticketWaitsFor", { tickets: waitsFor.map((blocker) => blocker.title ?? blocker.ticket).join(", ") })}</span>}
+                      <TicketMarks item={item} lang={lang} />
+                      {item.waitsFor.length > 0 && <span>{t(lang, "ticketWaitsFor", { tickets: item.waitsFor.map((blocker) => blocker.title ?? blocker.ticket).join(", ") })}</span>}
                     </small>
                   </button>
-                  {state === "ready" && <Delegate project={label} ticket={ticket} lang={lang} onCreate={onCreate} />}
+                  {item.state === "ready" && <Delegate project={item.project} ticket={item.ticket} lang={lang} onCreate={onCreate} />}
                 </li>
               )),
             )}
