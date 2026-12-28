@@ -161,8 +161,8 @@ async function openFirst(lang?: Lang) {
   await act(async () => queue.next());
 }
 
-function Rail({ village = VILLAGE, lang = "en" }: { village?: Village; lang?: Lang }) {
-  queue = modules.useQueue(village);
+function Rail({ village = VILLAGE, lang = "en", pullsRead = true }: { village?: Village; lang?: Lang; pullsRead?: boolean }) {
+  queue = modules.useQueue(village, pullsRead);
   reply = modules.useReply(queue);
   modules.useQueueKeys(true, queue.open, { ...queue, reply: () => (reply.box.current ?? foreman.box.current)?.focus(), toggleFull: () => (queue.full ? queue.closeFull() : queue.openFull()) });
   const absent = queue.absent === undefined ? undefined : { who: { name: queue.absent, workshop: "forja" }, why: alive.has(queue.absent) ? ("loading" as const) : ("ended" as const) };
@@ -1716,6 +1716,19 @@ describe("the foreman", () => {
       expect(bodies()).toEqual([`${t(lang, "briefMany", { n: 4, where: "" })}${t(lang, "briefWorksOne")}. ${t(lang, "briefFirst")}`]);
       expect(cards()).toEqual(["a", "b", "c"]);
     });
+
+  test("his greeting counts the pull requests once they are read, and then stays as it was", async () => {
+    answer = { ...HOMED, items: [item("a")], waiting: 1 };
+    await render(<Rail pullsRead={false} />);
+    expect(bodies()).toEqual([`${t("en", "briefOne", { where: "" })}.`]);
+    answer = { ...HOMED, items: [item("a"), pull(7)], waiting: 2 };
+    await render(<Rail />);
+    const greeting = `${t("en", "briefMany", { n: 2, where: "" })}.`;
+    expect(bodies()).toEqual([greeting]);
+    answer = HOMED;
+    await beat();
+    expect(bodies()).toEqual([greeting]);
+  });
 
   test("says so when nobody waits, also after Next waiting", async () => {
     answer = { ...HOMED, items: [], waiting: 0 };

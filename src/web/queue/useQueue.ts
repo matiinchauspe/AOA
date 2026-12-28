@@ -8,8 +8,9 @@ import { besides, frontOf, inQueue, type Place } from "./place";
 /** The transcript can grow with no board change to announce it. */
 const POLL_MS = 4_000;
 
-export function useQueue(village: Village | undefined) {
-  const [queue, setQueue] = useState<HomedQueue | undefined>();
+/** The server learns the pull requests only from the plates, so `pullsRead` says when a read can hold them. */
+export function useQueue(village: Village | undefined, pullsRead: boolean) {
+  const [queue, setQueue] = useState<HomedQueue & { whole: boolean }>();
   const [open, setOpen] = useState(true);
   const [full, setFull] = useState(false);
   const [channel, setChannel] = useState<Channel>();
@@ -31,11 +32,11 @@ export function useQueue(village: Village | undefined) {
       // Answers can come back out of order, and an older one would undo what he just did.
       if (mine < shown.current) return;
       shown.current = mine;
-      setQueue(next);
+      setQueue({ ...next, whole: pullsRead });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
-  }, [picked, channels]);
+  }, [picked, channels, pullsRead]);
 
   useEffect(() => {
     if (up) void read();
@@ -78,6 +79,7 @@ export function useQueue(village: Village | undefined) {
 
   return {
     ready: queue !== undefined,
+    whole: queue?.whole ?? false,
     waiting: inQueue(items).length,
     items,
     /** With the pull request that left the queue at his comment, whose post would vanish beside its open thread. */

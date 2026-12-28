@@ -103,13 +103,13 @@ export function App() {
 
   const village = state.status === "up" ? state.village : undefined;
   const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
-  const queue = useQueue(village);
+  const plates = usePlates(state.status === "up");
+  const queue = useQueue(village, plates !== undefined);
   const reply = useReply(queue);
   const select: typeof choice.select = (next, via) => {
     queue.close();
     choice.select(next, via);
   };
-  const plates = usePlates(state.status === "up");
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
