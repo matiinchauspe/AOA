@@ -21,9 +21,9 @@
 .order-ways .btn { font-size: 12.5px; padding: 6px 11px; }
 .order-ways .btn-gold { font-variant-numeric: tabular-nums; }
 .said-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.said-choices button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #211913; color: var(--text); font: 600 13px system-ui, sans-serif; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
-.said-choices button:hover { border-color: var(--gold); }
-.said-choices i { flex: none; width: 9px; height: 12px; border-radius: 2px; background: #8a7a66; }
+.said-choice { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #211913; color: var(--text); font: 600 13px system-ui, sans-serif; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
+.said-choice:hover { border-color: var(--gold); }
+.said-choice i { flex: none; width: 9px; height: 12px; border-radius: 2px; background: #8a7a66; }
 
 .foreman-stream { padding: 22px 18px 18px; }
 .channel > .foreman-box { border-top: 1px solid var(--line); padding-bottom: 14px; }

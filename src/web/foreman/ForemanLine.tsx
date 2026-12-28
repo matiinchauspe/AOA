@@ -84,7 +84,7 @@ function WhichAgent({ id, to, move, foreman, items, whoOf }: { id: number; to: s
       {move.agents.map((one) => {
         const item = items.find((item) => item.id === one.agent);
         return (
-          <button key={one.agent} onClick={() => foreman.pick(id, to, one, move.text)}>
+          <button key={one.agent} className="said-choice" onClick={() => foreman.pick(id, to, one, move.text)}>
             <i style={{ background: item && whoOf(item).color }} aria-hidden="true" />
             {[one.name, one.project].filter(Boolean).join(" · ")}
           </button>

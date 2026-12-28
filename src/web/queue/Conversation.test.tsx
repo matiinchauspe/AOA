@@ -1873,6 +1873,25 @@ describe("the foreman", () => {
         expect(answers).toHaveLength(1);
       });
 
+    test("his buttons look like buttons, not like the threads listed in a channel", async () => {
+      const sheet = document.head.appendChild(document.createElement("style"));
+      const css = ["../styles.css", "../channels/channels.css", "../foreman/foreman.css"].map((file) => Bun.file(new URL(file, import.meta.url)).text());
+      sheet.textContent = (await Promise.all(css)).join("\n");
+      const looks = (selector: string) => {
+        const { width, borderTopWidth } = document.defaultView!.getComputedStyle(host.querySelector(selector)!);
+        return { full: width === "100%", border: borderTopWidth };
+      };
+      try {
+        await render(<Rail />);
+        await tell("Tell Lola to stop");
+        expect(looks(".order-ways .btn")).toEqual({ full: false, border: "1px" });
+        await tell("Tell Nati to stop");
+        expect(looks(".said-choice")).toEqual({ full: false, border: "1px" });
+      } finally {
+        sheet.remove();
+      }
+    });
+
     test("the sent line has its thread at hand", async () => {
       await render(<Rail />);
       await tell("Tell Lola to stop");
