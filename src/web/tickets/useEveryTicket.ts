@@ -17,9 +17,7 @@ export function useEveryTicket(up: boolean, seen: boolean) {
       if (mine < shown.current) return;
       shown.current = mine;
       setBacklog(next);
-    } catch {
-      // The last answer stays: old tickets are better than none.
-    }
+    } catch {}
   }, []);
 
   useEffect(() => {

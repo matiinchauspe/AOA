@@ -26,9 +26,7 @@ export function useBacklog(village: Village | undefined, wanted: readonly string
       if (mine < (shown.current[project] ?? 0)) return;
       shown.current[project] = mine;
       setBacklogs((all) => ({ ...all, [project]: backlog }));
-    } catch {
-      // The backlog already on the page stays, and the next poll asks again.
-    }
+    } catch {}
   }
 
   useEffect(() => {
