@@ -1303,6 +1303,26 @@ describe("the numbers", () => {
     }
   });
 
+  test("the open one is brought into sight again when it comes back at another place", async () => {
+    const scroll = dom.Element.prototype.scrollIntoView;
+    const shown: (string | null)[] = [];
+    dom.Element.prototype.scrollIntoView = function () {
+      shown.push(this.textContent);
+    };
+    try {
+      await render(<Rail />);
+      await type("Dale");
+      answer = { items: [item("b"), item("c"), item("a", WORKS)], waiting: 2 };
+      await press("Enter", { target: box()! });
+      expect(marked()).toBe(-1);
+      answer = { items: [item("b"), item("c"), item("a", { since: "2030-01-01T00:00:00.000Z" })], waiting: 3 };
+      await beat();
+      expect([marked(), shown.at(-1)]).toEqual([2, "3"]);
+    } finally {
+      dom.Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("the tab says the same number, also right after he answers", async () => {
     await render(<Rail />);
     expect([badge(), numbers().length]).toEqual(["3", 3]);
