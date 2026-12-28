@@ -54,7 +54,6 @@ export interface PullItem extends Waiter {
   hasFragua: boolean;
 }
 
-/** A run whose ticket is still open: it parked a question, or it ended. */
 export interface RunItem extends Waiter {
   kind: "run";
   ticket: string;

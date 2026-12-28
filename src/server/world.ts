@@ -25,7 +25,6 @@ export interface WorldOptions {
    * Throws on a failure rather than answering undefined.
    */
   resolveRepo?(snapshot: Snapshot, project: string): Promise<string | undefined>;
-  /** Undefined when it cannot tell. */
   ticketOpen?(sheet: Sheet, project: string, ticket: string): boolean | undefined;
   pollMs?: number;
   now?: () => number;

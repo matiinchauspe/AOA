@@ -13,7 +13,6 @@ import type { ActionResult, Snapshot } from "./workshop";
 export interface RunsOptions {
   workspace?: string;
   folderOf(entry: { artifacts?: string } | undefined, project: string): string;
-  /** The last list read for a project, since a tracker's ticket has no file to look at. */
   listOf(project: string): TicketList | undefined;
 }
 
@@ -54,7 +53,6 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
     return undefined;
   }
 
-  /** Undefined when aldea cannot tell, which must neither add a run nor drop one. */
   function isOpen(sheet: Sheet, project: string, id: string): boolean | undefined {
     if (FILE_TICKET.test(id)) {
       try {

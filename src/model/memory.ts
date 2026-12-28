@@ -2,7 +2,7 @@ import type { BoardSession } from "./board";
 import type { Apprentice } from "./village";
 import { overgrowth, RECEDES_MS, type Receding } from "./weeds";
 
-/** What the village remembers between runs, since Tenaza's board shows an ended session for only 24 h. */
+/** Outlives a restart of aldea, since Tenaza's board shows an ended session for only 24 h. */
 export interface Memory {
   /** Walks along a workshop's path, decayed to `at`. */
   paths: Record<string, { use: number; at: number }>;
@@ -10,7 +10,6 @@ export interface Memory {
   active: Record<string, number>;
   /** The cover a workshop's weeds had when activity returned, so they clear over days instead of at once. */
   receding: Record<string, Receding>;
-  /** When the last run of each still-open ticket ended, by project and then by ticket. */
   runs: Record<string, Record<string, number>>;
 }
 
@@ -142,7 +141,7 @@ export function seenSessions(memory: Memory, sessions: readonly BoardSession[], 
 export const endedRuns = ({ runs }: Memory): EndedRun[] =>
   Object.entries(runs).flatMap(([project, tickets]) => Object.entries(tickets).map(([ticket, at]) => ({ project, ticket, at })));
 
-/** `isOpen` answers undefined when it cannot tell, which keeps a run already remembered and adds none. */
+/** Undefined from `isOpen` neither adds a run nor drops one, so a list that failed to load loses nothing. */
 export function seenRuns(
   memory: Memory,
   sessions: readonly BoardSession[],
