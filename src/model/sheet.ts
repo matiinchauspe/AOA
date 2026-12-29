@@ -1,4 +1,4 @@
-/** One table of the workshop sheet, `~/.aldea/talleres.toml`. */
+/** One table of the workshop sheet, `~/.aldea/workshops.toml`. */
 export interface SheetEntry {
   /** A Linear team key: a team cannot be deduced, so Linear is read only when declared. */
   linear?: string;
@@ -10,7 +10,7 @@ export interface SheetEntry {
   color?: string;
   /** Where the repo is checked out, as written: `~/` is the caller's to expand. */
   path?: string;
-  /** `barrio = "herreria"`: the project stands inside The Forge. */
+  /** `district = "forge"`: the project stands inside The Forge. */
   forge: boolean;
 }
 
@@ -25,7 +25,9 @@ export interface SheetError {
 
 export type SheetResult = { ok: true; sheet: Sheet; onlyListed?: boolean } | { ok: false; error: SheetError };
 
-const KEYS = ["linear", "artifacts", "tickets", "repo", "path", "edificio", "color", "barrio"] as const;
+const KEYS = ["linear", "artifacts", "tickets", "repo", "path", "building", "color", "district"] as const;
+
+const RENAMED: Readonly<Record<string, string>> = { edificio: "building", barrio: 'district = "forge"' };
 
 const ONLY_LISTED = "only_listed";
 
@@ -98,6 +100,7 @@ export function parseSheet(text: string): SheetResult {
     for (const [key, value] of Object.entries(values)) {
       const at = lineOf(lines, project, key);
       if (key === ONLY_LISTED) return fail(at, `${ONLY_LISTED} goes above the first table, not inside [${project}]`);
+      if (Object.hasOwn(RENAMED, key)) return fail(at, `[${project}] ${key} is now ${RENAMED[key]}`);
       if (!(KEYS as readonly string[]).includes(key)) {
         return fail(at, `[${project}] has an unknown key "${key}" (known: ${KEYS.join(", ")})`);
       }
@@ -127,11 +130,11 @@ export function parseSheet(text: string): SheetResult {
       } else if (key === "color") {
         if (!COLOR.test(value)) return fail(at, `[${project}] color must be a hex colour like "#3a7bd5"`);
         entry.color = value;
-      } else if (key === "edificio") {
-        if (value.trim() === "") return fail(at, `[${project}] edificio must not be empty`);
+      } else if (key === "building") {
+        if (value.trim() === "") return fail(at, `[${project}] building must not be empty`);
         entry.building = value;
-      } else if (key === "barrio") {
-        if (value !== "herreria") return fail(at, `[${project}] barrio must be "herreria"`);
+      } else if (key === "district") {
+        if (value !== "forge") return fail(at, `[${project}] district must be "forge"`);
         entry.forge = true;
       }
     }

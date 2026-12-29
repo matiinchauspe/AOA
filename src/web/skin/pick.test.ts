@@ -92,10 +92,10 @@ describe("pick", () => {
 });
 
 describe("the Forge", () => {
-  const herreria = workshop("tenaza");
+  const forge = workshop("tenaza");
   const bays = [
     { workshop: yunque, outline, reach: outline, forge: true },
-    { workshop: herreria, outline: outline.map(([x, y]) => [x + 200, y] as [number, number]), reach: outline, forge: true },
+    { workshop: forge, outline: outline.map(([x, y]) => [x + 200, y] as [number, number]), reach: outline, forge: true },
   ];
 
   test("a click on any bay opens the Forge, never the station under the pointer", () => {
@@ -106,15 +106,15 @@ describe("the Forge", () => {
   test("a pill on its plaque opens that station, over the plaque and the bays", () => {
     const plates = [
       { left: 100, top: 100, width: 200, height: 40, target: { kind: "forge" as const } },
-      { left: 110, top: 120, width: 40, height: 14, target: { kind: "workshop" as const, workshop: herreria } },
+      { left: 110, top: 120, width: 40, height: 14, target: { kind: "workshop" as const, workshop: forge } },
     ];
-    expect(pick(120, 125, { plates, buildings: bays })).toEqual({ kind: "workshop", workshop: herreria });
+    expect(pick(120, 125, { plates, buildings: bays })).toEqual({ kind: "workshop", workshop: forge });
     expect(pick(250, 105, { plates, buildings: bays })).toEqual({ kind: "forge" });
   });
 
   test("hovering a bay marks no station", () => {
     expect(hovered(150, 150, [], bays)).toBeUndefined();
-    expect(hovered(150, 150, [], [...bays, { workshop: herreria, outline, reach: outline }])).toBe("tenaza");
+    expect(hovered(150, 150, [], [...bays, { workshop: forge, outline, reach: outline }])).toBe("tenaza");
   });
 });
 

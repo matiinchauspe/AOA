@@ -18,17 +18,17 @@ const workshop = (over: Partial<Workshop>): Workshop => ({
 });
 
 describe("styles", () => {
-  test("the sheet's edificio picks the style", () => {
+  test("the sheet's building picks the style", () => {
     expect(styleFor(workshop({ building: "barn" }))).toBe(STYLES.barn);
   });
 
-  test("an unknown edificio falls back to a style derived from the project, stable across calls", () => {
+  test("an unknown building falls back to a style derived from the project, stable across calls", () => {
     const first = styleFor(workshop({ building: "castle" }));
     expect(styleFor(workshop({ building: "castle" }))).toBe(first);
     expect(Object.values(STYLES)).toContain(first);
   });
 
-  test("a Forge project with no edificio is stone", () => {
+  test("a Forge project with no building is stone", () => {
     expect(styleFor(workshop({ inForge: true })).kind).toBe("forge");
   });
 

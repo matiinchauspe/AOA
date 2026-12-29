@@ -48,7 +48,7 @@ Its internal name is still `aldea`.
 4. Set `ALDEA_PROJECTS` to the folder that holds your clones, one per project, such as `~/code`.
    Batons, artifact tickets and ideas come from [Yunque](https://github.com/matiinchauspe/yunque)'s
    home, `~/.yun` unless `YUN_HOME` says otherwise. Most workshops need nothing else; the
-   exceptions go in `talleres.toml`, as [Configuring the village](#configuring-the-village)
+   exceptions go in `workshops.toml`, as [Configuring the village](#configuring-the-village)
    says. When either folder is missing, the app prints a line at startup naming what that disables.
 
 5. Start the app:
@@ -64,7 +64,7 @@ Its internal name is still `aldea`.
 | Variable | Default | What it sets |
 | -------- | ------- | ------------ |
 | `ALDEA_PORT` | `4790` | The port the app serves on. |
-| `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` lives, with what the village remembers: each workshop's plot (`plots.json`), and path use, last activity and the runs that ended with their ticket open (`memory.json`). |
+| `ALDEA_HOME` | `~/.aldea` | Where `workshops.toml` lives, with what the village remembers: each workshop's plot (`plots.json`), and path use, last activity and the runs that ended with their ticket open (`memory.json`). |
 | `TENAZA_URL` | `http://127.0.0.1:4747` | The Tenaza daemon to read sessions from, and to answer the actions it holds. |
 | `TENAZA_HOME` | `~/.tenaza` | Tenaza's own folder, where the server reads the token that answering a held action needs. |
 | `ALDEA_PROJECTS` | unset | The folder with one clone per project. Without it a project's folder is found only through `path` or an agent running inside it, and the foreman cannot open an agent for something that has no project yet. |
@@ -79,7 +79,7 @@ Its internal name is still `aldea`.
 ## Configuring the village
 
 Each Tenaza project is a workshop. A workshop stands while an agent of that project is live, or
-while `talleres.toml` (inside `ALDEA_HOME`) has a table for it — so a project you want standing
+while `workshops.toml` (inside `ALDEA_HOME`) has a table for it — so a project you want standing
 with nobody working there needs its table, even an empty one:
 
 ```toml
@@ -126,17 +126,21 @@ Set a key on the project's table only when the default above is wrong for it:
 | `path = "~/code/app"` | The repo is not at `ALDEA_PROJECTS/<project>/`, as when the clone's folder has another name. `yunque` needs it then too, so that its worktrees are not taken for other projects' repos. Absolute, or starting with `~/`. An agent labelled with the project, as Delegate's are, does not tell the village where its repo is. |
 | `artifacts = "<folder>"` | The folder under `artifacts/` in Yunque's home is named differently from the project. |
 | `color = "#3366cc"` | You want the tribe in a colour of your own. |
-| `edificio = "tower"` | You want a building style of your own: `house`, `mill`, `tower`, `barn`, `hall` or `forge`. |
-| `barrio = "herreria"` | The workshop stands inside The Forge. |
+| `building = "tower"` | You want a building style of your own: `house`, `mill`, `tower`, `barn`, `hall` or `forge`. |
+| `district = "forge"` | The workshop stands inside The Forge. |
 
 `tickets = "linear:<TEAM>"` and `tickets = "artifacts:<folder>"` are the older form of `linear`
 and `artifacts`, still read; a table may not declare the same source both ways. Any other key,
 or a malformed value, is reported on the page with its line, and the village ignores the whole
 sheet until it is fixed.
 
+A sheet from before these names is called `talleres.toml`, with `edificio` for `building` and
+`barrio = "herreria"` for `district = "forge"`. It is no longer read: rename the file and the keys. The
+page says which one is left.
+
 When the village cannot find a project's folder, its tickets and PRs say so, and no agent opens for
 it: *Can't find this project's folder: put its clone in ALDEA_PROJECTS, or set `path` on its table in
-talleres.toml*. `repo` is enough when you only need GitHub.
+workshops.toml*. `repo` is enough when you only need GitHub.
 
 ### Delegate, Open and Resume
 
@@ -175,7 +179,7 @@ has not moved in three days goes to "forgotten", outside that count.
 | Open an agent | Its project's folder, in `ALDEA_PROJECTS` or named by `path`; tmux and `claude` |
 | Keep ideas | Yunque's home |
 | Read pull requests and GitHub issues, and answer or merge a pull request | `gh`, logged in |
-| Read Linear tickets | `LINEAR_API_KEY`, and the team in `talleres.toml` |
+| Read Linear tickets | `LINEAR_API_KEY`, and the team in `workshops.toml` |
 
 ### The foreman
 

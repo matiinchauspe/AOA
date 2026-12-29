@@ -32,7 +32,7 @@ const home = join(root, "home");
 const echoDir = join(root, "echo");
 mkdirSync(home);
 mkdirSync(echoDir);
-writeFileSync(join(home, "talleres.toml"), Array.from({ length: 6 }, (_, i) => `[p${i + 1}]\ncolor = "#${((i * 0x2f5a3) & 0xffffff).toString(16).padStart(6, "0")}"\n`).join("\n"));
+writeFileSync(join(home, "workshops.toml"), Array.from({ length: 6 }, (_, i) => `[p${i + 1}]\ncolor = "#${((i * 0x2f5a3) & 0xffffff).toString(16).padStart(6, "0")}"\n`).join("\n"));
 
 const socket = `aldea-latency-${process.pid}`;
 const tmux = (...rest: string[]) => Bun.spawnSync(["tmux", "-L", socket, ...rest], { env: { ...process.env, TMUX: undefined } });

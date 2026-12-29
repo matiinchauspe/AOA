@@ -138,11 +138,11 @@ async function village(server: { port?: number }): Promise<VillageMessage> {
 }
 
 describe("the workshop sheet", () => {
-  test("lays the village out from talleres.toml and counts commits into tiers", async () => {
+  test("lays the village out from workshops.toml and counts commits into tiers", async () => {
     const home = tempHome();
     writeFileSync(
-      join(home, "talleres.toml"),
-      '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\ncolor = "#3a7bd5"\n',
+      join(home, "workshops.toml"),
+      '[yunque]\ndistrict = "forge"\nrepo = "me/yunque"\ncolor = "#3a7bd5"\n',
     );
     const server = aldea(fakeTenaza(), { home, commitCount: async () => 1500, pollMs: 20 });
     const deadline = Date.now() + 3000;
@@ -158,7 +158,7 @@ describe("the workshop sheet", () => {
 
   test("a workshop grows a tier when its commit count crosses the next step", async () => {
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\n');
+    writeFileSync(join(home, "workshops.toml"), '[yunque]\ndistrict = "forge"\nrepo = "me/yunque"\n');
     const counts = join(home, "commits.json");
     writeFileSync(counts, JSON.stringify({ "me/yunque": 50 }));
     const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), commitTtlMs: 0, pollMs: 20 });
@@ -193,7 +193,7 @@ describe("the workshop sheet", () => {
 
     async function run(dir: string, sheet: string) {
       const home = tempHome();
-      writeFileSync(join(home, "talleres.toml"), sheet);
+      writeFileSync(join(home, "workshops.toml"), sheet);
       const asked: string[] = [];
       const running = startServer({
         port: 0,
@@ -236,7 +236,7 @@ describe("the workshop sheet", () => {
 
   test("a malformed sheet is reported with its line, and the village still draws", async () => {
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), '[yunque]\ncolor = "red"\n');
+    writeFileSync(join(home, "workshops.toml"), '[yunque]\ncolor = "red"\n');
     const message = await village(aldea(fakeTenaza(), { home }));
     expect(message.status).toBe("up");
     if (message.status !== "up") return;
@@ -522,7 +522,7 @@ describe("train agent", () => {
     mkdirSync(feature, { recursive: true });
     for (const n of ["01", "02", "03"]) writeFileSync(join(feature, `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), '[yunque]\ntickets = "artifacts:yunque"\n');
+    writeFileSync(join(home, "workshops.toml"), '[yunque]\ntickets = "artifacts:yunque"\n');
     const opened: OpenWindow[] = [];
     const terminals: TerminalHost = {
       ...fakeTerminals().host,
@@ -646,7 +646,7 @@ describe("train agent", () => {
 
     async function village(root: string, sessions: string[], sheet = "") {
       const home = tempHome();
-      writeFileSync(join(home, "talleres.toml"), sheet);
+      writeFileSync(join(home, "workshops.toml"), sheet);
       const opened: OpenWindow[] = [];
       const terminals: TerminalHost = {
         ...fakeTerminals().host,
@@ -783,7 +783,7 @@ describe("work he asks for in his own words", () => {
       writeFileSync(join(root, ".yun", "artifacts", "telar", "v1", "01-t.md"), "# 01 — T\n\n**Status:** open\n");
     }
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), "[lost]\n");
+    writeFileSync(join(home, "workshops.toml"), "[lost]\n");
     const opened: OpenWindow[] = [];
     const closed = new Set<string>();
     const windowOf = (n: number) => ({ id: `@${n}`, name: "w", command: "claude", path: root, tmux: { socket: "/s", panes: [`%${n}`] } });
@@ -1052,7 +1052,7 @@ describe("a workshop's shell", () => {
     const root = tempHome();
     mkdirSync(join(root, "code", "tenaza", ".git"), { recursive: true });
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), sheet);
+    writeFileSync(join(home, "workshops.toml"), sheet);
     const opened: OpenWindow[] = [];
     const terminals: TerminalHost = {
       ...fakeTerminals().host,
@@ -1209,7 +1209,7 @@ describe("the workshop endpoints", () => {
 describe("the PR action endpoint", () => {
   function withRepo(listed: unknown[], locked = true) {
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), '[yunque]\nrepo = "me/yunque"\n');
+    writeFileSync(join(home, "workshops.toml"), '[yunque]\nrepo = "me/yunque"\n');
     const calls: string[] = [];
     const running = startServer({
       port: 0,
@@ -1364,7 +1364,7 @@ describe("the project of each thread", () => {
     for (const repo of ["aldea", "horno", ".cache", "old-name"]) mkdirSync(join(root, "code", repo, ".git"), { recursive: true });
     mkdirSync(join(root, "code", "not-a-repo"));
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), `${setting}[yunque]\npath = "${join(root, "code", "old-name")}"\n`);
+    writeFileSync(join(home, "workshops.toml"), `${setting}[yunque]\npath = "${join(root, "code", "old-name")}"\n`);
     mkdirSync(join(talks, "-ws"));
     for (const [id, touched] of Object.entries(paths)) {
       const content = touched.map((path, i) => ({ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: join(root, path) } }));

@@ -187,11 +187,11 @@ describe("plots", () => {
 describe("the sheet in the village", () => {
   const sheet = `
 [yunque]
-barrio = "herreria"
+district = "forge"
 color = "#3a7bd5"
 repo = "me/yunque"
 tickets = "artifacts:aldea-v1"
-edificio = "forge"
+building = "forge"
 
 [reservee]
 tickets = "linear:RES"

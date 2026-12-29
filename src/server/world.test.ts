@@ -242,3 +242,20 @@ describe("the village's memory", () => {
     expect(homeless.snapshot()!.village.memory).toBeUndefined();
   });
 });
+
+describe("the workshop sheet", () => {
+  test("left under its older name is reported, not taken for no sheet at all", () => {
+    const home = mkdtempSync(join(tmpdir(), "aldea-world-"));
+    const messages: VillageMessage[] = [];
+    const created = createWorld({ home, pollMs: 1_000_000_000, onChange: (message) => messages.push(message) });
+    stops.push(() => {
+      created.stop();
+      rmSync(home, { recursive: true, force: true });
+    });
+    created.setBoard(board);
+    expect(messages.at(-1)).not.toHaveProperty("sheetError");
+    writeFileSync(join(home, "talleres.toml"), "[alpha]\n");
+    created.setBoard(board);
+    expect(messages.at(-1)).toMatchObject({ sheetError: { message: expect.stringContaining("workshops.toml") } });
+  });
+});

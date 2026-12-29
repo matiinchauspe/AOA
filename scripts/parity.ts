@@ -303,7 +303,7 @@ let failed = false;
 try {
   for (const home of ["home", "home-against"]) {
     mkdirSync(join(root, home));
-    if (TIERS || flag("grow")) writeFileSync(join(root, home, "talleres.toml"), PROJECTS.map((p) => `[${p}]\nrepo = "me/${p}"\n`).join("\n"));
+    if (TIERS || flag("grow")) writeFileSync(join(root, home, "workshops.toml"), PROJECTS.map((p) => `[${p}]\nrepo = "me/${p}"\n`).join("\n"));
   }
   if (TIERS || flag("grow")) writeCommits(flag("grow") ? 150 : undefined);
   else writeFileSync(join(root, "commits.json"), "{}");

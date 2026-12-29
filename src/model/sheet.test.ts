@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { parseSheet } from "./sheet";
 
 describe("parseSheet", () => {
-  test("reads each table's ticket sources, repo, drawing and barrio", () => {
+  test("reads each table's ticket sources, repo, drawing and district", () => {
     const result = parseSheet(`[yunque]
 artifacts = "aldea-v1"
 linear = "YQ"
 repo = "me/yunque"
-edificio = "forge"
+building = "forge"
 color = "#3a7bd5"
-barrio = "herreria"
+district = "forge"
 
 [reservee]
 linear = "RES"
@@ -79,8 +79,8 @@ repo =
     ['artifacts = ""', 2, "artifacts"],
     ['repo = "not a repo"', 2, "repo"],
     ['color = "blue"', 2, "color"],
-    ['barrio = "norte"', 2, "barrio"],
-    ["edificio = 3", 2, "edificio"],
+    ['district = "norte"', 2, "district"],
+    ["building = 3", 2, "building"],
     ['path = "code/aldea"', 2, "path"],
     ['path = ""', 2, "path"],
     ['colour = "#fff"', 2, "unknown key"],
@@ -105,6 +105,11 @@ repo =
     const inside = parseSheet("[a]\nonly_listed = true\n");
     expect(inside).toMatchObject({ ok: false, error: { line: 2 } });
     if (!inside.ok) expect(inside.error.message).toContain("above the first table");
+  });
+
+  test("a key by its older Spanish name says its new one, on its line", () => {
+    expect(parseSheet('[a]\nbarrio = "herreria"\n')).toEqual({ ok: false, error: { line: 2, message: '[a] barrio is now district = "forge"' } });
+    expect(parseSheet('[a]\nedificio = "mill"\n')).toEqual({ ok: false, error: { line: 2, message: "[a] edificio is now building" } });
   });
 
   test("finds the bad key's line in a later table", () => {
