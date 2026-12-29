@@ -1,5 +1,5 @@
 import type { PlateFacts } from "./plates";
-import { isReady, type ChecksState } from "./pulls";
+import { isReady, mergeBlock, type ChecksState } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import { stateOf } from "./states";
 import { everyAgent, type Village } from "./village";
@@ -27,7 +27,8 @@ export function watchOf(village: Village | undefined, plates: Readonly<Record<st
   if (plates) {
     watch.pulls = {};
     for (const [project, facts] of Object.entries(plates)) {
-      for (const pull of facts.pulls) watch.pulls[`${project}#${pull.number}`] = { checks: pull.checks, ready: isReady(pull) };
+      // Left out while GitHub looks at it again, as after each merge to its base, or its return would sound ready.
+      for (const pull of facts.pulls) if (mergeBlock(pull) !== "checking") watch.pulls[`${project}#${pull.number}`] = { checks: pull.checks, ready: isReady(pull) };
     }
   }
   return watch;

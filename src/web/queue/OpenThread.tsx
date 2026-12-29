@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { ChecksState } from "../../model/pulls";
 import type { SessionItem, ThreadItem } from "../../model/queue";
+import { BLOCK } from "../pulls/PullButtons";
 import { STATE_KEY } from "../rail/words";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { Blockers } from "../tickets/Blockers";
@@ -43,7 +44,7 @@ const CHECKS: Record<ChecksState, Key> = { pass: "pullGreen", fail: "pullRed", p
 
 export const statusOf = (item: ThreadItem): Key[] => {
   if (item.kind === "ticket") return [TICKET_STATE[item.state]];
-  if (item.kind === "pull") return [CHECKS[item.pull.checks]];
+  if (item.kind === "pull") return [CHECKS[item.pull.checks], ...(item.pull.hold ? [BLOCK[item.pull.hold]] : [])];
   if (item.kind === "run") return [item.parked ? "runParked" : "runEnded"];
   if (item.kind === "idea") return ["ideaOpen"];
   if (item.starting) return ["stateStarting"];

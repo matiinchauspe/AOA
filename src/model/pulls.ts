@@ -1,5 +1,8 @@
 export type ChecksState = "pass" | "fail" | "pending" | "none";
 
+/** What GitHub itself says stands between an open PR and its merge, besides its checks. */
+export type MergeHold = "conflicts" | "behind" | "changes" | "review" | "rules" | "checking";
+
 export interface Pull {
   number: number;
   title: string;
@@ -8,6 +11,7 @@ export interface Pull {
   checks: ChecksState;
   fragua: ChecksState;
   labels: string[];
+  hold?: MergeHold;
 }
 
 export interface Remark {
@@ -90,6 +94,18 @@ function remarksOf(raw: Entry, login: string | undefined): Remark[] {
     .sort((a, b) => a.at - b.at);
 }
 
+function holdOf({ mergeStateStatus: state, mergeable, reviewDecision }: Entry): MergeHold | undefined {
+  if (state === "DIRTY" || mergeable === "CONFLICTING") return "conflicts";
+  if (state === "BEHIND") return "behind";
+  if (state === "UNKNOWN") return "checking";
+  if (state !== "BLOCKED") return undefined;
+  if (reviewDecision === "CHANGES_REQUESTED") return "changes";
+  return reviewDecision === "REVIEW_REQUIRED" ? "review" : "rules";
+}
+
+/** GitHub works out whether a PR merges only once asked, and answers UNKNOWN meanwhile. */
+export const isUnsettled = (json: unknown) => entries(json).some((raw) => raw.isDraft !== true && raw.mergeStateStatus === "UNKNOWN");
+
 export const hasReviews = (json: unknown) => entries(json).some((raw) => entries(raw.reviews).length > 0);
 
 export function parsePulls(json: unknown, login?: string): OpenPull[] {
@@ -107,6 +123,7 @@ export function parsePulls(json: unknown, login?: string): OpenPull[] {
             : [],
         )
       : [];
+    const hold = holdOf(r);
     pulls.push({
       number: r.number,
       title: typeof r.title === "string" ? r.title : "",
@@ -115,6 +132,7 @@ export function parsePulls(json: unknown, login?: string): OpenPull[] {
       checks: summarizeChecks(rollup),
       fragua: summarizeChecks(rollup.filter(isFragua)),
       labels,
+      ...(hold !== undefined && { hold }),
       running: entries(rollup).some((check) => entryState(check) === "pending"),
       body: shownText(r.body),
       remarks: remarksOf(r, login),
@@ -139,18 +157,35 @@ export function lastMoves(pull: OpenPull, actedAt?: number): { moved?: number; h
 
 export type PullAction = "fragua" | "merge";
 
-function mergeRefusal(pull: Pick<Pull, "draft" | "checks">): string | undefined {
-  if (pull.draft) return "the PR is a draft";
-  if (pull.checks !== "pass") return `checks are ${pull.checks}`;
-  return undefined;
+export type MergeBlock = "draft" | Exclude<ChecksState, "pass"> | MergeHold;
+export type MergeFacts = Pick<Pull, "draft" | "checks" | "hold">;
+
+export function mergeBlock({ draft, checks, hold }: MergeFacts): MergeBlock | undefined {
+  if (draft) return "draft";
+  if (hold === "conflicts") return hold;
+  return checks === "pass" ? hold : checks;
 }
 
-export function isReady(pull: Pick<Pull, "draft" | "checks">): boolean {
-  return mergeRefusal(pull) === undefined;
-}
+const REFUSALS: Record<MergeBlock, string> = {
+  draft: "the PR is a draft",
+  fail: "checks are fail",
+  pending: "checks are pending",
+  none: "checks are none",
+  conflicts: "the PR conflicts with its base branch",
+  behind: "the PR is behind its base branch",
+  changes: "a review asked for changes",
+  review: "the PR needs an approving review",
+  rules: "the branch's rules do not allow the merge yet",
+  checking: "GitHub is still working out whether the PR can merge",
+};
+
+export const isReady = (pull: MergeFacts): boolean => mergeBlock(pull) === undefined;
 
 export function refusal(pull: Pull, action: PullAction): string | undefined {
-  if (action === "merge") return mergeRefusal(pull);
+  if (action === "merge") {
+    const block = mergeBlock(pull);
+    return block && REFUSALS[block];
+  }
   // GitHub fires no event for a label that is already there, so adding it again would silently do nothing.
   return pull.labels.includes(FRAGUA_LABEL) ? `${FRAGUA_LABEL} is already on the PR` : undefined;
 }

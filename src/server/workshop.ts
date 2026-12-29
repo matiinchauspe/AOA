@@ -367,7 +367,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         plates[payload.project] = {
           board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
-            payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],
+            payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft, hold }) => ({ number, checks, draft, ...(hold !== undefined && { hold }) })) : [],
         };
       }
       return plates;

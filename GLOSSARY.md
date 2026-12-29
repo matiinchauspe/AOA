@@ -133,7 +133,7 @@ A short sound, distinct per event, that the village plays when something needs t
 _Avoid_: notification, ping
 
 **Ready PR**:
-An open pull request that is not a draft and whose checks all pass, so the village lets you merge it.
+An open pull request that is not a draft, whose checks all pass and that GitHub would merge now, so the village lets you merge it. Any other shows what it lacks in place of the merge button.
 _Avoid_: green PR, mergeable PR
 
 ## Work

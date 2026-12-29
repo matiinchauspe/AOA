@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { t, type Lang } from "../../i18n";
-import { refusal, type Pull, type PullAction } from "../../model/pulls";
+import { t, type Key, type Lang } from "../../i18n";
+import { mergeBlock, refusal, type MergeBlock, type Pull, type PullAction } from "../../model/pulls";
 
 interface Props {
   pull: Pull;
@@ -10,8 +10,22 @@ interface Props {
   onAct(action: PullAction): Promise<void>;
 }
 
+export const BLOCK: Record<MergeBlock, Key> = {
+  draft: "blockDraft",
+  fail: "pullRed",
+  pending: "pullRunning",
+  none: "pullNoChecks",
+  conflicts: "blockConflicts",
+  behind: "blockBehind",
+  changes: "blockChanges",
+  review: "blockReview",
+  rules: "blockRules",
+  checking: "blockChecking",
+};
+
 export function PullButtons({ pull, hasFragua, busy, lang, onAct }: Props) {
   const [confirming, setConfirming] = useState(false);
+  const block = mergeBlock(pull);
   const merge = async () => {
     await onAct("merge");
     setConfirming(false);
@@ -23,7 +37,9 @@ export function PullButtons({ pull, hasFragua, busy, lang, onAct }: Props) {
           {t(lang, "sendToFragua")}
         </button>
       )}
-      {confirming ? (
+      {block !== undefined ? (
+        <span className="merge-block">{t(lang, BLOCK[block])}</span>
+      ) : confirming ? (
         <>
           <button className="btn btn-gold" disabled={busy} onClick={() => void merge()}>
             {t(lang, "confirmMerge")}
@@ -33,11 +49,7 @@ export function PullButtons({ pull, hasFragua, busy, lang, onAct }: Props) {
           </button>
         </>
       ) : (
-        <button
-          className={refusal(pull, "merge") === undefined ? "btn btn-gold" : "btn"}
-          disabled={busy || refusal(pull, "merge") !== undefined}
-          onClick={() => setConfirming(true)}
-        >
+        <button className="btn btn-gold" disabled={busy} onClick={() => setConfirming(true)}>
           {t(lang, "mergePr")}
         </button>
       )}

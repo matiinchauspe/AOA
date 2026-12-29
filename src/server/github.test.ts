@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount } from "./github";
+import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount, settled } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -53,6 +53,28 @@ test("the lock is read from the default branch's contents, found or not", async 
 
 test("a lock check that fails for another reason throws instead of reading as not installed", async () => {
   await expect(fraguaLock(fakeGh(1, "gh: Bad credentials (HTTP 401)").bin)("me/yunque")).rejects.toThrow("HTTP 401");
+});
+
+describe("the list of pull requests", () => {
+  const listing = (...states: string[]) => {
+    let asked = 0;
+    const list = settled(async () => [{ number: 1, mergeStateStatus: states[asked++] }], 0);
+    return { list, asked: () => asked };
+  };
+
+  test("is read again, once, while GitHub is working out a merge", async () => {
+    const soon = listing("UNKNOWN", "CLEAN");
+    expect(await soon.list("me/app")).toEqual([{ number: 1, mergeStateStatus: "CLEAN" }]);
+    const slow = listing("UNKNOWN", "UNKNOWN", "CLEAN");
+    expect(await slow.list("me/app")).toEqual([{ number: 1, mergeStateStatus: "UNKNOWN" }]);
+    expect(slow.asked()).toBe(2);
+  });
+
+  test("is read once when every answer is in", async () => {
+    const known = listing("BLOCKED");
+    await known.list("me/app");
+    expect(known.asked()).toBe(1);
+  });
 });
 
 describe("reading a checkout", () => {

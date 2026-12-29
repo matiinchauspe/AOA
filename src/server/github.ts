@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { isUnsettled } from "../model/pulls";
 
 const QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { ... on Commit { history { totalCount } } } } }
@@ -58,10 +59,19 @@ async function gh(args: string[], bin = "gh"): Promise<string> {
   return out;
 }
 
-export const ghPulls: PullLister = async (repo) =>
+/** Asked twice at most: the first question is what makes GitHub work the answer out. */
+export const settled = (list: PullLister, waitMs = 2_000): PullLister => async (repo) => {
+  const listed = await list(repo);
+  if (!isUnsettled(listed)) return listed;
+  await Bun.sleep(waitMs);
+  return list(repo);
+};
+
+export const ghPulls = settled(async (repo) =>
   JSON.parse(
-    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews"]),
-  ) as unknown;
+    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews,mergeable,mergeStateStatus,reviewDecision"]),
+  ) as unknown,
+);
 
 export const ghLogin = async () => (await gh(["api", "user", "--jq", ".login"])).trim();
 
