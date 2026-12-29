@@ -322,7 +322,7 @@ export function createWorkshopService(options: WorkshopOptions) {
           cache.delete(`lock:${repo}`);
           return { ok: false, status: 409, error: `Fragua is not installed on ${repo}: no .fragua/lock` };
         }
-        if (action === "merge") await pullActions.merge(repo, number);
+        if (action !== "fragua") await pullActions.merge(repo, number, action === "bypass");
         else await pullActions.addLabel(repo, number, FRAGUA_LABEL);
         acted.set(actedKey(repo, number), Date.now());
         return { ok: true };
@@ -367,7 +367,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         plates[payload.project] = {
           board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
-            payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],
+            payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft, hold }) => ({ number, checks, draft, ...(hold !== undefined && { hold }) })) : [],
         };
       }
       return plates;

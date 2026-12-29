@@ -38,6 +38,10 @@ describe("the pull requests' order", () => {
     const pulls = [pull(9, "none"), pull(8, "pending"), pull(7, "fail"), pull(6, "pass"), pull(5, "pass", true), pull(4, "pass"), pull(3, "fail")];
     expect(pullsByUrgency(pulls).map((p) => p.number)).toEqual([6, 4, 7, 3, 8, 9, 5]);
   });
+
+  test("a green one GitHub holds goes with the failing, since both need him", () => {
+    expect(pullsByUrgency([pull(9, "pending"), { ...pull(8, "pass"), hold: "review" as const }, pull(7, "pass")]).map((p) => p.number)).toEqual([7, 8, 9]);
+  });
 });
 
 describe("the batons", () => {

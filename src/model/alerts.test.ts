@@ -44,6 +44,13 @@ describe("alerts between two village states", () => {
     expect(alertsBetween(agents({ a: false, b: false }), agents({ a: true, b: true }))).toEqual(["waiting"]);
   });
 
+  test("a PR sounds ready once GitHub would merge it, and not when GitHub only looked at it again", () => {
+    const green = (hold?: PlateFacts["pulls"][number]["hold"]) => pulls({ alpha: [{ ...pr(1, "pass"), ...(hold && { hold }) }] });
+    expect(alertsBetween(green("review"), green())).toEqual(["ready"]);
+    expect(alertsBetween(green(), green("checking"))).toEqual([]);
+    expect(alertsBetween(green("checking"), green())).toEqual([]);
+  });
+
   test("a PR's checks turning fail gives the fail alert once", () => {
     expect(alertsBetween(pulls({ alpha: [pr(1, "pending")] }), pulls({ alpha: [pr(1, "fail")] }))).toEqual(["fail"]);
     expect(alertsBetween(pulls({ alpha: [pr(1, "pass")] }), pulls({ alpha: [pr(1, "fail")] }))).toEqual(["fail"]);

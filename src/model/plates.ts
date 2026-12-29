@@ -1,6 +1,6 @@
 import { cycleNext } from "./cycle";
 import { nameFor } from "./names";
-import { isReady, type ChecksState } from "./pulls";
+import { isReady, type ChecksState, type MergeHold } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import { contextBarOf, kilo, stateOf } from "./states";
 import { projectName, type Apprentice, type Village, type Workshop } from "./village";
@@ -8,7 +8,7 @@ import { projectName, type Apprentice, type Village, type Workshop } from "./vil
 export interface PlateFacts {
   /** One entry per open ticket, true where it is AFK. */
   board?: boolean[];
-  pulls: { number: number; checks: ChecksState; draft: boolean }[];
+  pulls: { number: number; checks: ChecksState; draft: boolean; hold?: MergeHold }[];
 }
 
 export type BadgeTone = "waiting" | "ready" | "fail";

@@ -25,6 +25,10 @@ const person = (over: Partial<Apprentice>): Apprentice => ({
 describe("workshop plate badges", () => {
   const pull = (number: number, checks: "pass" | "fail" | "pending" | "none", draft = false) => ({ number, checks, draft });
 
+  test("a green PR GitHub would not merge is not marked ready", () => {
+    expect(badgesOf({ pulls: [{ ...pull(7, "pass"), hold: "review" }] }, 0)).toEqual([]);
+  });
+
   test("a calm workshop gets no badge, whatever its tickets and pending or draft PRs", () => {
     expect(badgesOf({ board: [false, false, false, false], pulls: [pull(7, "pending"), pull(8, "none"), pull(9, "pass", true)] }, 0)).toEqual([]);
     expect(badgesOf({ pulls: [] }, 0)).toEqual([]);

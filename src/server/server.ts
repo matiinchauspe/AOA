@@ -571,7 +571,7 @@ export function startServer(options: ServerOptions) {
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         const { project, number, action } = body ?? {};
         const text = typeof body?.text === "string" ? body.text.trim() : "";
-        if (typeof project !== "string" || !Number.isInteger(number) || (action !== "fragua" && action !== "merge" && action !== "comment"))
+        if (typeof project !== "string" || !Number.isInteger(number) || (action !== "fragua" && action !== "merge" && action !== "bypass" && action !== "comment"))
           return Response.json({ error: "Expected project, number and action" }, { status: 400 });
         if (action === "comment" && text === "") return Response.json({ error: "Expected a text" }, { status: 400 });
         const result =

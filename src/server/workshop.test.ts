@@ -425,9 +425,9 @@ describe("PR actions", () => {
           if (fail === "label") throw new Error("gh: no permission");
           calls.push(`label ${repo}#${number} ${label}`);
         },
-        async merge(repo, number) {
+        async merge(repo, number, bypass) {
           if (fail === "merge") throw new Error("gh: not mergeable");
-          calls.push(`merge ${repo}#${number}`);
+          calls.push(`merge ${repo}#${number}${bypass ? " anyway" : ""}`);
         },
         async comment(repo, number, text) {
           if (fail === "comment") throw new Error("gh: locked");
@@ -469,6 +469,22 @@ describe("PR actions", () => {
     const { svc, calls } = harness([pr(7, [run("COMPLETED", "SUCCESS")])]);
     expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toEqual({ ok: true });
     expect(calls).toEqual(["merge me/yunque#7"]);
+  });
+
+  test("does not try a merge the branch's rules would refuse, and tells the plates", async () => {
+    const { svc, calls } = harness([{ ...pr(7, [run("COMPLETED", "SUCCESS")]), mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }]);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toEqual({ ok: false, status: 409, error: "the PR needs an approving review" });
+    expect(calls).toEqual([]);
+    expect((await svc.plates(sheet)).yunque!.pulls).toEqual([{ number: 7, checks: "pass", draft: false, hold: "review" }]);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "bypass")).toMatchObject({ ok: false, status: 409 });
+    expect(calls).toEqual([]);
+  });
+
+  test("merges past a missing approval only when told to and GitHub lets him", async () => {
+    const { svc, calls } = harness([{ ...pr(7, [run("COMPLETED", "SUCCESS")]), mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED", mayBypass: true }]);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toMatchObject({ ok: false, status: 409 });
+    expect(await svc.actOnPull(sheet, "yunque", 7, "bypass")).toEqual({ ok: true });
+    expect(calls).toEqual(["merge me/yunque#7 anyway"]);
   });
 
   test("a PR that is not open, a project with no repo and a missing gh change nothing", async () => {

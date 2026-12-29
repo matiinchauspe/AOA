@@ -1,6 +1,6 @@
 import type { Effort } from "./notebook";
 import type { Badge, BadgeTone } from "./plates";
-import { isReady, type Pull } from "./pulls";
+import { isReady, type MergeFacts } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import type { Apprentice } from "./village";
 
@@ -16,13 +16,14 @@ export function agentsByUrgency(apprentices: readonly Apprentice[], stateOf: (ap
 }
 
 /** A draft with green checks is not ready, so it falls to the last rank with the PRs that have no checks. */
-const pullRank =(pull: Pick<Pull, "draft" | "checks">): number => {
+const pullRank =(pull: MergeFacts): number => {
   if (isReady(pull)) return 0;
   if (pull.checks === "fail") return 1;
-  return pull.checks === "pending" ? 2 : 3;
+  if (pull.checks === "pending") return 2;
+  return pull.checks === "pass" && !pull.draft ? 1 : 3;
 };
 
-export function pullsByUrgency<T extends Pick<Pull, "draft" | "checks">>(pulls: readonly T[]): T[] {
+export function pullsByUrgency<T extends MergeFacts>(pulls: readonly T[]): T[] {
   return [...pulls].sort((a, b) => pullRank(a) - pullRank(b));
 }
 

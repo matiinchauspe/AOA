@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lastMoves, parsePulls, refusal, summarizeChecks, type Pull } from "./pulls";
+import { canBypass, isReady, lastMoves, mergeBlock, parsePulls, refusal, summarizeChecks, type MergeBlock, type Pull } from "./pulls";
 
 const run = (status: string, conclusion: string, extra: Record<string, unknown> = {}) => ({
   __typename: "CheckRun",
@@ -93,6 +93,37 @@ describe("refusal", () => {
       expect(refusal(pull({ checks }), "merge")).toBe(`checks are ${checks}`);
     }
     expect(refusal(pull({ draft: true }), "merge")).toBe("the PR is a draft");
+  });
+
+  test("a merge GitHub would refuse is refused here, with what it lacks", () => {
+    const listed = (state: object) => parsePulls([{ number: 1, url: "u", statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }], ...state }])[0]!;
+    const cases: [object, MergeBlock | undefined][] = [
+      [{ mergeStateStatus: "CLEAN", mergeable: "MERGEABLE" }, undefined],
+      [{ mergeStateStatus: "HAS_HOOKS" }, undefined],
+      [{ mergeStateStatus: "UNSTABLE" }, undefined],
+      [{ mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }, "review"],
+      [{ mergeStateStatus: "BLOCKED", reviewDecision: "CHANGES_REQUESTED" }, "changes"],
+      [{ mergeStateStatus: "BLOCKED", reviewDecision: "APPROVED" }, "rules"],
+      [{ mergeStateStatus: "DIRTY", mergeable: "CONFLICTING", reviewDecision: "REVIEW_REQUIRED" }, "conflicts"],
+      [{ mergeStateStatus: "BEHIND" }, "behind"],
+      [{ mergeStateStatus: "UNKNOWN", mergeable: "UNKNOWN" }, "checking"],
+    ];
+    for (const [state, block] of cases) {
+      expect([state, mergeBlock(listed(state))]).toEqual([state, block]);
+      expect(isReady(listed(state))).toBe(block === undefined);
+    }
+    expect(refusal(listed({ mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }), "merge")).toBe("the PR needs an approving review");
+  });
+
+  test("only a missing approval is merged past, and only by whom GitHub lets", () => {
+    const allowed = { hold: "review", bypass: true } as const;
+    expect(refusal(pull(allowed), "bypass")).toBeUndefined();
+    expect(refusal(pull(allowed), "merge")).toBe("the PR needs an approving review");
+    expect(isReady(pull(allowed))).toBe(false);
+    for (const over of [{ hold: "review" }, { ...allowed, checks: "fail" }, { ...allowed, checks: "pending" }, { ...allowed, draft: true }, { ...allowed, hold: "changes" }, { ...allowed, hold: "conflicts" }, { ...allowed, hold: "rules" }] as const) {
+      expect([over, canBypass(pull(over))]).toEqual([over, false]);
+      expect(refusal(pull(over), "bypass")).toBeDefined();
+    }
   });
 
   test("sending to Fragua is refused only when the label is already there, and ignores the checks", () => {
