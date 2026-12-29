@@ -197,8 +197,8 @@ in a file takes a note in its log. A thread opens beside its channel and is answ
 An answer goes to where the work lives, and aldea keeps no copy of it
 ([why](docs/adr/0003-an-answer-goes-to-where-the-work-lives.md)):
 
-- **To an agent**, it is pasted into its own terminal as one message. You stay in the conversation, which says whether the agent took it, has it queued, or, after 15 seconds with no sign of it, did not get it; then your text is back in the box. A `/` command that starts no turn, such as `/context`, runs but reads as not received.
-- **To a permission or a question with options**, its buttons answer the prompt in the terminal. Writing to a permission rejects it and sends your message: it never approves. A question with several parts is answered in the terminal. If the prompt changed meanwhile, nothing is sent.
+- **To an agent**, it is pasted into its own terminal as one message. You stay in the conversation, which says whether the agent took it, has it queued, or, after 15 seconds with no sign of it, did not get it; then your text is back in the box. A `/` command that starts no turn, such as `/context`, reads "Sent, look at the terminal" instead.
+- **To a permission or a question with options**, its buttons answer the prompt in the terminal. Rejecting with the button stops the agent, which then waits on you until you write to it. Writing to a permission rejects it and sends your message: it never approves. A question with several parts is answered in the terminal. If the prompt changed meanwhile, nothing is sent.
 - **To an action one of your Tenaza rules holds**, the same buttons answer through Tenaza, until it lapses.
 - **To a pull request**, it is a comment.
 - **To a run that stopped to ask**, it is an entry in its ticket's log. It does not resume the run.
