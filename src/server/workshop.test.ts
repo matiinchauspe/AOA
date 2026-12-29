@@ -481,7 +481,7 @@ describe("PR actions", () => {
   });
 
   test("merges past a missing approval only when told to and GitHub lets him", async () => {
-    const { svc, calls } = harness([{ ...pr(7, [run("COMPLETED", "SUCCESS")]), mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED", viewerCanMergeAsAdmin: true }]);
+    const { svc, calls } = harness([{ ...pr(7, [run("COMPLETED", "SUCCESS")]), mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED", mayBypass: true }]);
     expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toMatchObject({ ok: false, status: 409 });
     expect(await svc.actOnPull(sheet, "yunque", 7, "bypass")).toEqual({ ok: true });
     expect(calls).toEqual(["merge me/yunque#7 anyway"]);

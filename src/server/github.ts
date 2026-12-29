@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { isHeld, isUnsettled } from "../model/pulls";
+import { heldBases, isUnsettled } from "../model/pulls";
 
 const QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { ... on Commit { history { totalCount } } } } }
@@ -67,30 +67,33 @@ export const settled = (list: PullLister, waitMs = 2_000): PullLister => async (
   return list(repo);
 };
 
-/** `gh pr list` does not say who may merge past the rules, so it is asked apart, and only when a PR is held. */
-export const withBypass = (list: PullLister, bypassable: (repo: string) => Promise<readonly number[]>): PullLister => async (repo) => {
-  const listed = await list(repo);
-  if (!Array.isArray(listed) || !isHeld(listed)) return listed;
-  const may = new Set(await bypassable(repo).catch(() => []));
-  return listed.map((pull) => (may.has(pull?.number) ? { ...pull, viewerCanMergeAsAdmin: true } : pull));
+/** Whether the human may merge past every rule on a branch: GitHub's own answer for a PR leaves rulesets out. */
+export type BypassChecker = (repo: string, base: string) => Promise<boolean>;
+
+export const rulesBypass = (bin: string): BypassChecker => async (repo, base) => {
+  const read = async (path: string, pick: string) => JSON.parse(await gh(["api", `repos/${repo}/${path}`, "--jq", pick], bin)) as unknown;
+  const rulesets = (await read(`rules/branches/${encodeURIComponent(base)}`, "[.[].ruleset_id] | unique")) as number[];
+  const answers = await Promise.all(rulesets.map((id) => read(`rulesets/${id}`, ".current_user_can_bypass | tojson")));
+  return answers.length > 0 && answers.every((answer) => answer === "always" || answer === "pull_requests_only");
 };
 
-const BYPASS_QUERY = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) { pullRequests(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number viewerCanMergeAsAdmin } } }
-}`;
-
-async function ghBypassable(repo: string): Promise<number[]> {
-  const [owner, name] = repo.split("/");
-  return JSON.parse(await gh(["api", "graphql", "-f", `query=${BYPASS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "--jq", "[.data.repository.pullRequests.nodes[] | select(.viewerCanMergeAsAdmin) | .number]"])) as number[];
-}
+/** Asked apart from the list, and only for the branches a held PR goes to. */
+export const withBypass = (list: PullLister, mayBypass: BypassChecker): PullLister => async (repo) => {
+  const listed = await list(repo);
+  const bases = heldBases(listed);
+  if (!Array.isArray(listed) || bases.length === 0) return listed;
+  const asked = await Promise.all(bases.map(async (base) => ((await mayBypass(repo, base).catch(() => false)) ? [base] : [])));
+  const open = new Set(asked.flat());
+  return listed.map((pull) => (open.has(pull?.baseRefName) ? { ...pull, mayBypass: true } : pull));
+};
 
 const listPulls = settled(async (repo) =>
   JSON.parse(
-    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews,mergeable,mergeStateStatus,reviewDecision"]),
+    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews,mergeable,mergeStateStatus,reviewDecision,baseRefName"]),
   ) as unknown,
 );
 
-export const ghPulls = withBypass(listPulls, ghBypassable);
+export const ghPulls = withBypass(listPulls, rulesBypass("gh"));
 
 export const ghLogin = async () => (await gh(["api", "user", "--jq", ".login"])).trim();
 

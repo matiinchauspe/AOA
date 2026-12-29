@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount, settled, withBypass } from "./github";
+import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount, rulesBypass, settled, withBypass } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -57,6 +57,18 @@ test("a lock check that fails for another reason throws instead of reading as no
   await expect(fraguaLock(fakeGh(1, "gh: Bad credentials (HTTP 401)").bin)("me/yunque")).rejects.toThrow("HTTP 401");
 });
 
+test("the rules of a branch are his to skip only when every ruleset on it lets him", async () => {
+  const may = (...answers: string[]) => {
+    const { bin } = fakeGh(0);
+    const cases = answers.map((answer, id) => `*rulesets/${id}*) echo '"${answer}"';;`).join("\n");
+    writeFileSync(bin, `#!/bin/sh\ncase "$*" in\n*rules/branches/main*) echo '[${answers.map((_, id) => id)}]';;\n${cases}\nesac\n`);
+    return rulesBypass(bin)("me/app", "main");
+  };
+  expect(await may("pull_requests_only", "always")).toBe(true);
+  expect(await may("pull_requests_only", "never")).toBe(false);
+  expect(await may()).toBe(false);
+});
+
 describe("the list of pull requests", () => {
   const listing = (...states: string[]) => {
     let asked = 0;
@@ -72,13 +84,15 @@ describe("the list of pull requests", () => {
     expect(slow.asked()).toBe(2);
   });
 
-  test("says which held ones he may merge anyway, and asks only when one is held", async () => {
+  test("says which held ones he may merge anyway, and asks only about their branches", async () => {
     const asked: string[] = [];
-    const may = async (repo: string) => (asked.push(repo), [2]);
-    const held = [{ number: 1, mergeStateStatus: "BLOCKED" }, { number: 2, mergeStateStatus: "BLOCKED" }];
-    expect(await withBypass(async () => held, may)("me/app")).toEqual([held[0], { ...held[1], viewerCanMergeAsAdmin: true }]);
-    expect(await withBypass(async () => [{ number: 2, mergeStateStatus: "CLEAN" }], may)("me/free")).toEqual([{ number: 2, mergeStateStatus: "CLEAN" }]);
-    expect(asked).toEqual(["me/app"]);
+    const may = async (repo: string, base: string) => (asked.push(`${repo} ${base}`), base === "main");
+    const held = [1, 2, 3].map((number) => ({ number, mergeStateStatus: "BLOCKED", baseRefName: number === 3 ? "release" : "main" }));
+    const [one, two, three] = held;
+    expect(await withBypass(async () => held, may)("me/app")).toEqual([{ ...one, mayBypass: true }, { ...two, mayBypass: true }, three]);
+    const free = [{ number: 2, mergeStateStatus: "CLEAN", baseRefName: "main" }];
+    expect(await withBypass(async () => free, may)("me/free")).toEqual(free);
+    expect(asked).toEqual(["me/app main", "me/app release"]);
     expect(await withBypass(async () => held, () => Promise.reject(new Error("HTTP 502")))("me/app")).toEqual(held);
   });
 

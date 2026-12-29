@@ -108,7 +108,7 @@ function holdOf({ mergeStateStatus: state, mergeable, reviewDecision }: Entry): 
 /** GitHub works out whether a PR merges only once asked, and answers UNKNOWN meanwhile. */
 export const isUnsettled = (json: unknown) => entries(json).some((raw) => raw.isDraft !== true && raw.mergeStateStatus === "UNKNOWN");
 
-export const isHeld = (json: unknown) => entries(json).some((raw) => raw.isDraft !== true && raw.mergeStateStatus === "BLOCKED");
+export const heldBases = (json: unknown): string[] => [...new Set(entries(json).flatMap(({ mergeStateStatus, baseRefName }) => (mergeStateStatus === "BLOCKED" && typeof baseRefName === "string" ? [baseRefName] : [])))];
 
 export const hasReviews = (json: unknown) => entries(json).some((raw) => entries(raw.reviews).length > 0);
 
@@ -137,7 +137,7 @@ export function parsePulls(json: unknown, login?: string): OpenPull[] {
       fragua: summarizeChecks(rollup.filter(isFragua)),
       labels,
       ...(hold !== undefined && { hold }),
-      ...(r.viewerCanMergeAsAdmin === true && { bypass: true as const }),
+      ...(r.mayBypass === true && { bypass: true as const }),
       running: entries(rollup).some((check) => entryState(check) === "pending"),
       body: shownText(r.body),
       remarks: remarksOf(r, login),
