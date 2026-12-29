@@ -12,7 +12,6 @@ export const lastAsked = (held: Asked, items: readonly QueueItem[]): Asked => ({
   ...Object.fromEntries(items.filter((item) => item.state === "waiting" && !isStopped(item)).map((item) => [item.id, item])),
 });
 
-/** Only the newest card of an agent follows it, so an older one keeps what the agent asked until then. */
 export function withOlder(messages: readonly Message[], asked: Asked): readonly Message[] {
   const newer = new Set<QueueItem["id"]>();
   return messages

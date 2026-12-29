@@ -255,7 +255,6 @@ export interface Report {
   item: QueueItem["id"];
 }
 
-/** He rejected it himself, or its command shows only in the terminal: neither is the agent coming back. */
 const NO_REPORT: ReadonlySet<Arrival> = new Set(["sent", "queued", "stopped", "typed"]);
 
 export type Followed = ReadonlyMap<QueueItem["id"], { at?: number; state: "awaited" | "lost" | "told" }>;

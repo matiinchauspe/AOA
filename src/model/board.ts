@@ -16,7 +16,7 @@ export interface BoardSession {
   lastEventTs?: string;
   contextTokens?: number;
   startedAt?: string;
-  /** `idle`: Claude Code's reminder, about a minute later, took the place of the wait it speaks of. */
+  /** With `idle`, Claude Code's reminder took the place of the wait it speaks of, so `since` is the reminder's. */
   turnWait?: { since: string; idle?: true };
   nativeWait?: { since: string };
   /** Set by any tool's `PostToolUse`, so it sees Read and Edit, which `lastSignal` never does. */

@@ -51,7 +51,7 @@ interface AnsweredWait {
   wait: string;
   prompt?: PromptAnswer;
   command?: true;
-  /** Seen to leave the board, so a reminder that comes later is of another turn. */
+  /** The wait left the board, so a later reminder is of another turn. */
   gone?: true;
 }
 

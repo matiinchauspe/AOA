@@ -16,7 +16,6 @@ import { tellIdea } from "./toldIdeas";
 
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
 
-/** `older`: the agents that have a newer card, each with what it asked, where that is known. */
 export type Message = { id: number; at: string; older?: Readonly<Record<string, QueueItem | undefined>> } & (
   | { who: "you"; text: string }
   | { who: "foreman"; move: Move; to?: string; stage?: Stage; back?: true }
