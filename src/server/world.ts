@@ -17,6 +17,8 @@ export type VillageMessage =
 /** Without a bound, a claude that failed before labelling would hold its session in the Square for good. */
 const SPAWN_TTL_MS = 10 * 60_000;
 
+const OLD_SHEET = "talleres.toml";
+
 export interface WorldOptions {
   /** `ALDEA_HOME`: sheet, plots and memory. Without it nothing is remembered. */
   home?: string;
@@ -122,12 +124,13 @@ export function createWorld(options: WorldOptions) {
     if (home === undefined) return;
     let text: string;
     try {
-      text = readFileSync(join(home, "talleres.toml"), "utf8");
+      text = readFileSync(join(home, "workshops.toml"), "utf8");
     } catch (error) {
       sheet = new Map();
       onlyListed = false;
       const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-      sheetError = missing ? undefined : { message: `could not read talleres.toml: ${(error as Error).message}` };
+      if (missing && existsSync(join(home, OLD_SHEET))) sheetError = { message: `${OLD_SHEET} is now workshops.toml: rename the file in ${home}` };
+      else sheetError = missing ? undefined : { message: `could not read workshops.toml: ${(error as Error).message}` };
       return;
     }
     const parsed = parseSheet(text);
@@ -214,7 +217,7 @@ export function createWorld(options: WorldOptions) {
   let followUp: Promise<void> | undefined;
   /**
    * One recount at a time, so a slow gh never stacks them; one asked for meanwhile runs once after it,
-   * since what prompted it (a `talleres.toml` edit) may postdate what the running one read.
+   * since what prompted it (a `workshops.toml` edit) may postdate what the running one read.
    */
   function recount(): Promise<void> {
     if (recounting === undefined) {
@@ -239,7 +242,7 @@ export function createWorld(options: WorldOptions) {
   if (home !== undefined) {
     try {
       watcher = watch(home, (_event, file) => {
-        if (file === "talleres.toml") {
+        if (file === "workshops.toml") {
           rebuild();
           void recount();
         }

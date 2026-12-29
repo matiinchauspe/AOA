@@ -5,7 +5,7 @@ import { buildVillage, NO_SOURCES } from "../../model/village";
 import { layoutKey } from "./layoutKey";
 
 const board = parseBoard({ sessions: ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"].map((project, i) => ({ id: `s${i}`, project })) })!;
-const sheet = parseSheet(`[beta]\nbarrio = "herreria"\n\n[gamma]\nedificio = "mill"\ncolor = "#336699"\n`);
+const sheet = parseSheet(`[beta]\ndistrict = "forge"\n\n[gamma]\nbuilding = "mill"\ncolor = "#336699"\n`);
 if (!sheet.ok) throw new Error("the fixture sheet does not parse");
 
 const village = buildVillage(board, { ...NO_SOURCES, sheet: sheet.sheet });
