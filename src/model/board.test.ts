@@ -34,7 +34,7 @@ describe("parseBoard", () => {
       const { turnWait, nativeWait } = parseBoard({ sessions: [{ id: "a", project: "/w", ...fields }] })!.sessions[0]!;
       return { turnWait, nativeWait };
     };
-    expect(waits({ nativeWait: { kind: "idle_prompt", since: "s1" } })).toEqual({ turnWait: { since: "s1" }, nativeWait: undefined });
+    expect(waits({ nativeWait: { kind: "idle_prompt", since: "s1" } })).toEqual({ turnWait: { since: "s1", idle: true }, nativeWait: undefined });
     expect(waits({ nativeWait: { kind: "permission_prompt", since: "s1" } })).toEqual({ turnWait: undefined, nativeWait: { since: "s1" } });
   });
 

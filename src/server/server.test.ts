@@ -21,7 +21,8 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
 });
 
-function fakeTenaza(frame: Board = board, ...more: Board[]) {
+function liveTenaza(...frames: Board[]) {
+  let push = (_: Board) => {};
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -30,15 +31,18 @@ function fakeTenaza(frame: Board = board, ...more: Board[]) {
       if (new URL(request.url).pathname !== "/events") return new Response("no", { status: 404 });
       const body = new ReadableStream({
         start(controller) {
-          for (const f of [frame, ...more]) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...f })}\n\n`));
+          push = (frame) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...frame })}\n\n`));
+          frames.forEach(push);
         },
       });
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     },
   });
   cleanup.push(() => void server.stop(true));
-  return `http://127.0.0.1:${server.port}`;
+  return { url: `http://127.0.0.1:${server.port}`, push: (frame: Board) => push(frame) };
 }
+
+const fakeTenaza = (frame: Board = board, ...more: Board[]) => liveTenaza(frame, ...more).url;
 
 function aldea(tenazaUrl: string, world?: ServerOptions["world"], terminals?: TerminalHost, talks?: string) {
   const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world, terminals, talks });
@@ -308,9 +312,9 @@ function fakeTerminals() {
   return { host, received, resizes, scrolls, chosen, attached: () => events !== undefined, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
 
-async function until(check: () => boolean) {
-  for (let i = 0; i < 100 && !check(); i++) await Bun.sleep(20);
-  expect(check()).toBe(true);
+async function until(check: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 100 && !(await check()); i++) await Bun.sleep(20);
+  expect(await check()).toBe(true);
 }
 
 function connect(port: number, window: string, origin: string) {
@@ -1605,7 +1609,8 @@ describe("answering an agent", () => {
 
   async function start(send?: TerminalHost["send"], talks?: string) {
     const sent: unknown[] = [];
-    const running = aldea(fakeTenaza({ sessions }), undefined, {
+    const tenaza = liveTenaza({ sessions });
+    const running = aldea(tenaza.url, undefined, {
       ...fakeTerminals().host,
       windows: async () => [{ id: "@1", name: "w", command: "claude", path: "/p", tmux: { socket, panes: ["%1", "%2", "%3", "%4"] } }],
       send: send ?? (async (...args) => void sent.push(args)),
@@ -1617,7 +1622,9 @@ describe("answering an agent", () => {
       return { status: response.status, body: await response.json().catch(() => undefined) };
     };
     const queue = async () => (await (await fetch(`${base}/api/queue`)).json()) as Queue;
-    return { sent, answer, queue };
+    const here = async () => (await queue()).items.find((i) => i.id === "s-here") as SessionItem;
+    const shows = (more: object) => tenaza.push({ sessions: sessions.map((s) => (s.id === "s-here" ? { ...s, turnWait: undefined, ...more } : s)) });
+    return { sent, answer, queue, here, shows };
   }
 
   test("types the text in the pane Tenaza reports for that session, waiting or working", async () => {
@@ -1647,6 +1654,42 @@ describe("answering an agent", () => {
       await answer({ agent: "s-here", text: "Dale" });
       expect((await queue()).items.find((i) => i.id === "s-here")).toMatchObject({ state: "working", sent: { at: at + 15_000, state: "sent" } });
       expect(sent).toHaveLength(2);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a text that starts with / and starts no turn was typed, and the next message is judged by its own text", async () => {
+    const { answer, here } = await start();
+    try {
+      const { at } = (await answer({ agent: "s-here", text: "/context" })).body as { at: number };
+      expect((await here()).sent?.state).toBe("sent");
+      setSystemTime(at + 15_000);
+      expect(await here()).toMatchObject({ state: "waiting", sent: { state: "typed" } });
+      await answer({ agent: "s-here", text: "/cost" });
+      await answer({ agent: "s-here", text: "Dale" });
+      setSystemTime(at + 30_000);
+      expect((await here()).sent?.state).toBe("returned");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("Claude Code's reminder is of the wait he answered only when the agent took no turn", async () => {
+    const reminder = (at: number) => ({ nativeWait: { kind: "idle_prompt", since: new Date(at + 62_000).toISOString() } });
+    try {
+      for (const [turn, state] of [[false, "typed"], [true, "taken"]] as const) {
+        const { answer, here, shows } = await start();
+        const { at } = (await answer({ agent: "s-here", text: "/review" })).body as { at: number };
+        if (turn) {
+          shows({ lastEventTs: new Date(at).toISOString() });
+          await until(async () => (await here()).sent?.state === "taken");
+        }
+        shows(reminder(at));
+        setSystemTime(at + 70_000);
+        await until(async () => (await here()).state === "waiting" && (await here()).sent?.state === state);
+        setSystemTime();
+      }
     } finally {
       setSystemTime();
     }
@@ -1800,6 +1843,27 @@ describe("answering a prompt", () => {
       expect(await item()).toMatchObject({ state: "waiting", sent: { state: "returned" }, permission: { answerable: true } });
       expect((await answer(approve)).status).toBe(200);
       expect(got).toEqual(["1", "1"]);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("rejecting with no text leaves the agent waiting on him, and he can write to it", async () => {
+    const { got, answer, queue, item } = await start();
+    await answer(reject);
+    expect((await queue()).waiting).toBe(1);
+    expect(await item()).toMatchObject({ state: "waiting", why: "done", sent: { state: "stopped" } });
+    expect((await answer({ agent: "s-asks", text: "Usá otra cosa" })).status).toBe(200);
+    expect(got).toEqual(["Escape", "Usá otra cosa"]);
+    expect(await queue()).toMatchObject({ waiting: 0, items: [{ sent: { state: "sent" } }] });
+  });
+
+  test("rejecting with a command that starts no turn says it was typed", async () => {
+    const { answer, item } = await start();
+    try {
+      const { at } = (await answer({ ...reject, text: "/context" })).body;
+      setSystemTime(at + 15_000);
+      expect(await item()).toMatchObject({ state: "waiting", why: "done", sent: { state: "typed" } });
     } finally {
       setSystemTime();
     }

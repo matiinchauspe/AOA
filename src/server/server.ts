@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import type { Board } from "../model/board";
-import { buildQueue, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
+import { buildQueue, isCommand, movedOn, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
 import { HOST_TOO_OLD, parsePane, parseResize, parseScroll } from "../terminal/protocol";
 import { AgentGone, HostTooOld, plainText, type AgentKey, type TerminalHost, type TerminalViewer } from "../terminal/host";
@@ -80,14 +80,20 @@ export function startServer(options: ServerOptions) {
     for (const client of clients.keys()) client.enqueue(frame);
   };
 
+  const sent = new Map<string, Sent>();
+  function heard(message: VillageMessage) {
+    const board = world.snapshot()?.board;
+    for (const [id, record] of sent) if (board && "wait" in record && movedOn(record, id, board)) record.gone = true;
+    publish(message);
+  }
+
   const workshops = createWorkshopService(options.workshop ?? {});
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
   const talks = createTalks(options.talks);
   const stop = new AbortController();
-  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: publish });
+  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: heard });
 
-  const sent = new Map<string, Sent>();
   const ideas = options.workshop?.workspace !== undefined && existsSync(options.workshop.workspace) ? createIdeas(options.workshop.workspace) : undefined;
   const starts = createStarts((idea) => {
     try {
@@ -209,9 +215,9 @@ export function startServer(options: ServerOptions) {
   /** No `await` before the answer is recorded, or two answers reach two prompts. */
   function recorder({ id, since }: SessionItem, call: string) {
     return {
-      record(did: PromptAnswer["did"]) {
+      record(did: PromptAnswer["did"], command = false) {
         const at = Date.now();
-        sent.set(id, { at, wait: since!, prompt: { call, did } });
+        sent.set(id, { at, wait: since!, prompt: { call, did }, ...(command && { command }) });
         return at;
       },
       undo: restorer(id),
@@ -236,7 +242,7 @@ export function startServer(options: ServerOptions) {
     } catch {
       return refuse("untold");
     }
-    return Response.json({ ok: true, at: record("told") });
+    return Response.json({ ok: true, at: record("told", isCommand(text)) });
   }
 
   async function answerQuestion(terminals: TerminalHost, { item, window, pane }: Asked, call: string, picks: readonly number[], text: string): Promise<Response> {
@@ -498,8 +504,9 @@ export function startServer(options: ServerOptions) {
         }
         const at = Date.now();
         for (const id of sent.keys()) if (!items.some((other) => other.id === id)) sent.delete(id);
-        if (item.state === "waiting") sent.set(item.id, { at, wait: item.since! });
-        else if (item.sent?.state === "sent") sent.set(item.id, { ...before!, at });
+        const command = isCommand(text) || undefined;
+        if (item.state === "waiting") sent.set(item.id, { at, wait: item.since!, command });
+        else if (before && "wait" in before && item.sent?.state === "sent") sent.set(item.id, { ...before, at, command });
         else sent.set(item.id, { at, place: talkEnd });
         return Response.json({ ok: true, at });
       },

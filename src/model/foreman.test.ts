@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anyoneToTell, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanStarts, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
+import { anyoneToTell, asksFirst, foremanBrief, foremanHears, foremanIsTold, foremanPasses, foremanStarts, foremanWorks, reportsOf, type Followed, type Report, type Village } from "./foreman";
 import type { Backlog, TicketItem } from "./backlog";
 import type { PullItem, SessionItem } from "./queue";
 
@@ -614,6 +614,18 @@ describe("what he reports", () => {
   test("not before his message arrives, nor one he did not write to", () => {
     expect(reads([session("nati")], [told("waiting", { at: 1, state: "sent" })])).toEqual([[], []]);
     expect(reads([session("nati", { state: "working" })], [session("nati")])).toEqual([[], []]);
+  });
+
+  test("not an agent he stopped, nor one whose command he has to see in its terminal, until he writes again", () => {
+    for (const state of ["stopped", "typed"] as const) {
+      const still = told("waiting", { at: 1, state });
+      expect(reads([session("nati")], [still], [still], [told("working", { at: 2, state: "taken" })], [told("waiting", { at: 2, state: "taken" })])).toEqual([[], [], [], [], back]);
+    }
+  });
+
+  test("an agent he stopped is not asking its first question", () => {
+    expect(asksFirst(session("nati", { why: "done" }))).toBe(true);
+    expect(asksFirst(session("nati", { why: "done", sent: { at: 1, state: "stopped" } }))).toBe(false);
   });
 
   test("a message that did not arrive, once, and the agent's return if it arrived late", () => {

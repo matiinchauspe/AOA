@@ -49,7 +49,8 @@ export const statusOf = (item: ThreadItem): Key[] => {
   if (item.starting) return ["stateStarting"];
   const { why, sent, permission, question } = item;
   const waits = permission ? "waitsPermission" : question ? "waitsQuestion" : why && WHY[why];
-  if (waits) return sent?.state === "returned" ? [arrivalKey(item, sent), waits] : [waits];
+  if (sent?.state === "stopped" && why === "done") return [arrivalKey(item, sent)];
+  if (waits) return sent?.state === "returned" || sent?.state === "typed" ? [arrivalKey(item, sent), waits] : [waits];
   if (sent?.state === "sent") return ["alreadyAnswered"];
   return [sent ? arrivalKey(item, sent) : STATE_KEY[item.state]];
 };

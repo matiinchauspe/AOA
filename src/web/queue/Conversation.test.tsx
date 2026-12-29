@@ -683,6 +683,7 @@ describe("answering", () => {
         [{ ...WORKS, sent: { at: 1, state: "taken" } }, "answerTaken"],
         [{ sent: { at: 1, state: "taken" } }, "answerTakenWaits"],
         [{ sent: { at: 1, state: "returned" } }, "answerReturned"],
+        [{ why: "done", sent: { at: 1, state: "typed" } }, "answerTyped"],
       ] as const;
       for (const [more, words] of steps) {
         answer = { items: [item("b"), item("c"), item("a", more)], waiting: 2 };
@@ -850,6 +851,7 @@ describe("answering", () => {
   };
   const status = () => host.querySelector(".reply:not(.foreman-box) [role=status]")!.textContent;
   const kept = () => `${t("en", "notArrived")} ${t("en", "textKept")}`;
+  const state = () => host.querySelector(".queue-head p")!.textContent;
   const sendAt = async (at: number, text: string) => {
     onAnswer = () => Response.json({ ok: true, at });
     await type(text);
@@ -884,6 +886,29 @@ describe("answering", () => {
     expect(box()!.value).toBe("Dale");
     expect(status()).toBe(kept());
     expect(answers).toHaveLength(1);
+  });
+
+  for (const lang of ["en", "es"] as const)
+    test(`a command that started no turn sends him to the terminal in ${lang}, with the box left empty`, async () => {
+      talks.a = talked();
+      await openFirst(lang);
+      await sendAt(5, "/context");
+      answer = { items: [item("a", { why: "done", sent: { at: 5, state: "typed" } }), item("b")], waiting: 2 };
+      await beat();
+      inOrder("Documented.", t(lang, "answerTyped"), "/context");
+      await render(null);
+      await openFirst(lang);
+      expect(status()).toBe(t(lang, "lookAtTerminal"));
+      expect(box()!.value).toBe("");
+      expect(state()).toContain(`${t(lang, "answerTyped")} · ${t(lang, "waitsDone")}`);
+    });
+
+  test("an agent he stopped says so, and not that it finished its turn", async () => {
+    answer = { items: [item("a", { why: "done", sent: { at: 5, state: "stopped" } })], waiting: 1 };
+    await openFirst();
+    expect(state()).toContain(t("en", "answerStopped"));
+    expect(state()).not.toContain(t("en", "waitsDone"));
+    expect(box()).toBeTruthy();
   });
 
   test("the text comes back once: what he erases or writes after it stays as he left it", async () => {

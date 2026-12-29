@@ -16,7 +16,8 @@ export interface BoardSession {
   lastEventTs?: string;
   contextTokens?: number;
   startedAt?: string;
-  turnWait?: { since: string };
+  /** `idle`: Claude Code's reminder, about a minute later, took the place of the wait it speaks of. */
+  turnWait?: { since: string; idle?: true };
   nativeWait?: { since: string };
   /** Set by any tool's `PostToolUse`, so it sees Read and Edit, which `lastSignal` never does. */
   lastTool?: { name: string; ts: string };
@@ -57,6 +58,11 @@ function wait(value: unknown): { since: string } | undefined {
 
 /** Claude Code's reminder that a turn ended reaches Tenaza as the same kind of wait as a prompt. */
 const isIdle = (value: unknown) => (value as { kind?: unknown } | null | undefined)?.kind === "idle_prompt";
+
+function idleWait(value: unknown): BoardSession["turnWait"] {
+  const idle = isIdle(value) ? wait(value) : undefined;
+  return idle && { ...idle, idle: true };
+}
 
 function parsePolicy(value: unknown): Policy | undefined {
   const { stallMinutes, contextThresholdTokens } = (value ?? {}) as Record<string, unknown>;
@@ -116,7 +122,7 @@ export function parseBoard(value: unknown): Board | undefined {
       lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
       contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
       startedAt: typeof s.startedAt === "string" ? s.startedAt : undefined,
-      turnWait: wait(s.turnWait) ?? (isIdle(s.nativeWait) ? wait(s.nativeWait) : undefined),
+      turnWait: wait(s.turnWait) ?? idleWait(s.nativeWait),
       nativeWait: isIdle(s.nativeWait) ? undefined : wait(s.nativeWait),
       lastTool: parseLastTool(s.lastTool),
       lastSignal: parseLastSignal(s.lastSignal),

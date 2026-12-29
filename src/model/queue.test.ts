@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession, Hold } from "./board";
 import type { OpenPull } from "./pulls";
-import { agentsWorking, buildQueue, FORGOTTEN_MS, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
+import { agentsWorking, buildQueue, FORGOTTEN_MS, movedOn, questionIn, type PromptAnswer, type PullSource, type RunSource, type ScreenRead, type Sent, type SessionItem } from "./queue";
 import { readLog } from "./runs";
 import type { Call, Say, Talk } from "./talk";
 
@@ -234,6 +234,52 @@ describe("what he answered", () => {
     });
   });
 
+  describe("Claude Code's reminder that it is idle", () => {
+    const reminded = board(session("a", { turnWait: { since: new Date(NOW + 62_000).toISOString(), idle: true } }));
+    const wrote = { at: NOW, wait: ago(5) };
+
+    test("is no sign that it took his message", () => {
+      expect(after(80_000, reminded, { a: wrote })).toMatchObject({ waiting: 1, items: [{ since: ago(5), sent: { state: "returned" } }] });
+    });
+
+    test("comes after a turn too, when the board moved on in between or it is too late to be of the old wait", () => {
+      expect(states(after(80_000, reminded, { a: { ...wrote, gone: true } }))).toEqual({ a: "taken" });
+      const late = board(session("a", { turnWait: { since: new Date(NOW + 5 * 60_000).toISOString(), idle: true } }));
+      expect(states(after(6 * 60_000, late, { a: wrote }))).toEqual({ a: "taken" });
+    });
+
+    test("the board moved on when his wait left it, and not when the reminder took its place", () => {
+      expect(movedOn(wrote, "a", board(session("a")))).toBe(true);
+      expect(movedOn(wrote, "a", board(ended("a", 1)))).toBe(true);
+      expect(movedOn(wrote, "a", board(ended("a", 5)))).toBe(false);
+      expect(movedOn(wrote, "a", board(session("a"), ended("kid", 5, { parentId: "a" })))).toBe(false);
+      expect(movedOn(wrote, "a", reminded)).toBe(false);
+      expect(movedOn(wrote, "a", board())).toBe(false);
+    });
+  });
+
+  describe("a message that starts with /", () => {
+    const typed = { at: NOW, wait: ago(5), command: true as const };
+
+    test("and starts no turn was typed, and leaves the agent waiting as it was", () => {
+      const b = board(ended("a", 5), prompted("prompt", 9));
+      expect(states(after(14_999, b, { a: typed }))).toMatchObject({ a: "sent" });
+      const { items, waiting } = after(15_000, b, { a: typed });
+      expect(waiting).toBe(2);
+      expect(items.map((i) => i.id)).toEqual(["prompt", "a"]);
+      expect(items[1]).toMatchObject({ state: "waiting", why: "done", since: ago(5), sent: { state: "typed" } });
+    });
+
+    test("and starts a turn reads as any other", () => {
+      expect(states(after(20_000, board(session("a")), { a: typed }))).toEqual({ a: "taken" });
+    });
+
+    test("still reads as typed when Claude Code reminds that the agent is idle", () => {
+      const reminded = board(session("a", { turnWait: { since: new Date(NOW + 62_000).toISOString(), idle: true } }));
+      expect(states(after(80_000, reminded, { a: typed }))).toEqual({ a: "typed" });
+    });
+  });
+
   describe("an agent that was working", () => {
     const messaged = { a: { at: NOW, place: 100 } };
     const HOUR = 60 * 60_000;
@@ -328,8 +374,44 @@ describe("a permission", () => {
 
   test("rejected, leaves the agent stopped, and not at work", () => {
     expect(look(asking, { did: "rejected", screen: { call } })).toMatchObject({ waiting: 0, state: "sent" });
-    expect(look(asking, { did: "rejected", screen: { clear: true }, ms: 60_000 })).toMatchObject({ waiting: 0, state: "stopped" });
+    const { item, ...rest } = look(asking, { did: "rejected", screen: { clear: true }, ms: 60_000 });
+    expect(rest).toEqual({ waiting: 1, state: "stopped" });
+    expect(item).toMatchObject({ state: "waiting", why: "done", asks: false, since: ago(5) });
     expect(look(board(session("a")), { did: "rejected" }).state).toBeUndefined();
+  });
+
+  test("rejected, gives way to the next prompt", () => {
+    expect(look(asking, { did: "rejected", screen: { call: next } })).toMatchObject({ waiting: 1, state: "taken", item: { why: "prompt", permission: { call: "t2" } } });
+  });
+
+  test("rejected, waits as stopped and not as asking, whatever its talk said last", () => {
+    const talks: Talk = { ok: true, says: [{ pos: 0, who: "agent", text: "Shall I build?" }], pending: [call] };
+    expect(look(asking, { did: "rejected", screen: { clear: true }, talks }).item).toMatchObject({ why: "done", asks: false });
+  });
+
+  test("rejected when it was a forgotten one, counts again", () => {
+    const days = 5 * 24 * 60;
+    const { items, waiting } = buildQueue({
+      board: board(prompted("a", days)), talks: new Map([["a", talk]]), pulls: [], runs: [], windows: [],
+      sent: new Map([["a", { at: NOW, wait: ago(days), prompt: { call: "t1", did: "rejected" } }]]), screens: new Map([["a", { clear: true }]]), now: NOW,
+    });
+    expect(waiting).toBe(1);
+    expect(items[0]).not.toHaveProperty("forgotten");
+  });
+
+  test("rejected, is still stopped when Claude Code reminds that it is idle", () => {
+    const reminded = board(session("a", { turnWait: { since: new Date(NOW + 62_000).toISOString(), idle: true } }));
+    for (const screen of [{ clear: true }, undefined])
+      expect(look(reminded, { did: "rejected", ms: 80_000, ...(screen && { screen }) })).toMatchObject({ waiting: 1, state: "stopped", item: { why: "done", since: ago(5) } });
+  });
+
+  test("rejected with a text that starts with / and starts no turn, waits on him as after any such text", () => {
+    const { items, waiting } = buildQueue({
+      board: asking, talks: new Map([["a", talk]]), pulls: [], runs: [], windows: [],
+      sent: new Map([["a", { at: NOW, wait: ago(5), prompt: { call: "t1", did: "told" }, command: true }]]), screens: new Map([["a", { clear: true }]]), now: NOW + 15_000,
+    });
+    expect(waiting).toBe(1);
+    expect(items[0]).toMatchObject({ why: "done", sent: { state: "typed" } });
   });
 
   test("rejected with a text the agent did not take, comes back as an agent he can write to", () => {

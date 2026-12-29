@@ -3,7 +3,7 @@ import type { QueueItem, SessionItem, ThreadItem } from "../../model/queue";
 import { STATE_KEY } from "../rail/words";
 import type { SentText } from "./kept";
 
-const ARRIVAL = { sent: "answerSent", queued: "answerQueued", returned: "answerReturned", stopped: "answerStopped" } as const;
+const ARRIVAL = { sent: "answerSent", queued: "answerQueued", returned: "answerReturned", stopped: "answerStopped", typed: "answerTyped" } as const;
 
 export function arrivalKey({ state }: SessionItem, sent: NonNullable<SessionItem["sent"]>): Key {
   if (sent.state !== "taken") return ARRIVAL[sent.state];

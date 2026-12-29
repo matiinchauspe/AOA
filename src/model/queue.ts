@@ -36,15 +36,26 @@ export interface SessionItem extends Waiter {
   talk?: ItemTalk;
 }
 
-/** `queued` is Claude Code's own queue, for a working agent. A `stopped` agent does nothing until he writes to it. */
-export type Arrival = "sent" | "taken" | "returned" | "queued" | "stopped";
+/**
+ * `queued` is Claude Code's own queue, for a working agent. A `stopped` agent does nothing until he writes to it.
+ * `typed` is a command that started no turn: Tenaza hears nothing of it, so only the terminal shows what it did.
+ */
+export type Arrival = "sent" | "taken" | "returned" | "queued" | "stopped" | "typed";
 
 export interface PromptAnswer {
   call: Call["id"];
   did: "answered" | "rejected" | "told";
 }
 
-export type Sent = { at: number } & ({ wait: string; prompt?: PromptAnswer } | { place: number; taken?: true } | { hold: Hold["id"] });
+interface AnsweredWait {
+  wait: string;
+  prompt?: PromptAnswer;
+  command?: true;
+  /** Seen to leave the board, so a reminder that comes later is of another turn. */
+  gone?: true;
+}
+
+export type Sent = { at: number } & (AnsweredWait | { place: number; taken?: true } | { hold: Hold["id"] });
 
 /** With neither, aldea cannot tell what the screen shows. */
 export interface ScreenRead {
@@ -117,6 +128,8 @@ export interface QueueSources {
 
 export const FORGOTTEN_MS = 3 * 24 * 60 * 60_000;
 const ARRIVAL_MS = 15_000;
+/** Claude Code reminds after 62 to 69 seconds, so a later reminder is of a turn aldea did not see. */
+const REMINDER_MS = 90_000;
 
 const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/;
 const ASKS = /\?[\s*_`)"'”»]*$/;
@@ -153,6 +166,14 @@ export function ownerOf<T extends Pick<BoardSession, "id" | "parentId">>(session
   return owner;
 }
 
+export function movedOn(sent: Sent, id: SessionItem["id"], { sessions }: Board): boolean {
+  const live = new Map(sessions.map((session) => [session.id, session]));
+  const session = live.get(id);
+  if (!("wait" in sent) || !session || session.turnWait?.idle) return false;
+  const crew = sessions.filter((other) => ownerOf(other, live).id === id);
+  return !crew.some(({ turnWait, nativeWait }) => turnWait?.since === sent.wait || nativeWait?.since === sent.wait);
+}
+
 const isReturned = (item: QueueItem) => item.kind === "session" && item.sent?.state === "returned";
 
 const forgottenAt = (moved: number | undefined, now: number) => moved !== undefined && now - moved >= FORGOTTEN_MS && { forgotten: true as const };
@@ -163,6 +184,11 @@ interface Wait {
   prompt: boolean;
   hold?: Hold;
 }
+
+export const isCommand = (text: string) => text.startsWith("/");
+
+const sinceOf = ({ since, idle }: NonNullable<BoardSession["turnWait"]>, sent: Sent | undefined) =>
+  idle && sent && "wait" in sent && !sent.gone && Date.parse(since) - sent.at < REMINDER_MS ? sent.wait : since;
 
 /** Tenaza drops a prompt only at the agent's next event, which a long command puts off until it ends. */
 const promptLeft = ({ call }: PromptAnswer, screen: ScreenRead | undefined) =>
@@ -177,10 +203,11 @@ function arrivalOf(sent: Sent, waits: readonly Wait[], holds: readonly Hold[], t
   }
   if ("wait" in sent) {
     const { prompt } = sent;
-    const stands = waits.some(({ since }) => since === sent.wait);
-    if (prompt?.did === "rejected" && (!stands || promptLeft(prompt, screen))) return stands ? "stopped" : undefined;
-    if (!stands || (prompt?.did === "answered" && promptLeft(prompt, screen))) return "taken";
-    return now - sent.at < ARRIVAL_MS ? "sent" : "returned";
+    const standing = waits.find(({ since }) => since === sent.wait);
+    if (!standing) return prompt?.did === "rejected" ? undefined : "taken";
+    if (prompt && prompt.did !== "told" && (!standing.prompt || promptLeft(prompt, screen))) return prompt.did === "rejected" && screen?.call === undefined ? "stopped" : "taken";
+    if (now - sent.at < ARRIVAL_MS) return "sent";
+    return sent.command ? "typed" : "returned";
   }
   if (sent.taken) return "taken";
   const queued = talk?.ok === true && talk.queued !== undefined;
@@ -207,27 +234,29 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   const all = crew.flatMap(({ id, turnWait, nativeWait }): Wait[] => [
     ...holds.filter((hold) => hold.sessionId === id && now <= hold.until).map((hold) => ({ id, since: hold.since, prompt: false, hold })),
     ...(nativeWait ? [{ id, since: nativeWait.since, prompt: true }] : []),
-    ...(turnWait ? [{ id, since: turnWait.since, prompt: false }] : []),
+    ...(turnWait ? [{ id, since: id === session.id ? sinceOf(turnWait, record) : turnWait.since, prompt: false }] : []),
   ]);
   // A held agent is still in its turn.
   const stops = all.filter(({ hold }) => !hold);
   const arrival = record && arrivalOf(record, stops, holds, known, screen, now);
   const answered = record && "wait" in record ? record : undefined;
+  const isBack = arrival === "returned" || arrival === "stopped" || arrival === "typed";
   // Tenaza keeps showing the wait for a while after he answers it.
   const isAnswered = ({ since, hold }: Wait) =>
     hold ? record !== undefined && "hold" in record && record.hold === hold.id : since === answered?.wait && (screen?.call === undefined || screen.call.id === answered.prompt?.call);
-  const isOver = (wait: Wait) => arrival !== "returned" && isAnswered(wait);
+  const isOver = (wait: Wait) => !isBack && isAnswered(wait);
   const waits = all
     .filter((wait) => !isOver(wait))
     .flatMap((wait) => {
       if (!wait.prompt || wait.id !== session.id || !screen?.clear) return [wait];
-      return arrival === "returned" && wait.since === answered?.wait ? [{ ...wait, prompt: false }] : [];
+      return isBack && wait.since === answered?.wait ? [{ ...wait, prompt: false }] : [];
     })
     .sort((a, b) => Number(b.hold !== undefined) - Number(a.hold !== undefined) || Number(b.prompt) - Number(a.prompt) || startOf(a.since) - startOf(b.since));
   const wait = waits[0];
   const stallMs = board.policy === undefined ? Number.POSITIVE_INFINITY : board.policy.stallMinutes * 60_000;
   const talk = known && itemTalk(known);
-  const asked = talk?.ok === true && talk.question !== undefined;
+  // What its talk said last came before the permission he rejected.
+  const asked = talk?.ok === true && talk.question !== undefined && arrival !== "stopped";
   const since = wait?.since ?? session.lastEventTs ?? session.startedAt;
   const waiting = wait !== undefined;
   const hold = wait?.hold && heldOf(wait.hold, session.id, known);
@@ -239,7 +268,7 @@ function itemOf(session: BoardSession, helpers: readonly BoardSession[], { board
   const answerable = screen?.call !== undefined;
   const hidden = all.some(isOver);
   const lastEventTs = hidden && !(Date.parse(session.lastEventTs ?? "") > record!.at) ? new Date(record!.at).toISOString() : session.lastEventTs;
-  const moved = waits.map((w) => Date.parse(w.since)).filter((at) => !Number.isNaN(at));
+  const moved = [...waits.map((w) => Date.parse(w.since)), ...(isBack ? [record!.at] : [])].filter((at) => !Number.isNaN(at));
   return {
     kind: "session",
     id: session.id,

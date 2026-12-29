@@ -1,6 +1,6 @@
 import type { Backlog, TicketItem } from "./backlog";
 import { projectRows, type Channel, type HomedQueue } from "./channels";
-import { agentsWorking, isQueued, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
+import { agentsWorking, isQueued, type Arrival, type IdeaItem, type QueueItem, type SessionItem } from "./queue";
 import { ideaIn } from "./idea";
 import { addressOf, wordsOf } from "./said";
 import { workIn, type Work } from "./work";
@@ -248,12 +248,15 @@ export function foremanHears(said: string, channel: Channel, village: Village): 
 }
 
 /** A permission it stops at on the way is not its first question. */
-export const asksFirst = ({ state, why, question }: SessionItem) => state === "waiting" && (why === "question" || why === "done" || (why === "prompt" && question !== undefined));
+export const asksFirst = ({ state, why, question, sent }: SessionItem) => state === "waiting" && sent?.state !== "stopped" && (why === "question" || why === "done" || (why === "prompt" && question !== undefined));
 
 export interface Report {
   does: "back" | "lost" | "asks";
   item: QueueItem["id"];
 }
+
+/** He rejected it himself, or its command shows only in the terminal: neither is the agent coming back. */
+const NO_REPORT: ReadonlySet<Arrival> = new Set(["sent", "queued", "stopped", "typed"]);
 
 export type Followed = ReadonlyMap<QueueItem["id"], { at?: number; state: "awaited" | "lost" | "told" }>;
 
@@ -270,7 +273,7 @@ export function reportsOf(followed: Followed | undefined, items: readonly QueueI
     if (arrival === "returned") {
       if (known?.at !== at || known?.state !== "lost") reports.push({ does: "lost", item: item.id });
       next.set(item.id, { at, state: "lost" });
-    } else if (item.state === "waiting" && arrival !== "sent" && arrival !== "queued") {
+    } else if (item.state === "waiting" && !(arrival !== undefined && NO_REPORT.has(arrival))) {
       if (awaited) reports.push({ does: "back", item: item.id });
       next.set(item.id, { at, state: "told" });
     } else next.set(item.id, { at, state: awaited ? "awaited" : "told" });

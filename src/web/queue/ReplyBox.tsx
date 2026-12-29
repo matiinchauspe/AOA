@@ -46,7 +46,8 @@ export function ReplyBox({ item, reply, lang, quick }: { item: Exclude<Repliable
   const text = reply.draftOf(item.id);
   const busy = sending === "sending";
   const held = busy || !seen;
-  const returned = sending === undefined && item.kind === "session" && item.sent?.state === "returned";
+  const arrival = sending === undefined && item.kind === "session" ? item.sent?.state : undefined;
+  const returned = arrival === "returned";
   const kept = text.trim() !== "" && t(lang, "textKept");
   const part = posed?.parts[0];
   const picks = posed && ticked.call === posed.call ? ticked.picks : [];
@@ -104,7 +105,7 @@ export function ReplyBox({ item, reply, lang, quick }: { item: Exclude<Repliable
           : returned
             ? [t(lang, "notArrived"), kept].filter(Boolean).join(" ")
             : sending === undefined || sending === "sending"
-              ? t(lang, hint)
+              ? t(lang, arrival === "typed" ? "lookAtTerminal" : hint)
               : [t(lang, item.kind === "ticket" && sending === "changed" ? "noteChanged" : SAID[sending]), failed && kept].filter(Boolean).join(" ")}
       </small>
     </div>
