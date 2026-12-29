@@ -86,6 +86,16 @@ with nobody working there needs its table, even an empty one:
 [reservee]
 ```
 
+To see only the projects that have a table, put this line above the first one:
+
+```toml
+only_listed = true
+```
+
+Agents anywhere else, such as in an Orca worktree of its own name, then get no workshop, villager or
+channel. What waits on you there stays in the queue and in `# general`, under no project. While the
+sheet has an error, every project shows again.
+
 ### What works with no configuration
 
 Each workshop's panel lists, with no table at all:

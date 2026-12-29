@@ -95,6 +95,18 @@ repo =
     expect(result).toMatchObject({ ok: false, error: { line: 2 } });
   });
 
+  test("`only_listed`, above every table, keeps the map to the sheet's projects", () => {
+    expect(parseSheet("only_listed = true\n\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: true });
+    expect(parseSheet("only_listed = false\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: false });
+  });
+
+  test("`only_listed` with another value, or inside a table, is reported on its line", () => {
+    expect(parseSheet(`# sheet\nonly_listed = "yes"\n`)).toMatchObject({ ok: false, error: { line: 2, message: "only_listed must be true or false" } });
+    const inside = parseSheet("[a]\nonly_listed = true\n");
+    expect(inside).toMatchObject({ ok: false, error: { line: 2 } });
+    if (!inside.ok) expect(inside.error.message).toContain("above the first table");
+  });
+
   test("finds the bad key's line in a later table", () => {
     const result = parseSheet(`[a]\ncolor = "#fff"\n\n[b]\ntickets = "linear:B"\ncolor = "red"\n`);
     expect(result).toMatchObject({ ok: false, error: { line: 6 } });

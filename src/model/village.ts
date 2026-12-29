@@ -54,6 +54,8 @@ export interface Apprentice {
 export interface Village {
   workshops: Workshop[];
   apprentices: Apprentice[];
+  /** Agents of projects the sheet does not list, when only those it lists are shown: off the map, but still in the queue. */
+  unlisted?: Apprentice[];
   outskirts: Plot;
   policy?: Policy;
   /** Bands of the scatter in use, at least one: the resource sites lie one band beyond them. */
@@ -71,6 +73,7 @@ export interface Slot {
 
 export interface Sources {
   sheet: Sheet;
+  onlyListed?: boolean;
   slots: SlotBook;
   /** Commit counts by `owner/name`. */
   commits: Record<string, number>;
@@ -137,6 +140,8 @@ export function rememberGathering(village: Village): Pick<Sources, "activities" 
   }
   return { activities, spots, trades: tradeBooks.get(village) ?? {} };
 }
+
+export const everyAgent = ({ apprentices, unlisted = [] }: Pick<Village, "apprentices" | "unlisted">): Apprentice[] => [...apprentices, ...unlisted];
 
 export function slotPlot(slot: Slot): Plot {
   return slot.zone === "forge" ? forgePlot(slot.index) : scatterPlot(slot.index);
@@ -237,7 +242,7 @@ function waitingSince(session: BoardSession): string | undefined {
 
 /** Sorted so the same inputs always yield the same village: a reload keeps every plot where it was. */
 export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Village {
-  const { sheet } = sources;
+  const { sheet, onlyListed = false } = sources;
   const live = board.sessions.filter((session) => session.endedAt === undefined);
 
   const held = heldSessions(live, sources.spawns ?? []);
@@ -249,8 +254,10 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   }
 
   const keys = new Set<string>(sheet.keys());
-  for (const { key, outskirts } of home.values()) if (!outskirts) keys.add(key);
-  for (const { id, dir, project } of live) if (dir !== undefined && held.get(id) === project) keys.add(project);
+  if (!onlyListed) {
+    for (const { key, outskirts } of home.values()) if (!outskirts) keys.add(key);
+    for (const { id, dir, project } of live) if (dir !== undefined && held.get(id) === project) keys.add(project);
+  }
   const slots = assignSlots(
     sources.slots,
     [...keys].map((project) => ({ project, forge: sheet.get(project)?.forge ?? false })),
@@ -279,7 +286,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     if (memory) trades[session.id] = memory;
   }
 
-  const apprentices: Apprentice[] = live.map((session) => {
+  const agents: Apprentice[] = live.map((session) => {
     const common = {
       id: session.id,
       dir: folderOf(session),
@@ -318,7 +325,9 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       ...(arrived.has(session.id) && { trained: true as const }),
     };
   });
-  apprentices.sort((a, b) => a.id.localeCompare(b.id));
+  agents.sort((a, b) => a.id.localeCompare(b.id));
+  const isShown = ({ place, project }: Apprentice) => !onlyListed || (place === "workshop" && sheet.has(project));
+  const apprentices = agents.filter(isShown);
 
   const world = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "scatter").map((slot) => scatterSlot(slot.index).band)));
   const byProject = new Map(workshops.map((w) => [w.project, w] as const));
@@ -339,7 +348,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     if (w) a.work = w;
   }
 
-  const village: Village = { workshops, apprentices, outskirts, policy: board.policy, world };
+  const village: Village = { workshops, apprentices, ...(onlyListed && { unlisted: agents.filter((a) => !isShown(a)) }), outskirts, policy: board.policy, world };
   tradeBooks.set(village, trades);
   return village;
 }

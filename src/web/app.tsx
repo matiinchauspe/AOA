@@ -8,7 +8,7 @@ import { nameFor } from "../model/names";
 import { projectRows, type Channel } from "../model/channels";
 import { homeOfTicket } from "../model/backlog";
 import { agentsWorking, ownerOf, type SessionItem, type ThreadItem } from "../model/queue";
-import type { Apprentice } from "../model/village";
+import { everyAgent, type Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
 import logo from "./logo.svg";
@@ -106,6 +106,7 @@ export function App() {
   };
 
   const village = state.status === "up" ? state.village : undefined;
+  const agents = village ? everyAgent(village) : [];
   const overgrown = useMemo(() => (village === undefined ? undefined : withIdle(village, devIdle, Date.now())), [village, devIdle]);
   const plates = usePlates(state.status === "up");
   const queue = useQueue(village, plates !== undefined);
@@ -131,7 +132,7 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
-  const agentOf = (id: string | undefined) => (id === undefined ? undefined : village?.apprentices.find((a) => a.id === id));
+  const agentOf = (id: string | undefined) => (id === undefined ? undefined : agents.find((a) => a.id === id));
   const pathOf = (project: Channel) => village?.workshops.find(({ name }) => name === project)?.project;
   const workshopOf = (item: ThreadItem) => {
     if (item.kind === "ticket") return pathOf(item.home);
@@ -144,7 +145,7 @@ export function App() {
     terminal.close();
     choice.select(undefined);
     const agent = agentOf(id);
-    queue.show(id, agent && ownerOf(agent, new Map(village!.apprentices.map((a) => [a.id, a]))).id);
+    queue.show(id, agent && ownerOf(agent, new Map(agents.map((a) => [a.id, a]))).id);
   };
   const openConversation = (apprentice: Apprentice) => showConversation(apprentice.id);
   const toggleFull = () => {
@@ -156,7 +157,7 @@ export function App() {
   const showTerminal = (apprentice: Apprentice) => {
     if (!village) return;
     queue.show(apprentice.id);
-    void terminal.select(apprentice, labelOf(apprentice, village), village.apprentices);
+    void terminal.select(apprentice, labelOf(apprentice, village), agents);
   };
   const showStarting = ({ id, starting, project }: Starting) => {
     queue.show(id);
@@ -286,13 +287,13 @@ export function App() {
   const whoOf = (item: ThreadItem): Who => {
     const agent = agentOf(item.id);
     const name =
-      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : item.kind === "idea" ? t(lang, "idea") : item.kind === "ticket" ? item.title : item.starting ? t(lang, "newAgent") : agent ? nameOf(agent, village?.apprentices ?? []) : nameFor(item.id);
+      item.kind === "pull" ? `#${item.pull.number} ${item.pull.title}` : item.kind === "run" ? `${item.ticket} ${item.title}` : item.kind === "idea" ? t(lang, "idea") : item.kind === "ticket" ? item.title : item.starting ? t(lang, "newAgent") : agent ? nameOf(agent, agents) : nameFor(item.id);
     const { project, deduced } = queue.homes[item.id] ?? {};
     return { name, workshop: project ?? t(lang, "noProject"), project, color: project && colorNamed(project), ...(deduced && { deduced }) };
   };
   const whoWaited = (agent: Apprentice): Who => {
     const workshop = agent.place === "workshop" ? village?.workshops.find((w) => w.project === agent.project) : undefined;
-    return { name: nameOf(agent, village?.apprentices ?? []), workshop: workshop?.name ?? t(lang, "noProject"), color: workshop && colorOf(workshop) };
+    return { name: nameOf(agent, agents), workshop: workshop?.name ?? t(lang, "noProject"), color: workshop && colorOf(workshop) };
   };
   const awaited = agentOf(queue.absent);
   // Once an agent or an item is gone, the data holds neither its name nor its workshop.
@@ -308,7 +309,7 @@ export function App() {
     return { who: { name: nameFor(id), workshop: t(lang, "noProject") }, why: "ended" };
   };
   const absent = queue.absent === undefined ? undefined : absentOf(queue.absent);
-  const nameOfId = (id: string) => queue.items.some((item) => item.id === id && isStarting(item)) ? t(lang, "newAgent") : nameOf(agentOf(id) ?? ({ id } as Apprentice), village?.apprentices ?? []);
+  const nameOfId = (id: string) => queue.items.some((item) => item.id === id && isStarting(item)) ? t(lang, "newAgent") : nameOf(agentOf(id) ?? ({ id } as Apprentice), agents);
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
   const foreman = useForeman({
     ...queue,
@@ -457,7 +458,7 @@ export function App() {
               <p>{t(lang, "tenazaDownHint")}</p>
             </div>
           )}
-          {village && village.apprentices.length === 0 && (
+          {village && agents.length === 0 && (
             <div className="notice">
               <h2>{t(lang, "emptyTitle")}</h2>
               <p>{t(lang, "emptyHint")}</p>
@@ -569,7 +570,7 @@ export function App() {
                     reason={terminal.open.reason}
                     title={terminal.open.title}
                     agent={openAgent}
-                    among={village.apprentices}
+                    among={agents}
                     state={openAgent && stateOf(openAgent, village, new Date(now))}
                     bar={openAgent && contextBarOf(openAgent, village)}
                     lang={lang}

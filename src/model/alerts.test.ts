@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { alertsBetween, loadMuted, saveMuted, watchOf, type Watch } from "./alerts";
 import type { PlateFacts } from "./plates";
 import type { ChecksState } from "./pulls";
-import { buildVillage } from "./village";
+import { buildVillage, NO_SOURCES } from "./village";
 
 const NOW = new Date("2026-12-17T12:00:00.000Z");
 
@@ -33,6 +33,11 @@ function pulls(byProject: Record<string, ReturnType<typeof pr>[]>): Watch {
 describe("alerts between two village states", () => {
   test("an agent turning waiting gives the waiting alert once", () => {
     expect(alertsBetween(agents({ a: false, b: false }), agents({ a: true, b: false }))).toEqual(["waiting"]);
+  });
+
+  test("an agent kept off the map still gives the waiting alert", () => {
+    const watch = (waiting: boolean) => watchOf(buildVillage({ sessions: [session("a", waiting)] }, { ...NO_SOURCES, onlyListed: true }), undefined, NOW);
+    expect(alertsBetween(watch(false), watch(true))).toEqual(["waiting"]);
   });
 
   test("two agents turning waiting together still give one waiting alert", () => {
