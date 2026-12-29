@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount, settled } from "./github";
+import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount, settled, withBypass } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -30,18 +30,20 @@ test("the label, the merge and the comment go to the PR of the named repo, and n
   const { bin, calls } = fakeGh(0);
   const actions = pullActions(bin);
   await actions.addLabel("me/yunque", 7, "agent:review");
-  await actions.merge("me/yunque", 7);
+  await actions.merge("me/yunque", 7, false);
+  await actions.merge("me/yunque", 8, true);
   await actions.comment("me/yunque", 7, "--looks good");
   expect(calls()).toEqual([
     "pr edit 7 --repo me/yunque --add-label agent:review",
     "pr merge 7 --repo me/yunque --merge",
+    "pr merge 8 --repo me/yunque --merge --admin",
     "pr comment 7 --repo me/yunque --body --looks good",
   ]);
 });
 
 test("a failing gh throws its first stderr line", async () => {
   const { bin } = fakeGh(1, "GraphQL: not allowed\nsecond line");
-  await expect(pullActions(bin).merge("me/yunque", 7)).rejects.toThrow("GraphQL: not allowed");
+  await expect(pullActions(bin).merge("me/yunque", 7, false)).rejects.toThrow("GraphQL: not allowed");
 });
 
 test("the lock is read from the default branch's contents, found or not", async () => {
@@ -68,6 +70,16 @@ describe("the list of pull requests", () => {
     const slow = listing("UNKNOWN", "UNKNOWN", "CLEAN");
     expect(await slow.list("me/app")).toEqual([{ number: 1, mergeStateStatus: "UNKNOWN" }]);
     expect(slow.asked()).toBe(2);
+  });
+
+  test("says which held ones he may merge anyway, and asks only when one is held", async () => {
+    const asked: string[] = [];
+    const may = async (repo: string) => (asked.push(repo), [2]);
+    const held = [{ number: 1, mergeStateStatus: "BLOCKED" }, { number: 2, mergeStateStatus: "BLOCKED" }];
+    expect(await withBypass(async () => held, may)("me/app")).toEqual([held[0], { ...held[1], viewerCanMergeAsAdmin: true }]);
+    expect(await withBypass(async () => [{ number: 2, mergeStateStatus: "CLEAN" }], may)("me/free")).toEqual([{ number: 2, mergeStateStatus: "CLEAN" }]);
+    expect(asked).toEqual(["me/app"]);
+    expect(await withBypass(async () => held, () => Promise.reject(new Error("HTTP 502")))("me/app")).toEqual(held);
   });
 
   test("is read once when every answer is in", async () => {

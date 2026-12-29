@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t, type Key, type Lang } from "../../i18n";
-import { mergeBlock, refusal, type MergeBlock, type Pull, type PullAction } from "../../model/pulls";
+import { canBypass, mergeBlock, refusal, type MergeBlock, type Pull, type PullAction } from "../../model/pulls";
 
 interface Props {
   pull: Pull;
@@ -26,8 +26,9 @@ export const BLOCK: Record<MergeBlock, Key> = {
 export function PullButtons({ pull, hasFragua, busy, lang, onAct }: Props) {
   const [confirming, setConfirming] = useState(false);
   const block = mergeBlock(pull);
-  const merge = async () => {
-    await onAct("merge");
+  const way = block === undefined ? "merge" : canBypass(pull) ? "bypass" : undefined;
+  const merge = async (action: PullAction) => {
+    await onAct(action);
     setConfirming(false);
   };
   return (
@@ -37,22 +38,22 @@ export function PullButtons({ pull, hasFragua, busy, lang, onAct }: Props) {
           {t(lang, "sendToFragua")}
         </button>
       )}
-      {block !== undefined ? (
-        <span className="merge-block">{t(lang, BLOCK[block])}</span>
-      ) : confirming ? (
-        <>
-          <button className="btn btn-gold" disabled={busy} onClick={() => void merge()}>
-            {t(lang, "confirmMerge")}
+      {block !== undefined && <span className="merge-block">{t(lang, BLOCK[block])}</span>}
+      {way !== undefined &&
+        (confirming ? (
+          <>
+            <button className="btn btn-gold" disabled={busy} onClick={() => void merge(way)}>
+              {t(lang, way === "merge" ? "confirmMerge" : "confirmBypass")}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => setConfirming(false)}>
+              {t(lang, "cancel")}
+            </button>
+          </>
+        ) : (
+          <button className={way === "merge" ? "btn btn-gold" : "btn"} disabled={busy} onClick={() => setConfirming(true)}>
+            {t(lang, way === "merge" ? "mergePr" : "bypassPr")}
           </button>
-          <button className="btn" disabled={busy} onClick={() => setConfirming(false)}>
-            {t(lang, "cancel")}
-          </button>
-        </>
-      ) : (
-        <button className="btn btn-gold" disabled={busy} onClick={() => setConfirming(true)}>
-          {t(lang, "mergePr")}
-        </button>
-      )}
+        ))}
       <a className="btn" href={pull.url} target="_blank" rel="noreferrer">
         {t(lang, "openInGithub")} ↗
       </a>

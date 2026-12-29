@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isReady, lastMoves, mergeBlock, parsePulls, refusal, summarizeChecks, type MergeBlock, type Pull } from "./pulls";
+import { canBypass, isReady, lastMoves, mergeBlock, parsePulls, refusal, summarizeChecks, type MergeBlock, type Pull } from "./pulls";
 
 const run = (status: string, conclusion: string, extra: Record<string, unknown> = {}) => ({
   __typename: "CheckRun",
@@ -113,6 +113,17 @@ describe("refusal", () => {
       expect(isReady(listed(state))).toBe(block === undefined);
     }
     expect(refusal(listed({ mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }), "merge")).toBe("the PR needs an approving review");
+  });
+
+  test("only a missing approval is merged past, and only by whom GitHub lets", () => {
+    const allowed = { hold: "review", bypass: true } as const;
+    expect(refusal(pull(allowed), "bypass")).toBeUndefined();
+    expect(refusal(pull(allowed), "merge")).toBe("the PR needs an approving review");
+    expect(isReady(pull(allowed))).toBe(false);
+    for (const over of [{ hold: "review" }, { ...allowed, checks: "fail" }, { ...allowed, checks: "pending" }, { ...allowed, draft: true }, { ...allowed, hold: "changes" }, { ...allowed, hold: "conflicts" }, { ...allowed, hold: "rules" }] as const) {
+      expect([over, canBypass(pull(over))]).toEqual([over, false]);
+      expect(refusal(pull(over), "bypass")).toBeDefined();
+    }
   });
 
   test("sending to Fragua is refused only when the label is already there, and ignores the checks", () => {

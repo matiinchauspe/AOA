@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { isUnsettled } from "../model/pulls";
+import { isHeld, isUnsettled } from "../model/pulls";
 
 const QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { ... on Commit { history { totalCount } } } } }
@@ -67,11 +67,30 @@ export const settled = (list: PullLister, waitMs = 2_000): PullLister => async (
   return list(repo);
 };
 
-export const ghPulls = settled(async (repo) =>
+/** `gh pr list` does not say who may merge past the rules, so it is asked apart, and only when a PR is held. */
+export const withBypass = (list: PullLister, bypassable: (repo: string) => Promise<readonly number[]>): PullLister => async (repo) => {
+  const listed = await list(repo);
+  if (!Array.isArray(listed) || !isHeld(listed)) return listed;
+  const may = new Set(await bypassable(repo).catch(() => []));
+  return listed.map((pull) => (may.has(pull?.number) ? { ...pull, viewerCanMergeAsAdmin: true } : pull));
+};
+
+const BYPASS_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) { pullRequests(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number viewerCanMergeAsAdmin } } }
+}`;
+
+async function ghBypassable(repo: string): Promise<number[]> {
+  const [owner, name] = repo.split("/");
+  return JSON.parse(await gh(["api", "graphql", "-f", `query=${BYPASS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "--jq", "[.data.repository.pullRequests.nodes[] | select(.viewerCanMergeAsAdmin) | .number]"])) as number[];
+}
+
+const listPulls = settled(async (repo) =>
   JSON.parse(
     await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews,mergeable,mergeStateStatus,reviewDecision"]),
   ) as unknown,
 );
+
+export const ghPulls = withBypass(listPulls, ghBypassable);
 
 export const ghLogin = async () => (await gh(["api", "user", "--jq", ".login"])).trim();
 
@@ -120,7 +139,7 @@ export async function gitCommonDir(dir: string): Promise<string | undefined> {
 
 export interface PullActions {
   addLabel(repo: string, number: number, label: string): Promise<void>;
-  merge(repo: string, number: number): Promise<void>;
+  merge(repo: string, number: number, bypass: boolean): Promise<void>;
   comment(repo: string, number: number, text: string): Promise<void>;
 }
 
@@ -128,9 +147,9 @@ export const pullActions = (bin: string): PullActions => ({
   async addLabel(repo, number, label) {
     await gh(["pr", "edit", String(number), "--repo", repo, "--add-label", label], bin);
   },
-  async merge(repo, number) {
+  async merge(repo, number, bypass) {
     // gh refuses to merge without a method when it has no terminal to ask on.
-    await gh(["pr", "merge", String(number), "--repo", repo, "--merge"], bin);
+    await gh(["pr", "merge", String(number), "--repo", repo, "--merge", ...(bypass ? ["--admin"] : [])], bin);
   },
   async comment(repo, number, text) {
     await gh(["pr", "comment", String(number), "--repo", repo, "--body", text], bin);

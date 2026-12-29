@@ -322,7 +322,7 @@ export function createWorkshopService(options: WorkshopOptions) {
           cache.delete(`lock:${repo}`);
           return { ok: false, status: 409, error: `Fragua is not installed on ${repo}: no .fragua/lock` };
         }
-        if (action === "merge") await pullActions.merge(repo, number);
+        if (action !== "fragua") await pullActions.merge(repo, number, action === "bypass");
         else await pullActions.addLabel(repo, number, FRAGUA_LABEL);
         acted.set(actedKey(repo, number), Date.now());
         return { ok: true };

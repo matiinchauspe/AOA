@@ -12,6 +12,8 @@ export interface Pull {
   fragua: ChecksState;
   labels: string[];
   hold?: MergeHold;
+  /** GitHub lets the human merge past the branch rules. */
+  bypass?: true;
 }
 
 export interface Remark {
@@ -106,6 +108,8 @@ function holdOf({ mergeStateStatus: state, mergeable, reviewDecision }: Entry): 
 /** GitHub works out whether a PR merges only once asked, and answers UNKNOWN meanwhile. */
 export const isUnsettled = (json: unknown) => entries(json).some((raw) => raw.isDraft !== true && raw.mergeStateStatus === "UNKNOWN");
 
+export const isHeld = (json: unknown) => entries(json).some((raw) => raw.isDraft !== true && raw.mergeStateStatus === "BLOCKED");
+
 export const hasReviews = (json: unknown) => entries(json).some((raw) => entries(raw.reviews).length > 0);
 
 export function parsePulls(json: unknown, login?: string): OpenPull[] {
@@ -133,6 +137,7 @@ export function parsePulls(json: unknown, login?: string): OpenPull[] {
       fragua: summarizeChecks(rollup.filter(isFragua)),
       labels,
       ...(hold !== undefined && { hold }),
+      ...(r.viewerCanMergeAsAdmin === true && { bypass: true as const }),
       running: entries(rollup).some((check) => entryState(check) === "pending"),
       body: shownText(r.body),
       remarks: remarksOf(r, login),
@@ -155,7 +160,7 @@ export function lastMoves(pull: OpenPull, actedAt?: number): { moved?: number; h
   return { ...(moved !== undefined && { moved }), ...(his !== undefined && { his }) };
 }
 
-export type PullAction = "fragua" | "merge";
+export type PullAction = "fragua" | "merge" | "bypass";
 
 export type MergeBlock = "draft" | Exclude<ChecksState, "pass"> | MergeHold;
 export type MergeFacts = Pick<Pull, "draft" | "checks" | "hold">;
@@ -181,9 +186,12 @@ const REFUSALS: Record<MergeBlock, string> = {
 
 export const isReady = (pull: MergeFacts): boolean => mergeBlock(pull) === undefined;
 
+/** Only the approval is skipped: red checks, a conflict or a review that asked for changes still stop it. */
+export const canBypass = (pull: MergeFacts & Pick<Pull, "bypass">): boolean => pull.bypass === true && mergeBlock(pull) === "review";
+
 export function refusal(pull: Pull, action: PullAction): string | undefined {
-  if (action === "merge") {
-    const block = mergeBlock(pull);
+  if (action !== "fragua") {
+    const block = action === "bypass" && canBypass(pull) ? undefined : mergeBlock(pull);
     return block && REFUSALS[block];
   }
   // GitHub fires no event for a label that is already there, so adding it again would silently do nothing.

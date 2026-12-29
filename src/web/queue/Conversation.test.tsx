@@ -1422,6 +1422,18 @@ describe("a pull request in the queue", () => {
     expect(button("sendToFragua")).toBeUndefined();
   });
 
+  test("one he may merge without the approval offers it apart, and asks to confirm", async () => {
+    answer = { items: [pull(7, { hold: "review", bypass: true })], waiting: 1 };
+    await openFirst();
+    await look();
+    expect(button("mergePr")).toBeUndefined();
+    expect(host.querySelector(".merge-block")!.textContent).toBe(t("en", "blockReview"));
+    await click("bypassPr");
+    expect(orders).toEqual([]);
+    await click("confirmBypass");
+    expect(orders).toEqual([{ project: "forja", number: 7, action: "bypass" }]);
+  });
+
   test("green but held by GitHub, it says what is missing where the merge would be", async () => {
     answer = { items: [pull(7, { hold: "review" })], waiting: 1 };
     await openFirst();
