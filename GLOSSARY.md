@@ -87,7 +87,7 @@ What waits on the human and has not moved for three days, kept outside the queue
 _Avoid_: stale, archived, expired
 
 **Permission**:
-An agent's request to use one tool, which keeps the agent waiting until the human approves it this once or rejects it. A text from that agent's thread rejects it and is then sent; only the button approves. aldea answers it while the agent's screen shows that same request, and otherwise only shows it. A question with options and a plan the agent presents are not permissions; nor is a hold.
+An agent's request to use one tool, which stands until the human approves it this once or rejects it. A text from that agent's thread rejects it and is then sent; only the button approves. aldea answers it while the agent's screen shows that same request, and otherwise only shows it. A question with options and a plan the agent presents are not permissions; nor is a hold.
 _Avoid_: prompt, approval
 
 **Hold**:
