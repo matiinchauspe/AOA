@@ -23,9 +23,11 @@ export interface SheetError {
   message: string;
 }
 
-export type SheetResult = { ok: true; sheet: Sheet } | { ok: false; error: SheetError };
+export type SheetResult = { ok: true; sheet: Sheet; onlyListed?: boolean } | { ok: false; error: SheetError };
 
 const KEYS = ["linear", "artifacts", "tickets", "repo", "path", "edificio", "color", "barrio"] as const;
+
+const ONLY_LISTED = "solo_mis_proyectos";
 
 const TEAM = /^[A-Za-z0-9_-]+$/;
 const FOLDER = /^\S.*$/;
@@ -79,8 +81,14 @@ export function parseSheet(text: string): SheetResult {
   const lines = text.split("\n");
   const fail = (line: number | undefined, message: string): SheetResult => ({ ok: false, error: { line, message } });
   const sheet: Sheet = new Map();
+  let onlyListed: boolean | undefined;
 
   for (const [project, table] of Object.entries(data as Record<string, unknown>)) {
+    if (project === ONLY_LISTED) {
+      if (typeof table !== "boolean") return fail(lineOf(lines, project) ?? lineOf(lines, "", project), `${ONLY_LISTED} must be true or false`);
+      onlyListed = table;
+      continue;
+    }
     if (typeof table !== "object" || table === null || Array.isArray(table)) {
       return fail(lineOf(lines, project) ?? lineOf(lines, "", project), `"${project}" is not a table; write [${project}] first`);
     }
@@ -89,6 +97,7 @@ export function parseSheet(text: string): SheetResult {
 
     for (const [key, value] of Object.entries(values)) {
       const at = lineOf(lines, project, key);
+      if (key === ONLY_LISTED) return fail(at, `${ONLY_LISTED} goes above the first table, not inside [${project}]`);
       if (!(KEYS as readonly string[]).includes(key)) {
         return fail(at, `[${project}] has an unknown key "${key}" (known: ${KEYS.join(", ")})`);
       }
@@ -128,5 +137,5 @@ export function parseSheet(text: string): SheetResult {
     }
     sheet.set(project, entry);
   }
-  return { ok: true, sheet };
+  return { ok: true, sheet, ...(onlyListed !== undefined && { onlyListed }) };
 }

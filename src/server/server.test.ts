@@ -1358,13 +1358,13 @@ describe("the queue", () => {
 });
 
 describe("the project of each thread", () => {
-  async function answer(sessions: Board["sessions"], paths: Record<string, string[]> = {}) {
+  async function answer(sessions: Board["sessions"], paths: Record<string, string[]> = {}, setting = "") {
     const root = tempHome();
     const talks = tempHome();
     for (const repo of ["aldea", "horno", ".cache", "old-name"]) mkdirSync(join(root, "code", repo, ".git"), { recursive: true });
     mkdirSync(join(root, "code", "not-a-repo"));
     const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), `[yunque]\npath = "${join(root, "code", "old-name")}"\n`);
+    writeFileSync(join(home, "talleres.toml"), `${setting}[yunque]\npath = "${join(root, "code", "old-name")}"\n`);
     mkdirSync(join(talks, "-ws"));
     for (const [id, touched] of Object.entries(paths)) {
       const content = touched.map((path, i) => ({ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: join(root, path) } }));
@@ -1392,6 +1392,21 @@ describe("the project of each thread", () => {
       { labelled: ["code/horno/a.ts"], told: ["code/horno/a.ts"], untold: [".yun/handoffs/x.md"] },
     );
     expect(homes).toEqual({ labelled: { project: "telar" }, told: { project: "horno", deduced: true }, untold: {} });
+  });
+
+  test("kept to the sheet's projects, any other thread has none, and stays in the queue", async () => {
+    const { projects, homes, items } = await answer(
+      [
+        { id: "listed", project: "yunque" },
+        { id: "waits", project: "/orca/workspaces/aldea/batfish", turnWait: { since: "2026-12-29T10:00:00.000Z" } },
+        { id: "clone", project: "horno" },
+      ],
+      {},
+      "solo_mis_proyectos = true\n\n",
+    );
+    expect(projects).toEqual(["yunque"]);
+    expect(homes).toEqual({ listed: { project: "yunque" }, waits: {}, clone: {} });
+    expect(items.find(({ id }) => id === "waits")).toMatchObject({ state: "waiting" });
   });
 });
 

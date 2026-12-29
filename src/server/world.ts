@@ -80,11 +80,12 @@ export function createWorld(options: WorldOptions) {
   let repos: Record<string, string> = {};
   let reported: Board | undefined;
   let sheet: Sheet = new Map();
+  let onlyListed = false;
   let sheetError: SheetError | undefined;
   const now = options.now ?? Date.now;
   let spawns: { spawn: Spawn; at: number }[] = [];
   let gathering: Pick<Sources, "activities" | "spots" | "trades"> = {};
-  let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
+  let latest: Snapshot | undefined;
 
   function saveMemory() {
     clearTimeout(saving);
@@ -124,6 +125,7 @@ export function createWorld(options: WorldOptions) {
       text = readFileSync(join(home, "talleres.toml"), "utf8");
     } catch (error) {
       sheet = new Map();
+      onlyListed = false;
       const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
       sheetError = missing ? undefined : { message: `could not read talleres.toml: ${(error as Error).message}` };
       return;
@@ -131,6 +133,7 @@ export function createWorld(options: WorldOptions) {
     const parsed = parseSheet(text);
     // A broken sheet falls back to generic houses so the reported error is never hidden behind an out-of-date layout.
     sheet = parsed.ok ? parsed.sheet : new Map();
+    onlyListed = parsed.ok && parsed.onlyListed === true;
     sheetError = parsed.ok ? undefined : parsed.error;
   }
 
@@ -142,7 +145,7 @@ export function createWorld(options: WorldOptions) {
     const live = board.sessions.filter((session) => session.endedAt === undefined);
     // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
     spawns = spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS);
-    const sources: Sources = { sheet, slots, commits, repos, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
+    const sources: Sources = { sheet, onlyListed, slots, commits, repos, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
     const village = buildVillage(board, sources);
     gathering = rememberGathering(village);
     if (memoryFile !== undefined) remember(village, board.sessions, outside, latest?.village);
@@ -159,7 +162,7 @@ export function createWorld(options: WorldOptions) {
         }
       }
     }
-    latest = { village, board, sheet };
+    latest = { village, board, sheet, onlyListed };
     onChange({ status: "up", village, ...(sheetError ? { sheetError } : {}) });
   }
 

@@ -55,6 +55,7 @@ export interface Snapshot {
   village: Village;
   board: Board;
   sheet: Sheet;
+  onlyListed?: boolean;
 }
 
 export interface WorkshopOptions {

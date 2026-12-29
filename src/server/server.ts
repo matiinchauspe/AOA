@@ -146,7 +146,7 @@ export function startServer(options: ServerOptions) {
     return { ...queue, items: [...queue.items, ...starts.items(), ...(ideas?.items() ?? []).filter(({ id }) => !starts.hasIdea(id))] };
   }
 
-  const homedOf = async (snapshot: Snapshot, agent: string | null, everyTalk: boolean) => homed(await queueOf(snapshot, agent, everyTalk), starts.became(), places, snapshot.sheet, talks.touched);
+  const homedOf = async (snapshot: Snapshot, agent: string | null, everyTalk: boolean) => homed(await queueOf(snapshot, agent, everyTalk), starts.became(), places, snapshot, talks.touched);
 
   async function whereOf(snapshot: Snapshot, project: string): Promise<Where> {
     const { dir } = await folders.find(snapshot, project);

@@ -2,7 +2,7 @@ import type { PlateFacts } from "./plates";
 import { isReady, type ChecksState } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import { stateOf } from "./states";
-import type { Village } from "./village";
+import { everyAgent, type Village } from "./village";
 
 export type Alert = "waiting" | "fail" | "ready";
 
@@ -22,7 +22,7 @@ export function watchOf(village: Village | undefined, plates: Readonly<Record<st
   const watch: { agents?: Record<string, SessionState>; pulls?: Record<string, PullWatch> } = {};
   if (village) {
     watch.agents = {};
-    for (const apprentice of village.apprentices) watch.agents[apprentice.id] = stateOf(apprentice, village, now);
+    for (const apprentice of everyAgent(village)) watch.agents[apprentice.id] = stateOf(apprentice, village, now);
   }
   if (plates) {
     watch.pulls = {};

@@ -7,6 +7,7 @@ import { parseSheet } from "./sheet";
 import {
   assignSlots,
   buildVillage,
+  everyAgent,
   forgePlot,
   NO_SOURCES,
   projectName,
@@ -24,6 +25,35 @@ function sources(sheetText: string, rest: Partial<Sources> = {}): Sources {
   if (!parsed.ok) throw new Error(parsed.error.message);
   return { ...NO_SOURCES, sheet: parsed.sheet, ...rest };
 }
+
+describe("a village kept to the sheet's projects", () => {
+  const ORCA = "/Users/someone/orca/workspaces/aldea/batfish";
+  const NOWHERE = "/Users/someone/notes";
+  const mixed = {
+    sessions: [
+      { id: "listed", project: "yunque" },
+      { id: "orca", project: ORCA },
+      { id: "nowhere", project: NOWHERE },
+    ],
+  };
+  const village = buildVillage(mixed, sources("[yunque]\n[tenaza]\n", { onlyListed: true, outside: new Set([NOWHERE]) }));
+
+  test("has only their workshops and their agents on the map", () => {
+    expect(village.workshops.map((w) => w.project)).toEqual(["tenaza", "yunque"]);
+    expect(village.apprentices.map((a) => a.id)).toEqual(["listed"]);
+  });
+
+  test("still knows the other agents, so what waits on them can be opened", () => {
+    expect(village.unlisted?.map((a) => a.id)).toEqual(["nowhere", "orca"]);
+    expect(everyAgent(village).map((a) => a.id)).toEqual(["listed", "nowhere", "orca"]);
+  });
+
+  test("shows every project without the setting", () => {
+    const open = buildVillage(mixed, sources("[yunque]\n", { outside: new Set([NOWHERE]) }));
+    expect(open.apprentices).toHaveLength(3);
+    expect(open.unlisted).toBeUndefined();
+  });
+});
 
 describe("buildVillage", () => {
   const village = buildVillage(board);
