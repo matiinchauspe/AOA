@@ -6,7 +6,7 @@ export type ArtifactPath = Omit<ArtifactFile, "text"> & { path: string };
 
 const artifactsDir = (workspace: string) => join(workspace, ".yun", "artifacts");
 
-export const foldersIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => statSync(join(dir, name), { throwIfNoEntry: false })?.isDirectory()) : []);
+export const foldersIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => statSync(join(dir, name), { throwIfNoEntry: false })?.isDirectory()).toSorted() : []);
 
 export const artifactFolders = (workspace: string) => foldersIn(artifactsDir(workspace));
 
