@@ -2,7 +2,7 @@
 
 <img src="src/web/logo.svg" alt="Age of Agents logo" width="96" height="96">
 
-# Age of Agents
+# AOA - Age of Agents
 
 </div>
 
