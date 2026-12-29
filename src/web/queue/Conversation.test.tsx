@@ -2062,6 +2062,22 @@ describe("the foreman", () => {
     expect([queue.full, queue.channel]).toEqual([true, "forja"]);
   });
 
+  test("an agent has one card he can answer from, the newest, and the older keep what it asked", async () => {
+    const asks = (question: string, more: Partial<SessionItem> = {}) => item("a", { why: "question", asks: true, talk: { ok: true, count: 1, question }, wrote: true, sent: { at: 1, state: "taken" }, ...more });
+    const heads = () => [...host.querySelectorAll(".card")].map((card) => [card.querySelector(".card-head > b")!.textContent, card.classList.contains("card-older"), card.querySelectorAll("button").length > 0]);
+    answer = { ...HOMED, items: [asks("Which oven?"), item("b")], waiting: 2 };
+    await render(<Rail />);
+    expect(heads()).toEqual([["Which oven?", false, true], ["b", false, true]]);
+    answer = { ...HOMED, items: [item("a", { ...WORKS, wrote: true, sent: { at: 2, state: "taken" } }), item("b")], waiting: 1 };
+    await beat();
+    answer = { ...HOMED, items: [asks("Which clay?", { sent: { at: 2, state: "taken" } }), item("b")], waiting: 2 };
+    await beat();
+    expect(heads()).toEqual([["Which oven?", true, false], ["b", false, true], ["Which clay?", false, true]]);
+    await tell("How is forja going?");
+    expect(heads().filter(([, older]) => !older)).toEqual([["b", false, true], ["Which clay?", false, true]]);
+    expect(heads().filter(([, older]) => older)).toEqual([["Which oven?", true, false], ["Which clay?", true, false]]);
+  });
+
   test("shows the permissions and approves none, and repeats what he did not understand as text", async () => {
     const permission = { call: "x", tool: "Bash", command: "rm -r out", details: [], answerable: true };
     answer = { ...HOMED, items: [item("a"), item("b", { why: "prompt", permission })], waiting: 2 };

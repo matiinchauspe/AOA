@@ -11,12 +11,13 @@ import type { Outcome } from "../queue/useReply";
 import { createCountdowns } from "./countdowns";
 import { openWork } from "./openWork";
 import { startTicket } from "./startTicket";
-import { lastAsked, type Asked } from "./titles";
+import { lastAsked, withOlder, type Asked } from "./titles";
 import { tellIdea } from "./toldIdeas";
 
 export type Stage = { is: "waits"; until: number } | { is: "goes" | "done" | "stopped" };
 
-export type Message = { id: number; at: string } & (
+/** `older`: the agents that have a newer card, each with what it asked, where that is known. */
+export type Message = { id: number; at: string; older?: Readonly<Record<string, QueueItem | undefined>> } & (
   | { who: "you"; text: string }
   | { who: "foreman"; move: Move; to?: string; stage?: Stage; back?: true }
   | { who: "foreman"; report: Report; name: string; project?: string; back?: true }
@@ -82,6 +83,8 @@ export function useForeman(around: Around) {
   const nextId = useRef(1);
   const read = useRef(-1);
   const asked = useRef<Asked>({});
+  const askedBefore = useRef<Asked>({});
+  const readItems = useRef(items);
   const greeted = useRef(false);
   const followed = useRef<Followed>(undefined);
   const passed = useRef<readonly Passed[]>([]);
@@ -107,23 +110,23 @@ export function useForeman(around: Around) {
     const ids = items.filter(isSession).flatMap(({ id, helpers }) => [id, ...helpers]);
     return { items, homes, projects, tickets, advised: advisedIn(messages), names: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
   };
-  const add = (...more: Unsaid<Message>[]) => {
+  const add = (more: readonly Unsaid<Message>[], before = asked.current) => {
     const at = new Date().toISOString();
     const added = more.map((message) => ({ ...message, id: nextId.current++, at }) as Message);
-    setMessages((all) => [...all, ...added]);
+    setMessages((all) => withOlder([...all, ...added], before));
     return added.at(-1)!.id;
   };
   const drop = (id: number) => setMessages((all) => all.filter((message) => message.id !== id));
   const change = (id: number, more: { move?: Move; stage?: Stage }) => setMessages((all) => all.map((message) => (message.id === id ? ({ ...message, ...more } as Message) : message)));
 
   const giveBack = (said: string, move: Move) => {
-    add({ who: "foreman", move, to: said, back: true });
+    add([{ who: "foreman", move, to: said, back: true }]);
     setDraft((draft) => broughtBack(draft, said));
   };
   const notOpened = (said: string, { project, idea }: Working, why: Pick<Extract<Move, { does: "unopened" }>, "why" | "detail">) => {
     const move: Move = { does: "unopened", ...why, project };
     if (idea === undefined) return giveBack(said, move);
-    add({ who: "foreman", move: { ...move, idea: true } });
+    add([{ who: "foreman", move: { ...move, idea: true } }]);
     latest.current.refresh();
   };
 
@@ -165,7 +168,7 @@ export function useForeman(around: Around) {
     order(id, move, async () => {
       const outcome = await startTicket(move.ticket);
       readTickets();
-      if (outcome.does === "unstarted") return () => void add({ who: "foreman", move: outcome });
+      if (outcome.does === "unstarted") return () => void add([{ who: "foreman", move: outcome }]);
       opened.current = [...opened.current, { thread: outcome.thread!, said, move: outcome }];
       change(id, { move: outcome });
       latest.current.refresh();
@@ -195,7 +198,7 @@ export function useForeman(around: Around) {
     change(id, { stage: { is: "goes" } });
     const outcome = await tellIdea(project, { action: "undo", id: idea! });
     change(id, "why" in outcome ? { stage: { is: "done" } } : { move: { does: "undone", project } });
-    if ("why" in outcome) add({ who: "foreman", move: { does: "unnoted", ...outcome, project } });
+    if ("why" in outcome) add([{ who: "foreman", move: { does: "unnoted", ...outcome, project } }]);
     latest.current.refresh();
   };
   const ideas: IdeaWays = {
@@ -203,7 +206,7 @@ export function useForeman(around: Around) {
       const starting = messages.some((message) => "move" in message && message.move.does === "work" && message.move.idea === idea && (message.stage?.is === "waits" || message.stage?.is === "goes"));
       if (!starting) {
         const move: Working = { does: "work", text, think: true, project, idea };
-        work(add({ who: "foreman", move, to: text }), text, move);
+        work(add([{ who: "foreman", move, to: text }]), text, move);
       }
       const { front, full, closeThread, onGo } = latest.current;
       if (front?.id === idea) closeThread();
@@ -214,7 +217,7 @@ export function useForeman(around: Around) {
       latest.current.refresh();
       if ("why" in outcome) return outcome;
       if (latest.current.front?.id === id) latest.current.closeThread();
-      add({ who: "foreman", move: { does: "discarded", project } });
+      add([{ who: "foreman", move: { does: "discarded", project } }]);
       return undefined;
     },
   };
@@ -223,7 +226,7 @@ export function useForeman(around: Around) {
     if (!ready || greeted.current) return;
     greeted.current = whole && tickets !== undefined;
     const move = foremanBrief(latest.current);
-    setMessages(([first, ...rest]) => [{ id: 0, at: first?.at ?? new Date().toISOString(), who: "foreman", move }, ...rest]);
+    setMessages(([first, ...rest]) => withOlder([{ id: 0, at: first?.at ?? new Date().toISOString(), who: "foreman", move, older: first?.older }, ...rest], asked.current));
   }, [ready, whole, items, tickets]);
   useEffect(() => {
     const settled = opened.current.filter(({ thread }) => became[thread] !== undefined);
@@ -237,7 +240,7 @@ export function useForeman(around: Around) {
       } else {
         setMessages((all) => all.filter((message) => !isOpening(message, thread)));
         if (move.does === "work") notOpened(said, move, { why: "closed" });
-        else add({ who: "foreman", move: { does: "unstarted", ticket: move.ticket, why: "closed" } });
+        else add([{ who: "foreman", move: { does: "unstarted", ticket: move.ticket, why: "closed" } }]);
       }
     }
   }, [became]);
@@ -266,9 +269,14 @@ export function useForeman(around: Around) {
       }
     }
     const told = reports.map((report) => ({ who: "foreman" as const, report, name: nameOf(report.item), project: homes[report.item]?.project, ...(returned.has(report.item) && { back: true as const }) }));
-    if (told.length > 0) add(...told);
+    // By now `asked` holds the new question, and an older card must not take it.
+    if (told.length > 0) add(told, askedBefore.current);
   }, [ready, items]);
 
+  if (readItems.current !== items) {
+    askedBefore.current = asked.current;
+    readItems.current = items;
+  }
   asked.current = lastAsked(asked.current, items);
   if (seen) read.current = messages.at(-1)?.id ?? -1;
 
@@ -294,7 +302,7 @@ export function useForeman(around: Around) {
       const move = foremanPasses(to, text, village());
       if (move.does === "pass") return passOn(id, said, move);
       drop(id);
-      add({ who: "foreman", move, to: said });
+      add([{ who: "foreman", move, to: said }]);
       if (move.does === "what") setDraft(`${said} `);
     },
     open: (id: number, said: string, what: Work, project?: string) => work(id, said, foremanWorks(what, project, village())),
@@ -309,7 +317,7 @@ export function useForeman(around: Around) {
       const told = expecting.current;
       const move = told ? foremanIsTold(said, told.project, village()) : foremanHears(said, channel, village());
       expecting.current = move.does === "tellIdea" ? { project: move.project } : undefined;
-      const id = add({ who: "you", text: said }, { who: "foreman", move, to: said });
+      const id = add([{ who: "you", text: said }, { who: "foreman", move, to: said }]);
       clearTimeout(going.current);
       if (move.does === "go") going.current = setTimeout(() => latest.current.onGo(move.channel), GO_MS);
       if (move.does === "pass") passOn(id, said, move);

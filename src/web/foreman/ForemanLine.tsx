@@ -36,21 +36,37 @@ function ThreadWays({ item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item
   );
 }
 
-function ThreadCard({ item, asked = item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem; asked?: QueueItem }) {
+function CardHead({ item, asked, whoOf, lang }: Pick<Ways, "whoOf" | "lang"> & { item: QueueItem; asked: QueueItem }) {
   const who = whoOf(item);
+  return (
+    <>
+      <span data-state={item.state}>
+        <span className="queue-dot" aria-hidden="true" />
+        <span className="thread-flag">
+          <i style={{ background: who.color }} aria-hidden="true" />
+          {who.workshop}
+        </span>{" "}
+        {[shortNameOf(item, who.name), ...statusOf(item).map((key) => t(lang, key))].join(" · ")}
+        {who.deduced && <span title={t(lang, "deducedHint")}> · {t(lang, "deduced")}</span>}
+      </span>
+      <b>{headingOf(asked, who.name, lang)}</b>
+    </>
+  );
+}
+
+const OlderCard = ({ item, ...ways }: Pick<Ways, "whoOf" | "lang"> & { item: QueueItem }) => (
+  <div className="card card-older">
+    <div className="card-head">
+      <CardHead item={item} asked={item} {...ways} />
+    </div>
+  </div>
+);
+
+function ThreadCard({ item, asked = item, whoOf, lang, onShow, onSeeInChannel }: Ways & { item: QueueItem; asked?: QueueItem }) {
   return (
     <div className="card" data-state={item.state}>
       <button className="card-head" onClick={() => onShow(item.id)}>
-        <span data-state={item.state}>
-          <span className="queue-dot" aria-hidden="true" />
-          <span className="thread-flag">
-            <i style={{ background: who.color }} aria-hidden="true" />
-            {who.workshop}
-          </span>{" "}
-          {[shortNameOf(item, who.name), ...statusOf(item).map((key) => t(lang, key))].join(" · ")}
-          {who.deduced && <span title={t(lang, "deducedHint")}> · {t(lang, "deduced")}</span>}
-        </span>
-        <b>{headingOf(asked, who.name, lang)}</b>
+        <CardHead item={item} asked={asked} whoOf={whoOf} lang={lang} />
       </button>
       <ThreadWays item={item} whoOf={whoOf} lang={lang} onShow={onShow} onSeeInChannel={onSeeInChannel} />
     </div>
@@ -240,9 +256,13 @@ export function ForemanLine({ message, foreman, now, items, onSeeIdea, onCreate,
         {move?.does === "idea" && <IdeaCard id={message.id} move={move} stage={stage} foreman={foreman} items={items} colorOf={ways.colorOf} lang={lang} onSeeIdea={onSeeIdea} />}
         {move?.does === "which" && <WhichAgent id={message.id} to={to} move={move} foreman={foreman} items={items} whoOf={ways.whoOf} />}
         {taken && <ThreadWays item={taken} {...ways} />}
-        {cards.map((item) => (
-          <ThreadCard key={item.id} item={item} asked={foreman.asked[item.id]} {...ways} />
-        ))}
+        {cards.map((item) =>
+          message.older && item.id in message.older ? (
+            <OlderCard key={item.id} item={message.older[item.id] ?? item} whoOf={ways.whoOf} lang={lang} />
+          ) : (
+            <ThreadCard key={item.id} item={item} asked={foreman.asked[item.id]} {...ways} />
+          ),
+        )}
         {move?.does === "brief" && move.start && <TicketCard ticket={move.start} foreman={foreman} colorOf={ways.colorOf} lang={lang} onShow={ways.onShow} onCreate={onCreate} />}
       </div>
     </article>

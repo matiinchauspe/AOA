@@ -8,9 +8,10 @@
 .card { border: 1px solid var(--line); border-radius: 10px; background: #211913; margin-top: 9px; padding: 11px 14px; }
 .card[data-state="waiting"] { border-color: #7a3a30; }
 .said .card button:not(.btn), .said .card-ways button { width: auto; margin: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.card-older { opacity: 0.5; }
 .said .card .card-head { width: 100%; padding: 0; }
 .said .card-head > span { display: block; margin: 0; color: var(--mute); font-size: 13px; }
-.said .card-head > b { margin-top: 4px; font-weight: 600; line-height: 1.4; }
+.said .card-head > b { display: block; margin-top: 4px; font-weight: 600; line-height: 1.4; }
 .said .card > .btn { margin-top: 8px; padding: 4px 9px; font-size: 12px; }
 .card-ways { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .said .card-ways button { padding: 7px 0 0; color: var(--gold); font: 650 13px system-ui, sans-serif; }
