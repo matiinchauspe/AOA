@@ -9,14 +9,15 @@
 Age of Agents draws your live coding-agent sessions as a village: each project is a workshop, and
 each agent is a villager working at it, waiting on you, or stalled. Beside the village, a board
 gathers everything that waits on you, and you answer it from the page. It is a local web app for
-one person running many agents at once, and it reads its sessions from the Tenaza daemon.
+one person running many agents at once, and it reads its sessions from the
+[Tenaza](https://github.com/matiinchauspe/tenaza) daemon.
 
 The repo is the whole app: a Bun server and a React page whose village is drawn with PixiJS.
 Its internal name is still `aldea`.
 
 <div align="center">
 
-<img src="docs/images/village.jpg" alt="The whole village by day: workshops with their flags and agents around the Town Square, The Forge, and a river crossing the island" width="900">
+<img src="docs/images/village.jpg" alt="The whole village by day: seven workshops with their flags and agents around the Town Square, and marks on the ones waiting on you" width="900">
 
 </div>
 
@@ -29,9 +30,11 @@ Its internal name is still `aldea`.
 
 ## Run it locally
 
-1. Install the dependencies:
+1. Clone the repo and install the dependencies:
 
    ```sh
+   git clone https://github.com/matiinchauspe/aldea.git
+   cd aldea
    bun install
    ```
 
@@ -42,7 +45,7 @@ Its internal name is still `aldea`.
    it, while a terminal is open, so the page refuses to open one there. After upgrading, let the
    agents finish and start tmux again: the running server's version is the one that counts.
 
-4. Set `ALDEA_WORKSPACE` to your Yunque workspace root. Most workshops need nothing else; the
+4. Set `ALDEA_WORKSPACE` to your [Yunque](https://github.com/matiinchauspe/yunque) workspace root. Most workshops need nothing else; the
    exceptions go in `talleres.toml`, as [Configuring the village](#configuring-the-village)
    says. Left unset, the app prints one line at startup naming what that disables.
 
@@ -65,7 +68,7 @@ Its internal name is still `aldea`.
 | `ALDEA_WORKSPACE` | unset | The Yunque workspace root. Without it the workshop panel has no batons or artifact tickets, no agent can be opened from the page (Delegate, Resume, Train or the foreman), there are no ideas, no run is shown stopping to ask, and a workshop's repo is found only through `path` or an agent running inside it. |
 | `LINEAR_API_KEY` | unset | Your Linear API key, for workshops whose tickets are `linear:<team>`. |
 | `ALDEA_COMMITS` | unset | A JSON file of `{ "owner/repo": count }` used instead of asking GitHub through `gh`. Useful for previews. |
-| `ALDEA_CLAUDE` | `claude` | The command Delegate launches. |
+| `ALDEA_CLAUDE` | `claude` | The command that opens every new agent: Delegate, Resume, Train and the foreman. |
 | `ALDEA_TALKS` | `~/.claude/projects` | The folder with Claude Code's transcripts, where the queue reads each talk. |
 | `ALDEA_TMUX_SESSION` | `aldea` | The tmux session whose windows the terminal opens. |
 | `ALDEA_TMUX_SOCKET` | unset | A separate tmux socket, so a preview never touches your own tmux server. |
@@ -131,6 +134,12 @@ only need GitHub.
   Resume.
 
 ## The board
+
+<div align="center">
+
+<img src="docs/images/foreman.jpg" alt="The foreman in the rail beside the village: how many wait and work, the first three to see to, and the ticket he would start with" width="900">
+
+</div>
 
 One queue holds what waits on you:
 
