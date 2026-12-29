@@ -1,0 +1,39 @@
+.said { font-size: 14px; }
+.said[data-who="foreman"] > .post-face { background: var(--gold); color: #2b1a08; text-shadow: none; font-size: 18px; }
+.said[data-who="you"] > .post-face { background: #4a3a2c; }
+.said[data-who="you"] header b { color: var(--gold); }
+.said-yours { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.said blockquote { margin: 9px 0 0; padding: 9px 12px; border: 1px solid var(--gold-deep); border-radius: 10px; background: #0004; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.card { border: 1px solid var(--line); border-radius: 10px; background: #211913; margin-top: 9px; padding: 11px 14px; }
+.card[data-state="waiting"] { border-color: #7a3a30; }
+.said .card button:not(.btn), .said .card-ways button { width: auto; margin: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.card-older { opacity: 0.5; }
+.said .card .card-head { width: 100%; padding: 0; }
+.said .card-head > span { display: block; margin: 0; color: var(--mute); font-size: 13px; }
+.said .card-head > b { display: block; margin-top: 4px; font-weight: 600; line-height: 1.4; }
+.said .card > .btn { margin-top: 8px; padding: 4px 9px; font-size: 12px; }
+.card-ways { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.said .card-ways button { padding: 7px 0 0; color: var(--gold); font: 650 13px system-ui, sans-serif; }
+.said .card-ways button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.order { border: 1px solid var(--gold-deep); border-radius: 10px; padding: 12px 14px; margin-top: 9px; background: #241a11; }
+.order-going { border-style: dashed; }
+.said .order blockquote { margin: 9px 0 12px; border: 0; border-radius: 7px; max-height: 320px; overflow-y: auto; }
+.order-idea { border-color: var(--line); background: #211913; }
+.said .order-idea blockquote::first-letter { text-transform: uppercase; }
+.order-ways { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.order-ways .btn { font-size: 12.5px; padding: 6px 11px; }
+.order-ways .btn-gold { font-variant-numeric: tabular-nums; }
+.said-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.said-choice { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #211913; color: var(--text); font: 600 13px system-ui, sans-serif; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
+.said-choice:hover { border-color: var(--gold); }
+.said-choice i { flex: none; width: 9px; height: 12px; border-radius: 2px; background: #8a7a66; }
+
+.foreman-stream { padding: 22px 18px 18px; }
+.channel > .foreman-box { border-top: 1px solid var(--line); padding-bottom: 14px; }
+
+.queue-bar { flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 18px; padding: 16px 18px 0; }
+.queue-bar button { min-width: 0; overflow-wrap: anywhere; background: none; border: 0; padding: 0; color: var(--gold); font: 650 13px system-ui, sans-serif; cursor: pointer; text-align: left; }
+.queue-bar button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.queue-bar b { margin-left: 8px; background: #b8443a; color: #fff; font-size: 12px; border-radius: 999px; padding: 1px 8px; }

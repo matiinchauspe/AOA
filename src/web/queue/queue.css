@@ -1,0 +1,101 @@
+.rail-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--line); }
+.rail-tab { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--mute); font: 650 13.5px system-ui, sans-serif; padding: 8px 10px 10px; cursor: pointer; white-space: nowrap; }
+.rail-tab b { background: #b8443a; color: #fff; font-size: 12px; border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+.rail-tab:hover:not(:disabled) { color: var(--text); }
+.rail-tab[aria-pressed="true"] { color: var(--text); border-color: var(--gold); }
+.rail-tab:disabled { opacity: 0.5; cursor: default; }
+.rail-tabs .rail-all { margin: 0 0 7px auto; padding: 5px 10px; border: 1px solid var(--gold-deep); border-radius: 7px; color: var(--gold); }
+.rail-tabs .close-button { margin: 0 0 6px auto; }
+.rail-tabs .rail-all + .close-button { margin-left: 0; }
+
+.queue { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.queue-answered { flex: none; display: flex; align-items: center; gap: 9px; margin: 0; padding: 8px 18px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 13px; }
+.queue-answered i { flex: none; width: 8px; height: 12px; border-radius: 2px; background: #8a7a66; }
+.queue-answered span { min-width: 0; overflow-wrap: anywhere; }
+.queue-answered b { color: var(--text); }
+.queue-answered[data-arrival="returned"] span { color: #ff8a7d; }
+.queue-answered button { flex: none; margin-left: auto; border: 0; background: none; color: var(--gold); font: 650 12.5px system-ui, sans-serif; padding: 3px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+.numbers { flex: none; position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 15px; background: #120d0a; border-bottom: 1px solid #4a3a2c; box-shadow: 0 6px 14px #0006; color: var(--mute); font-size: 12.5px; }
+.numbers > span { font-weight: 600; }
+.numbers > div { display: flex; flex-wrap: wrap; gap: 7px; }
+/* The padding is room for the open one's outline, which a scrolling box would cut. */
+.numbers > .numbers-row { flex: 1; min-width: 0; box-sizing: border-box; max-height: 67px; overflow-y: auto; padding: 4px; margin: -4px; }
+.numbers-row::-webkit-scrollbar { width: 6px; }
+.numbers-row::-webkit-scrollbar-thumb { background: #5a4535; border-radius: 3px; }
+.numbers > .numbers-old { flex-basis: 100%; }
+.numbers div button { width: 26px; height: 26px; border: 0; border-radius: 6px; padding: 0; scroll-margin: 4px; cursor: pointer; opacity: 0.8; background: #8a7a66; color: #fff; font: 750 12px system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
+.numbers div button:hover { opacity: 1; }
+.numbers button[aria-current="true"] { opacity: 1; outline: 2px solid var(--gold); outline-offset: 2px; }
+.numbers > button { margin-left: auto; border: 0; background: none; color: var(--mute); font: 500 12.5px system-ui, sans-serif; padding: 0 4px; cursor: pointer; white-space: nowrap; }
+.numbers > button:hover { color: var(--text); }
+
+.queue-head { flex: none; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+.queue-head > div { display: flex; align-items: center; gap: 10px; }
+.queue-head .close-button { margin-left: auto; }
+.queue-head small { min-width: 0; color: var(--mute); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-head h2 { margin: 11px 0 6px; font-size: 18px; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.queue-head p { margin: 0; font-size: 13px; color: var(--mute); }
+.thread-flag { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; white-space: nowrap; color: var(--text); }
+.thread-flag i { flex: none; width: 9px; height: 12px; border-radius: 2px; background: #8a7a66; box-shadow: 0 0 0 1px #ffffff30; }
+.queue-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: #a8957d; }
+[data-state="waiting"] > .queue-dot { background: #ff8a7d; }
+[data-state="working"] > .queue-dot { background: #6fcf9e; }
+[data-state="ready"] > .queue-dot { background: var(--gold); }
+
+.queue-paper { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 16px 18px; }
+.posed { margin: 0 0 18px; font-size: 16px; font-weight: 650; }
+.posed > div + div { margin-top: 16px; }
+.posed ol { margin: 8px 0 0; padding-left: 24px; font-size: 14px; }
+.posed li { margin-top: 5px; }
+.posed li span { display: block; color: var(--mute); font-size: 13px; font-weight: 400; }
+.request { margin: 0 0 18px; }
+.request header { display: flex; gap: 9px; align-items: baseline; margin-bottom: 5px; }
+.request h3 { margin: 0; font-size: 13px; }
+.request time { color: var(--mute); font-size: 12px; }
+.request small { display: block; margin: 9px 0 3px; color: var(--mute); font-size: 12px; }
+.request pre { margin: 0; font: 12.5px/1.5 ui-monospace, monospace; background: #120d0a; padding: 10px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk-older { font: 650 12.5px system-ui, sans-serif; color: var(--gold); background: none; border: 0; padding: 0 0 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.talk-older:disabled { opacity: 0.6; cursor: progress; }
+.talk-steps { margin: 0 0 14px; color: var(--mute); font-size: 12.5px; }
+* + [data-pos], [data-pos] + .talk-steps, .say + .say, * + :is([data-queued], [data-sent]) { margin-top: 20px; }
+[data-queued] .say { outline: 1px dashed var(--gold); outline-offset: -1px; }
+.say header { display: flex; gap: 9px; align-items: baseline; font-size: 13px; margin-bottom: 5px; }
+.say time { color: var(--mute); font-size: 12px; }
+.say[data-who="you"] { background: #33261b; border-radius: 10px; padding: 10px 13px; }
+.say[data-who="you"] header b { color: var(--gold); }
+.talk-note { margin: 0; color: var(--mute); }
+/* A talk that comes at once would only make it blink. */
+.talk-loading { animation: talk-loading 0s 0.2s both; }
+@keyframes talk-loading { from { visibility: hidden; } }
+
+.talk-text { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.talk-text > * { margin: 0 0 9px; }
+.talk-text > :last-child { margin-bottom: 0; }
+.talk-text h4 { font-size: 14.5px; margin-top: 14px; }
+.talk-text code { font: 12px ui-monospace, monospace; background: #ffffff14; padding: 1px 4px; border-radius: 4px; }
+.talk-text pre { font: 12px/1.5 ui-monospace, monospace; background: #120d0a; padding: 10px; border-radius: 7px; overflow-x: auto; white-space: pre; }
+.talk-text pre code { background: none; }
+.talk-text table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.talk-text td, .talk-text th { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.talk-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.talk-text .talk-item { margin-bottom: 5px; }
+
+.reply { flex: none; margin: 0; padding: 12px 18px 6px; }
+.reply-elsewhere { color: var(--mute); font-size: 13.5px; }
+.reply small { display: block; color: var(--mute); font-size: 12px; margin-top: 7px; }
+.reply small[data-failed] { color: #ff8a7d; }
+.reply-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.reply .btn { font-size: 12.5px; padding: 6px 11px; }
+.reply-options { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; max-height: 34vh; overflow-y: auto; }
+.reply-options .btn { flex-direction: column; align-items: flex-start; gap: 2px; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.reply-options span { color: var(--mute); font-weight: 400; }
+.reply-options [aria-pressed="true"] b::after { content: " ✓"; }
+.reply-options .btn-gold span { color: #4a2f0e; }
+.reply-box { display: flex; gap: 8px; align-items: flex-end; background: #120d0a; border: 1px solid #4a3a2c; border-radius: 9px; padding: 7px; }
+.reply-box:focus-within { border-color: var(--gold-deep); }
+.reply-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 14px/1.45 system-ui, sans-serif; padding: 3px 5px; }
+.reply-box textarea::placeholder { color: #9b8a74; }
+
+
+.rail-tabs button:focus-visible, .numbers button:focus-visible, .queue button:focus-visible, .queue-paper:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }

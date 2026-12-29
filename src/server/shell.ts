@@ -30,8 +30,9 @@ function isDir(path: string): boolean {
 
 const expand = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
-export async function repoDir(snapshot: Snapshot, project: string, options: ShellOptions): Promise<ShellDir | undefined> {
-  if (!snapshot.village.workshops.some((w) => w.project === project)) return undefined;
+export const hasWorkshop = ({ village }: Snapshot, project: string) => village.workshops.some((w) => w.project === project);
+
+export async function repoDir(snapshot: Snapshot, project: string, options: ShellOptions): Promise<ShellDir> {
   // A labelled session's `dir` is its label, not a directory: only a path is somewhere to look.
   // A removed one is skipped before git is asked, which would otherwise fail rather than say "no repo".
   const dirs = new Set(
@@ -54,7 +55,7 @@ export async function repoDir(snapshot: Snapshot, project: string, options: Shel
 }
 
 export function createShells(terminals: TerminalHost, options: ShellOptions) {
-  const resolve = (snapshot: Snapshot, project: string) => repoDir(snapshot, project, options);
+  const resolve = async (snapshot: Snapshot, project: string) => (hasWorkshop(snapshot, project) ? repoDir(snapshot, project, options) : undefined);
 
   return {
     resolve,

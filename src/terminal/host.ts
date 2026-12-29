@@ -37,8 +37,8 @@ export interface ViewerEvents {
 export interface OpenWindow {
   name: string;
   cwd: string;
-  /** Absent runs the host's default shell. */
-  command?: string;
+  /** Absent runs the default shell. A shell reads a string; it never reads a list, the program and its arguments. */
+  command?: string | readonly string[];
   /** A window already open under this name is returned as it is, so what runs in it survives. */
   reuse?: boolean;
 }
@@ -46,7 +46,16 @@ export interface OpenWindow {
 /** The host's running version can lose every window it holds while a terminal is open. */
 export class HostTooOld extends Error {}
 
-/** tmux is the only adapter in v1; Orca plugs in here later. */
+export class CommandTooLong extends Error {}
+
+/** Only a shell is left in the pane, and it would run a message as commands. */
+export class AgentGone extends Error {}
+
+/** Not every tmux takes control characters out of a paste, where one could end it early and press keys. */
+export const plainText = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+
+export type AgentKey = `${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}` | "Escape" | "Tab" | "Enter";
+
 export interface TerminalHost {
   /** Absent means the host cannot tell, and is taken as there. */
   available?(): Promise<boolean>;
@@ -59,4 +68,13 @@ export interface TerminalHost {
    * active for every client that shows the window. A viewer changes nothing else another client shows, but for `scroll`.
    */
   attach(windowId: string, events: ViewerEvents, pane?: string): Promise<TerminalViewer>;
+  /**
+   * Pastes `text` as one message and presses Enter. Rejects when the pane is not in that window, and with `AgentGone`;
+   * resolving does not mean the program took it.
+   */
+  send(windowId: string, pane: string, text: string): Promise<void>;
+  /** Rejects as `send` does. */
+  press(windowId: string, pane: string, key: AgentKey): Promise<void>;
+  /** What the program shows now, even if the human scrolled back. Rejects when the pane is not in that window. */
+  screen(windowId: string, pane: string): Promise<string>;
 }

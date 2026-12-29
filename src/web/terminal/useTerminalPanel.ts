@@ -44,5 +44,9 @@ export function useTerminalPanel() {
       if (mine === asked.current) setOpen({ window, title, project });
     };
   }, []);
-  return { open, select, begin, cancel, close };
+  const show = useCallback((next: OpenTerminal) => {
+    cancel();
+    setOpen(next);
+  }, [cancel]);
+  return { open, select, show, begin, cancel, close };
 }

@@ -26,14 +26,16 @@ function fakeGh(exit: number, stderr = "") {
   return { bin, calls: () => readFileSync(log, "utf8").trim().split("\n") };
 }
 
-test("the label and the merge go to the PR of the named repo, and nothing else", async () => {
+test("the label, the merge and the comment go to the PR of the named repo, and nothing else", async () => {
   const { bin, calls } = fakeGh(0);
   const actions = pullActions(bin);
   await actions.addLabel("me/yunque", 7, "agent:review");
   await actions.merge("me/yunque", 7);
+  await actions.comment("me/yunque", 7, "--looks good");
   expect(calls()).toEqual([
     "pr edit 7 --repo me/yunque --add-label agent:review",
     "pr merge 7 --repo me/yunque --merge",
+    "pr comment 7 --repo me/yunque --body --looks good",
   ]);
 });
 

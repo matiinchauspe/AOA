@@ -1,11 +1,14 @@
 import type { Key } from "../../i18n";
 import { TRAIN_KEY } from "../workshop/train";
 
-export type Action = "next" | "train" | "roofs" | "hour" | "timeBar" | "zoom" | "fit" | "sheet" | "close";
+export type Action = "next" | "fullView" | "queueMove" | "queueReply" | "train" | "roofs" | "hour" | "timeBar" | "zoom" | "fit" | "sheet" | "close";
 
-/** `keys` are what the page's own handler answers; training and the zoom are answered where they live. */
+/** A row without `keys` is only listed here: `actionOf` never returns it, and its key is handled separately. */
 export const SHORTCUTS: readonly { action: Action; shown: string; label: Key; keys?: readonly string[] }[] = [
   { action: "next", shown: "N", label: "nextWaiting", keys: ["n", "N"] },
+  { action: "fullView", shown: "V", label: "channels", keys: ["v", "V"] },
+  { action: "queueMove", shown: "J / K", label: "keyQueueMove" },
+  { action: "queueReply", shown: "R", label: "keyQueueReply" },
   { action: "train", shown: TRAIN_KEY.toUpperCase(), label: "trainAgent" },
   { action: "roofs", shown: "R", label: "keyRoofs", keys: ["r", "R"] },
   { action: "zoom", shown: "+ / −", label: "keyZoom" },

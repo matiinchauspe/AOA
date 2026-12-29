@@ -2,7 +2,7 @@ import type { BoardSession } from "./board";
 import type { Apprentice } from "./village";
 import { overgrowth, RECEDES_MS, type Receding } from "./weeds";
 
-/** What the village remembers between runs, since Tenaza's board shows an ended session for only 24 h. */
+/** Outlives a restart of aldea, since Tenaza's board shows an ended session for only 24 h. */
 export interface Memory {
   /** Walks along a workshop's path, decayed to `at`. */
   paths: Record<string, { use: number; at: number }>;
@@ -10,6 +10,13 @@ export interface Memory {
   active: Record<string, number>;
   /** The cover a workshop's weeds had when activity returned, so they clear over days instead of at once. */
   receding: Record<string, Receding>;
+  runs: Record<string, Record<string, number>>;
+}
+
+export interface EndedRun {
+  project: string;
+  ticket: string;
+  at: number;
 }
 
 export interface VillageMemory {
@@ -28,7 +35,7 @@ export const WEAR_SCALE = 30;
 /** Below this a path looks unworn, so it is not sent. */
 const FAINT = 0.02;
 
-export const emptyMemory = (): Memory => ({ paths: {}, active: {}, receding: {} });
+export const emptyMemory = (): Memory => ({ paths: {}, active: {}, receding: {}, runs: {} });
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
@@ -42,7 +49,7 @@ export function parseMemory(text: string | undefined): Memory {
     return memory;
   }
   if (typeof raw !== "object" || raw === null) return memory;
-  const { paths, active, receding } = raw as { paths?: unknown; active?: unknown; receding?: unknown };
+  const { paths, active, receding, runs } = raw as { paths?: unknown; active?: unknown; receding?: unknown; runs?: unknown };
   if (typeof paths === "object" && paths !== null) {
     for (const [project, entry] of Object.entries(paths)) {
       const { use, at } = (entry ?? {}) as { use?: unknown; at?: unknown };
@@ -56,6 +63,12 @@ export function parseMemory(text: string | undefined): Memory {
     for (const [project, entry] of Object.entries(receding)) {
       const { from, at } = (entry ?? {}) as { from?: unknown; at?: unknown };
       if (finite(from) && finite(at) && from > 0) memory.receding[project] = { from: Math.min(1, from), at };
+    }
+  }
+  if (typeof runs === "object" && runs !== null) {
+    for (const [project, tickets] of Object.entries(runs)) {
+      const ends = Object.entries((tickets ?? {}) as Record<string, unknown>).filter((end): end is [string, number] => finite(end[1]));
+      if (ends.length > 0) memory.runs[project] = Object.fromEntries(ends);
     }
   }
   return memory;
@@ -123,6 +136,42 @@ export function seenSessions(memory: Memory, sessions: readonly BoardSession[], 
     }
   }
   return active === memory.active ? memory : { ...memory, active, receding };
+}
+
+export const endedRuns = ({ runs }: Memory): EndedRun[] =>
+  Object.entries(runs).flatMap(([project, tickets]) => Object.entries(tickets).map(([ticket, at]) => ({ project, ticket, at })));
+
+/** `isOpen` answers undefined when the tickets could not be read. */
+export function seenRuns(
+  memory: Memory,
+  sessions: readonly BoardSession[],
+  keyOf: (session: BoardSession) => string | undefined,
+  isOpen: (project: string, ticket: string) => boolean | undefined,
+): Memory {
+  const asked = new Map<string, boolean | undefined>();
+  const open = ({ project, ticket }: Pick<EndedRun, "project" | "ticket">) => {
+    const key = JSON.stringify([project, ticket]);
+    if (!asked.has(key)) asked.set(key, isOpen(project, ticket));
+    return asked.get(key);
+  };
+  const before = endedRuns(memory);
+  const kept = before.filter((run) => open(run) !== false);
+  let changed = kept.length < before.length;
+  const ends = new Map(kept.map((run) => [JSON.stringify([run.project, run.ticket]), run]));
+  for (const session of sessions) {
+    const project = keyOf(session);
+    const at = Date.parse(session.endedAt ?? "");
+    if (project === undefined || session.ticket === undefined || Number.isNaN(at)) continue;
+    const run = { project, ticket: session.ticket, at };
+    const key = JSON.stringify([project, run.ticket]);
+    if ((ends.get(key)?.at ?? Number.NEGATIVE_INFINITY) >= at || open(run) !== true) continue;
+    ends.set(key, run);
+    changed = true;
+  }
+  if (!changed) return memory;
+  const runs: Memory["runs"] = {};
+  for (const { project, ticket, at } of ends.values()) runs[project] = { ...runs[project], [ticket]: at };
+  return { ...memory, runs };
 }
 
 /** The idle clock of a workshop nobody has worked since aldea began to remember starts the day it is first seen. */

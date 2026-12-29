@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
-import { HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
+import { AgentGone, CommandTooLong, HostTooOld, plainText, type OpenWindow, type TerminalHost, type TerminalViewer, type TerminalWindow, type ViewerEvents } from "../../terminal/host";
 import { BAR_FORMAT, MOUSE_FORMAT, mouseBytes, parseInput, type Input } from "./input";
 
-type Result = { ok: boolean; out: string };
+type Result = { ok: boolean; out: string; err?: string };
 
 export interface TmuxOptions {
   session?: string;
@@ -51,6 +51,13 @@ function resolved(dir: string): string | undefined {
 
 /** A bare ";" stays unquoted: tmux reads it as the command separator. */
 const quote = (arg: string) => (arg === ";" ? arg : `'${arg.replaceAll("'", `'\\''`)}'`);
+
+const SHELL_NAMES = "^((ba|da|a|z|k|mk|c|tc|fi)?sh|nu|elvish|pwsh)$";
+const ONLY_A_SHELL = "aldea-only-a-shell";
+
+/** Names the pane because tmux, asked about one that is gone, answers for the window's active one. */
+const shellIn = (pane: string) =>
+  `#{&&:#{==:#{pane_id},${pane}},#{||:#{m/r:${SHELL_NAMES},#{pane_current_command}},#{==:#{pane_current_command},#{b:default-shell}}}}`;
 
 /**
  * tmux replies once per command it runs, a count the line cannot tell (`if-shell` adds replies, an
@@ -158,8 +165,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   async function run(args: string[], stdin?: string): Promise<Result> {
     try {
       const proc = Bun.spawn([...base, ...args], { stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe", env });
-      const [out, , code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      return { ok: code === 0, out: out.trim() };
+      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+      return { ok: code === 0, out: out.trim(), err: err.trim() };
     } catch {
       // Bun throws when tmux is not installed.
       return { ok: false, out: "" };
@@ -188,11 +195,13 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       if (open) return open;
     }
     const exists = (await run(["has-session", "-t", exact])).ok;
-    const program = command === undefined ? [] : [command];
+    // tmux takes a `;` that ends an argument as the end of its own command.
+    const program = typeof command === "string" ? [command] : (command ?? []).map((word) => word.replace(/;$/, "\\;"));
     const created = exists
       ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program])
       : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program, ";", ...outlivesClients]);
     const [window] = parseWindows(created.out);
+    if (/too long/.test(created.err ?? "")) throw new CommandTooLong(created.err);
     if (!created.ok || !window) throw new Error("tmux could not open the window");
     // tmux reads the path off the pane's process, which on Linux may not have entered `cwd` yet when tmux
     // answers. Resolved, it reads as the window list will (macOS's /tmp is /private/tmp).
@@ -200,6 +209,24 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   }
 
   let opening: Promise<unknown> = Promise.resolve();
+  let sent = 0;
+
+  /** Everything aldea sends an agent by itself goes through here; what the human types in the terminal does not. */
+  async function toAgent(windowId: string, pane: string, commands: (at: string) => string[][], load?: { buffer: string; text: string }) {
+    const at = `${exact}:${windowId}.${pane}`;
+    // In a mode, tmux drops the paste's brackets and keeps the keys for itself.
+    const deliver = [["copy-mode", "-q", "-t", at], ...commands(at)].map((args) => args.map(quote).join(" ")).join(" ; ");
+    const { ok, out } = await run(
+      [
+        ...(load ? ["load-buffer", "-b", load.buffer, "-", ";"] : []),
+        // tmux runs the check and what follows it in one go. Loading waits for the text, so it comes before.
+        ...["if-shell", "-F", "-t", at, shellIn(pane), `display-message -p ${ONLY_A_SHELL}`, deliver],
+      ],
+      load?.text,
+    );
+    if (out === ONLY_A_SHELL) throw new AgentGone(`only a shell runs in ${pane}`);
+    if (!ok) throw new Error(`no pane ${pane} in ${windowId}`);
+  }
 
   return {
     available: async () => Bun.which("tmux") !== null,
@@ -211,6 +238,24 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       const next = opening.then(() => create(window));
       opening = next.catch(() => {});
       return next;
+    },
+
+    async send(windowId, pane, text) {
+      const buffer = `aldea-send-${process.pid}-${++sent}`;
+      try {
+        await toAgent(windowId, pane, (at) => [["paste-buffer", "-p", "-d", "-b", buffer, "-t", at], ["send-keys", "-t", at, "Enter"]], { buffer, text: plainText(text) });
+      } catch (error) {
+        await run(["delete-buffer", "-b", buffer]);
+        throw error;
+      }
+    },
+
+    press: (windowId, pane, key) => toAgent(windowId, pane, (at) => [["send-keys", "-t", at, key]]),
+
+    async screen(windowId, pane) {
+      const { ok, out } = await run(["capture-pane", "-p", "-t", `${exact}:${windowId}.${pane}`]);
+      if (!ok) throw new Error(`no pane ${pane} in ${windowId}`);
+      return out;
     },
 
     async attach(windowId: string, events: ViewerEvents, asked?: string): Promise<TerminalViewer> {

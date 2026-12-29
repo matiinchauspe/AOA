@@ -11,7 +11,7 @@ interface Props {
   /** Absent where no panel stands behind this one, as for an agent in the Square. */
   back?: { to: string; go(): void };
   onSelect(id: string): void;
-  onClose(): void;
+  onClose?(): void;
 }
 
 export function AgentHead({ title, color, agents, current, lang, back, onSelect, onClose }: Props) {
@@ -27,9 +27,11 @@ export function AgentHead({ title, color, agents, current, lang, back, onSelect,
           {color && <span className="wp-swatch" style={{ background: color }} aria-hidden="true" />}
           <b>{title}</b>
         </span>
-        <button className="close-button" onClick={onClose} aria-label={t(lang, "closePanel")}>
-          ✕
-        </button>
+        {onClose && (
+          <button className="close-button" onClick={onClose} aria-label={t(lang, "closePanel")}>
+            ✕
+          </button>
+        )}
       </div>
       {agents.length > 0 && (
         <ul className="agent-strip" aria-label={t(lang, "agentStrip")}>

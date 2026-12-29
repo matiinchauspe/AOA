@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parsePulls, refusal, summarizeChecks, type Pull } from "./pulls";
+import { lastMoves, parsePulls, refusal, summarizeChecks, type Pull } from "./pulls";
 
 const run = (status: string, conclusion: string, extra: Record<string, unknown> = {}) => ({
   __typename: "CheckRun",
@@ -98,5 +98,46 @@ describe("refusal", () => {
   test("sending to Fragua is refused only when the label is already there, and ignores the checks", () => {
     expect(refusal(pull({ checks: "fail" }), "fragua")).toBeUndefined();
     expect(refusal(pull({ labels: ["agent:review"] }), "fragua")).toBe("agent:review is already on the PR");
+  });
+});
+
+describe("what moved a PR, and who", () => {
+  const at = (minute: number) => Date.UTC(2026, 11, 27, 12, minute);
+  const iso = (minute: number) => new Date(at(minute)).toISOString();
+  const comment = (minute: number, mine: boolean, body = "hey") => ({ author: { login: mine ? "mati" : "ana" }, viewerDidAuthor: mine, body, createdAt: iso(minute) });
+  const review = (minute: number, login: string, body = "") => ({ author: { login }, body, submittedAt: iso(minute) });
+  const one = (more: object, login?: string) => parsePulls([{ number: 1, url: "u", createdAt: iso(0), updatedAt: iso(0), ...more }], login)[0]!;
+
+  test("opening it, a push, someone else's word and a check's change are movement", () => {
+    expect(lastMoves(one({})).moved).toBe(at(0));
+    expect(lastMoves(one({ updatedAt: iso(9) })).moved).toBe(at(9));
+    expect(lastMoves(one({ comments: [comment(5, false)] })).moved).toBe(at(5));
+    expect(lastMoves(one({ reviews: [review(6, "ana")] }, "mati")).moved).toBe(at(6));
+    expect(lastMoves(one({ statusCheckRollup: [run("COMPLETED", "SUCCESS", { startedAt: iso(3), completedAt: iso(7) })] })).moved).toBe(at(7));
+    expect(lastMoves(one({ statusCheckRollup: [run("IN_PROGRESS", "", { startedAt: iso(3), completedAt: "0001-01-01T00:00:00Z" })] })).moved).toBe(at(3));
+  });
+
+  test("his own comment or review is not, though GitHub marks the PR as updated by it", () => {
+    const commented = one({ comments: [comment(5, false), comment(20, true)], updatedAt: new Date(at(20) + 2_000).toISOString() });
+    expect(lastMoves(commented)).toEqual({ moved: at(5), his: at(20) });
+    expect(lastMoves(one({ reviews: [review(20, "mati", "nit")], updatedAt: iso(20) }, "mati"))).toEqual({ moved: at(0), his: at(20) });
+  });
+
+  test("nor is what he did from the village, until something else happens", () => {
+    expect(lastMoves(one({ updatedAt: iso(30) }), at(30))).toEqual({ moved: at(0), his: at(30) });
+    expect(lastMoves(one({ updatedAt: iso(40) }), at(30))).toEqual({ moved: at(40), his: at(30) });
+  });
+
+  test("a review he has not sent yet is nothing", () => {
+    expect(lastMoves(one({ reviews: [{ author: { login: "mati" }, body: "", submittedAt: null }] }, "mati"))).toEqual({ moved: at(0) });
+  });
+
+  test("one failed check does not mean the rest have finished", () => {
+    expect(one({ statusCheckRollup: [run("COMPLETED", "FAILURE"), run("IN_PROGRESS", "")] })).toMatchObject({ checks: "fail", running: true });
+    expect(one({ statusCheckRollup: [run("COMPLETED", "FAILURE")] }).running).toBe(false);
+  });
+
+  test("a description reads without the hidden notes of its template", () => {
+    expect(one({ body: "<!-- fill me -->\nAdds the queue.\r\n" }).body).toBe("Adds the queue.");
   });
 });

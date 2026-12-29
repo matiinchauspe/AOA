@@ -162,6 +162,26 @@ describe("the village's memory", () => {
     expect(after.lastActive.alpha).toBe(Date.parse("2026-12-14T10:00:00.000Z"));
   });
 
+  test("keeps a run that ended with its ticket open, across a restart, until the ticket closes", () => {
+    const dir = home();
+    const ended = { sessions: [at("alpha", { ticket: "f/01", endedAt: "2026-12-15T09:00:00.000Z" })] };
+    let open = true;
+    const makeAsking = () => {
+      const created = createWorld({ home: dir, pollMs: 1_000_000_000, ticketOpen: (_sheet, project, ticket) => open && project === "alpha" && ticket === "f/01", onChange: () => {} });
+      stops.push(created.stop);
+      return created;
+    };
+    const first = makeAsking();
+    first.setBoard(ended);
+    first.stop();
+    const second = makeAsking();
+    second.setBoard({ sessions: [] });
+    expect(second.endedRuns()).toEqual([{ project: "alpha", ticket: "f/01", at: Date.parse("2026-12-15T09:00:00.000Z") }]);
+    open = false;
+    second.setBoard({ sessions: [] });
+    expect(second.endedRuns()).toEqual([]);
+  });
+
   test("keeps the last activity of an ended session once the board has forgotten it", () => {
     const dir = home();
     const first = make(dir);

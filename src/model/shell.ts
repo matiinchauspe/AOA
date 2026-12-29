@@ -1,6 +1,10 @@
 import { join, relative } from "node:path";
 import { projectName } from "./village";
 
+export const REPOS = "repos";
+
+export const HARNESS = "yunque";
+
 const PREFIX = "sh:";
 
 export const shellName = (project: string) => `${PREFIX}${project}`;
@@ -26,9 +30,9 @@ export function shellDir(project: string, facts: ShellFacts): ShellDir {
   const convention =
     facts.workspace === undefined || project.includes("/")
       ? undefined
-      : project === "yunque"
+      : project === HARNESS
         ? facts.workspace
-        : join(facts.workspace, "repos", project);
+        : join(facts.workspace, REPOS, project);
   const rungs = [
     { dir: facts.path, from: "path" as const },
     ...facts.sessionRoots.map((dir) => ({ dir, from: "session" as const })),
@@ -41,7 +45,7 @@ export function shellDir(project: string, facts: ShellFacts): ShellDir {
 /** The workspace's own work files under the harness folder "yunque", not under its root path. */
 export function harnessFolder(root: string, workspaces: readonly string[]): string {
   for (const workspace of workspaces) {
-    if (root === workspace) return "yunque";
+    if (root === workspace) return HARNESS;
     const under = relative(join(workspace, ".worktrees"), root).split("/")[0];
     if (under && under !== "..") return under;
   }

@@ -1,23 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { PlateFacts } from "../model/plates";
-import { buildVillage, NO_SOURCES } from "../model/village";
-import { cycleTarget, selectionOf } from "./cycle";
+import type { SessionItem } from "../model/queue";
+import { buildVillage } from "../model/village";
+import { cycleTarget, type Counter } from "./cycle";
 
-const NOW = new Date("2026-12-14T12:00:00.000Z");
-const waiting = (id: string, project: string) => ({
-  id,
-  project,
-  lastEventTs: NOW.toISOString(),
-  turnWait: { since: NOW.toISOString(), backgroundCount: 0 },
-});
-const working = (id: string, project: string) => ({ id, project, lastEventTs: NOW.toISOString() });
+const at = "2026-12-14T12:00:00.000Z";
+const village = buildVillage({ sessions: ["alpha", "beta", "gamma"].map((project) => ({ id: project, project, lastEventTs: at })) });
 
-const village = buildVillage(
-  {
-    sessions: [waiting("a", "alpha"), working("b", "alpha"), waiting("c", "beta"), waiting("d", "camp"), working("e", "gamma"), working("f", "beta")],
-  },
-  { ...NO_SOURCES, outside: new Set(["camp"]) },
-);
+const item = (id: string, state: SessionItem["state"]): SessionItem => ({ kind: "session", id, project: "alpha", state, asks: false, runs: "here", helpers: [] });
+const items = [item("held", "waiting"), item("f", "working"), item("b", "working"), item("quiet", "stalled"), item("e", "working")];
 
 const pull = (checks: "pass" | "fail" | "pending", draft = false) => ({ number: 1, checks, draft });
 const plates: Record<string, PlateFacts> = {
@@ -25,54 +16,36 @@ const plates: Record<string, PlateFacts> = {
   beta: { pulls: [pull("fail"), pull("pending")] },
   gamma: { pulls: [pull("pass"), pull("pass", true)] },
 };
+const all = { village, plates, items };
 
-function walk(counter: Parameters<typeof cycleTarget>[0], times: number, from: (p: ReturnType<typeof cycleTarget>) => string | undefined, p = plates) {
+const placeOf = (target: ReturnType<typeof cycleTarget>) => (target?.kind === "agent" ? target.id : target?.project);
+function walk(counter: Counter, times: number) {
   const seen: (string | undefined)[] = [];
-  let current: string | undefined;
-  for (let i = 0; i < times; i++) {
-    current = from(cycleTarget(counter, village, p, NOW, current));
-    seen.push(current);
-  }
+  for (let i = 0; i < times; i++) seen.push(placeOf(cycleTarget(counter, all, seen.at(-1))));
   return seen;
 }
-const agentId = (target: ReturnType<typeof cycleTarget>) => (target?.kind === "agent" ? target.apprentice.id : undefined);
-const project = (target: ReturnType<typeof cycleTarget>) => target?.selection?.project;
 
 describe("each top-bar counter's next target", () => {
-  test("waiting cycles through the waiting agents in id order and wraps", () => {
-    expect(walk("waiting", 4, agentId)).toEqual(["a", "c", "d", "a"]);
+  test("working goes through the agents that work, in id order, and wraps", () => {
+    expect(walk("working", 4)).toEqual(["b", "e", "f", "b"]);
   });
 
-  test("working cycles through the working agents and wraps", () => {
-    expect(walk("working", 4, agentId)).toEqual(["b", "e", "f", "b"]);
+  test("working goes on from an agent that no longer works, or is gone", () => {
+    expect(cycleTarget("working", all, "held")).toEqual({ kind: "agent", id: "b" });
+    expect(cycleTarget("working", all, "c-gone")).toEqual({ kind: "agent", id: "e" });
   });
 
   test("ready cycles through the workshops holding a ready PR and wraps", () => {
-    expect(walk("ready", 3, project)).toEqual(["alpha", "gamma", "alpha"]);
+    expect(walk("ready", 3)).toEqual(["alpha", "gamma", "alpha"]);
   });
 
   test("failing cycles through the workshops whose checks fail", () => {
-    expect(walk("failing", 2, project)).toEqual(["beta", "beta"]);
-  });
-
-  test("an agent counter opens the agent's workshop, the Outskirts panel for a camper", () => {
-    expect(cycleTarget("waiting", village, plates, NOW)?.selection).toEqual({ project: "alpha" });
-    expect(cycleTarget("waiting", village, plates, NOW, "c")?.selection).toEqual({});
-  });
-
-  test("a PR counter opens its workshop", () => {
-    expect(cycleTarget("ready", village, plates, NOW)).toEqual({ kind: "workshop", selection: { project: "alpha" } });
-  });
-
-  test("a Square apprentice opens no panel", () => {
-    const held = village.apprentices.find((a) => a.id === "a")!;
-    expect(selectionOf({ ...held, place: "square" })).toBeUndefined();
+    expect(walk("failing", 2)).toEqual(["beta", "beta"]);
   });
 
   test("is undefined with nothing in that state", () => {
-    const calm = buildVillage({ sessions: [{ id: "x", project: "p", lastEventTs: NOW.toISOString() }] });
-    expect(cycleTarget("waiting", calm, {}, NOW)).toBeUndefined();
-    expect(cycleTarget("failing", village, { alpha: { pulls: [pull("pass")] } }, NOW)).toBeUndefined();
-    expect(cycleTarget("ready", village, undefined, NOW)).toBeUndefined();
+    expect(cycleTarget("working", { ...all, items: [item("held", "waiting")] })).toBeUndefined();
+    expect(cycleTarget("failing", { ...all, plates: { alpha: { pulls: [pull("pass")] } } })).toBeUndefined();
+    expect(cycleTarget("ready", { ...all, plates: undefined })).toBeUndefined();
   });
 });

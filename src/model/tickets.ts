@@ -66,6 +66,9 @@ export interface FileTicket {
   afk: boolean;
 }
 
+/** No tracker's id has this shape. */
+export const FILE_TICKET = /^([^/]+)\/D?\d+$/;
+
 const TERMINAL = new Set(["resolved", "out-of-scope"]);
 
 function field(text: string, name: string): string | undefined {
@@ -99,6 +102,24 @@ export function parseArtifacts(files: ArtifactFile[]): { tickets: FileTicket[]; 
   return { tickets, charted };
 }
 
+export const ticketId = ({ feature, namespace, number }: Pick<FileTicket, "feature" | "namespace" | "number">) => `${feature}/${namespace === "decision" ? "D" : ""}${number}`;
+
+export const isClosed = ({ status }: FileTicket) => TERMINAL.has(status);
+
+export interface FileBlocker {
+  id: string;
+  /** A ticket that does not exist blocks too: nothing says the work before this one is done. */
+  ticket?: FileTicket;
+}
+
+export function blockersOf({ feature, namespace, blockedBy }: FileTicket, tickets: readonly FileTicket[]): FileBlocker[] {
+  return blockedBy.flatMap((number) => {
+    const ticket = tickets.find((t) => t.feature === feature && t.namespace === namespace && Number(t.number) === Number(number));
+    if (ticket && isClosed(ticket)) return [];
+    return [ticket ? { id: ticketId(ticket), ticket } : { id: ticketId({ feature, namespace, number }) }];
+  });
+}
+
 export function openTickets(tickets: FileTicket[]): Ticket[] {
   return tickets
     .filter((t) => t.status === "open")
@@ -109,7 +130,7 @@ export function openTickets(tickets: FileTicket[]): Ticket[] {
         a.number.localeCompare(b.number),
     )
     .map((t) => ({
-      id: `${t.feature}/${t.namespace === "decision" ? "D" : ""}${t.number}`,
+      id: ticketId(t),
       title: t.title,
       status: t.status,
       afk: t.afk,
@@ -125,11 +146,7 @@ export function nextTakeable(tickets: FileTicket[], charted: ReadonlySet<string>
   const sorted = [...tickets].sort((a, b) => a.feature.localeCompare(b.feature) || a.number.localeCompare(b.number));
   for (const ticket of sorted) {
     if (ticket.namespace !== "decision" || ticket.status !== "open" || !charted.has(ticket.feature)) continue;
-    const blocked = ticket.blockedBy.some((n) => {
-      const blocker = tickets.find((t) => t.feature === ticket.feature && t.namespace === "decision" && t.number === n);
-      return blocker === undefined || !TERMINAL.has(blocker.status);
-    });
-    if (!blocked) return { feature: ticket.feature, number: ticket.number, title: ticket.title };
+    if (blockersOf(ticket, tickets).length === 0) return { feature: ticket.feature, number: ticket.number, title: ticket.title };
   }
   return undefined;
 }

@@ -91,7 +91,7 @@ function apprenticeTip(apprentice: Apprentice, village: Village, lang: Lang, now
       track: bar.track,
       label: t(lang, "tipContext", { used: kilo(apprentice.contextTokens!), limit: kilo(village.policy!.contextThresholdTokens) }),
     },
-    hint: t(lang, "tipOpenTerminal"),
+    hint: t(lang, "tipOpenConversation"),
   };
 }
 

@@ -1,0 +1,45 @@
+      3 tres
+
+⏺ Write(note.txt)
+  ⎿  Rejected write to note.txt
+      1 cuatro
+      2 cinco
+
+❯ New task. Read list.txt, then use the Write tool (not Edit) to overwrite list.txt with the same 60 lines, except that line 5
+  becomes "five" and line 50 becomes "fifty".
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Write(list.txt)
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Overwrite file
+ list.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  2  row 2 of the list
+  3  row 3 of the list
+  4  row 4 of the list
+  5 -row 5 of the list
+  5 +five
+  6  row 6 of the list
+  7  row 7 of the list
+  8  row 8 of the list
+ ...
+  47  row 47 of the list
+  48  row 48 of the list
+  49  row 49 of the list
+  50 -row 50 of the list
+  50 +fifty
+  51  row 51 of the list
+  52  row 52 of the list
+  53  row 53 of the list
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to overwrite list.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+

@@ -1,3 +1,4 @@
+import type { TerminalWindow } from "../terminal/host";
 import type { Board, BoardSession, Policy, TmuxPane } from "./board";
 import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
@@ -90,6 +91,11 @@ export interface Spawn {
   ticket?: string;
   /** Every live session when the window opened, so only a newcomer can be the one it started. */
   before: readonly string[];
+  tmux?: TerminalWindow["tmux"];
+}
+
+export function isInPane({ tmux }: Pick<Spawn, "tmux">, session: BoardSession): boolean | undefined {
+  return tmux && session.tmux && tmux.socket === session.tmux.socket && tmux.panes.includes(session.tmux.pane);
 }
 
 export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set(), spawns: [] };
@@ -173,7 +179,7 @@ function matchSpawns(live: BoardSession[], spawns: readonly Spawn[]): { waiting:
   for (const spawn of spawns) {
     const before = new Set(spawn.before);
     const labelled = live.find(
-      (s) => !before.has(s.id) && !arrived.has(s.id) && s.project === spawn.project && s.ticket === spawn.ticket,
+      (s) => !before.has(s.id) && !arrived.has(s.id) && isInPane(spawn, s) !== false && s.project === spawn.project && s.ticket === spawn.ticket,
     );
     if (labelled) arrived.add(labelled.id);
     else waiting.push(spawn);
@@ -193,21 +199,24 @@ export function ticketsHeld(live: BoardSession[], spawns: readonly Spawn[]): Set
 }
 
 /**
- * Tenaza's board does not say which tmux window a session runs in, so a session that has not labelled
- * itself is matched to a spawn by directory and by being new. More newcomers than waiting spawns means
- * one of them is someone else's, and none of them is held: a guess would leave a stranger in a workshop.
+ * With no pane to go by, more newcomers than waiting spawns means one is someone else's: a guess would leave a
+ * stranger in a workshop.
  * A held session waits at the workshop its windows share; windows from different workshops leave it in the Square.
  */
 export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Map<string, string | undefined> {
-  const waiting = waitingSpawns(live, spawns);
   const held = new Map<string, string | undefined>();
+  const waiting = waitingSpawns(live, spawns).filter((spawn) => {
+    const its = live.find((s) => isInPane(spawn, s) && !spawn.before.includes(s.id));
+    if (its?.project === spawn.dir && its.ticket === undefined) held.set(its.id, spawn.project);
+    return !its;
+  });
   for (const dir of new Set(waiting.map((spawn) => spawn.dir))) {
     const here = waiting.filter((spawn) => spawn.dir === dir);
     const known = new Set(here[0]!.before);
     for (const spawn of here) for (const id of [...known]) if (!spawn.before.includes(id)) known.delete(id);
     const projects = new Set(here.map((spawn) => spawn.project));
     const workshop = projects.size === 1 ? here[0]!.project : undefined;
-    const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id));
+    const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id) && !held.has(s.id) && here.some((spawn) => isInPane(spawn, s) !== false));
     if (newcomers.length <= here.length) for (const s of newcomers) held.set(s.id, workshop);
   }
   return held;

@@ -16,7 +16,8 @@ export interface BoardSession {
   lastEventTs?: string;
   contextTokens?: number;
   startedAt?: string;
-  turnWait?: { since: string };
+  /** With `idle`, Claude Code's reminder took the place of the wait it speaks of, so `since` is the reminder's. */
+  turnWait?: { since: string; idle?: true };
   nativeWait?: { since: string };
   /** Set by any tool's `PostToolUse`, so it sees Read and Edit, which `lastSignal` never does. */
   lastTool?: { name: string; ts: string };
@@ -34,9 +35,20 @@ export interface Policy {
   contextThresholdTokens: number;
 }
 
+/** Tenaza still lists a hold after `until`, when its agent has gone on without it. */
+export interface Hold {
+  id: string;
+  sessionId: string;
+  tool: string;
+  command?: string;
+  since: string;
+  until: number;
+}
+
 export interface Board {
   sessions: BoardSession[];
   policy?: Policy;
+  holds?: Hold[];
 }
 
 function wait(value: unknown): { since: string } | undefined {
@@ -44,10 +56,30 @@ function wait(value: unknown): { since: string } | undefined {
   return typeof since === "string" ? { since } : undefined;
 }
 
+/** Claude Code's reminder that a turn ended reaches Tenaza as the same kind of wait as a prompt. */
+const isIdle = (value: unknown) => (value as { kind?: unknown } | null | undefined)?.kind === "idle_prompt";
+
+function idleWait(value: unknown): BoardSession["turnWait"] {
+  const idle = isIdle(value) ? wait(value) : undefined;
+  return idle && { ...idle, idle: true };
+}
+
 function parsePolicy(value: unknown): Policy | undefined {
   const { stallMinutes, contextThresholdTokens } = (value ?? {}) as Record<string, unknown>;
   if (typeof stallMinutes !== "number" || typeof contextThresholdTokens !== "number") return undefined;
   return { stallMinutes, contextThresholdTokens };
+}
+
+function parseHolds(inbox: unknown, policy: unknown): Hold[] {
+  const { waitSeconds } = (policy ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(inbox) || typeof waitSeconds !== "number") return [];
+  return inbox.flatMap((raw): Hold[] => {
+    const { id, sessionId, ts, decision, action } = (raw ?? {}) as Record<string, unknown>;
+    const { tool, command } = (action ?? {}) as Record<string, unknown>;
+    if (decision !== "held" || typeof id !== "string" || typeof sessionId !== "string" || typeof ts !== "string" || typeof tool !== "string") return [];
+    const until = Date.parse(ts) + waitSeconds * 1000;
+    return Number.isNaN(until) ? [] : [{ id, sessionId, tool, command: typeof command === "string" ? command : undefined, since: ts, until }];
+  });
 }
 
 function parseLastTool(value: unknown): BoardSession["lastTool"] {
@@ -90,13 +122,14 @@ export function parseBoard(value: unknown): Board | undefined {
       lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
       contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
       startedAt: typeof s.startedAt === "string" ? s.startedAt : undefined,
-      turnWait: wait(s.turnWait),
-      nativeWait: wait(s.nativeWait),
+      turnWait: wait(s.turnWait) ?? idleWait(s.nativeWait),
+      nativeWait: isIdle(s.nativeWait) ? undefined : wait(s.nativeWait),
       lastTool: parseLastTool(s.lastTool),
       lastSignal: parseLastSignal(s.lastSignal),
       tmux: parseTmux(s.tmux),
       outsideTmux: parseOutsideTmux(s),
     });
   }
-  return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };
+  const { policy, inbox } = value as { policy?: unknown; inbox?: unknown };
+  return { sessions: kept, policy: parsePolicy(policy), holds: parseHolds(inbox, policy) };
 }

@@ -1,0 +1,19 @@
+{"type": "mode", "mode": "default", "sessionId": "fixture"}
+{"type": "user", "sessionId": "fixture", "uuid": "b8a1abcd-1a69-16c7-4da4-f9fc3c6da5d7", "timestamp": "2026-12-27T10:00:00.000Z", "message": {"role": "user", "content": "Run the checks"}, "origin": {"kind": "human"}, "promptSource": "typed"}
+{"type": "assistant", "sessionId": "fixture", "uuid": "1710cf53-27ac-435a-7a97-c643656412a9", "timestamp": "2026-12-27T10:01:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "bun test"}}]}}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-27T10:02:00.000Z", "sessionId": "fixture", "content": "Lint it too"}
+{"type": "user", "sessionId": "fixture", "uuid": "8ca59966-66ce-ab36-0512-bd1311072231", "timestamp": "2026-12-27T10:03:00.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+{"type": "queue-operation", "operation": "remove", "timestamp": "2026-12-27T10:03:00.000Z", "sessionId": "fixture", "content": "Lint it too", "reason": "absorbed_mid_turn"}
+{"type": "attachment", "sessionId": "fixture", "timestamp": "2026-12-27T10:02:00.000Z", "attachment": {"type": "queued_command", "prompt": "Lint it too", "commandMode": "prompt", "origin": {"kind": "human"}, "humanTurn": true}}
+{"type": "assistant", "sessionId": "fixture", "uuid": "fd724452-ccea-71ff-4a14-876aeaff1a09", "timestamp": "2026-12-27T10:04:00.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Tests pass. Linting now."}]}}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-27T10:05:00.000Z", "sessionId": "fixture", "content": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>"}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-27T10:05:00.000Z", "sessionId": "fixture", "content": "Then push\nthe branch"}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-27T10:06:00.000Z", "sessionId": "fixture", "content": "Never mind this one"}
+{"type": "queue-operation", "operation": "popAll", "timestamp": "2026-12-27T10:07:00.000Z", "sessionId": "fixture", "content": "Never mind this one"}
+{"type": "assistant", "sessionId": "fixture", "uuid": "8534f457-38d0-48ec-0f10-99c6c3e1b258", "timestamp": "2026-12-27T10:08:00.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Lint is clean."}]}}
+{"type": "queue-operation", "operation": "dequeue", "timestamp": "2026-12-27T10:09:00.000Z", "sessionId": "fixture"}
+{"type": "user", "sessionId": "fixture", "uuid": "c79d6793-46d4-ac7a-5c39-02b38963dc6e", "timestamp": "2026-12-27T10:09:00.000Z", "message": {"role": "user", "content": "Then push\nthe branch"}, "origin": {"kind": "human"}, "promptSource": "queued"}
+{"type": "queue-operation", "operation": "dequeue", "timestamp": "2026-12-27T10:09:00.000Z", "sessionId": "fixture"}
+{"type": "user", "sessionId": "fixture", "uuid": "43000de0-1b2e-d40e-d3ad-dccb2c33be0a", "timestamp": "2026-12-27T10:09:00.000Z", "message": {"role": "user", "content": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>"}, "origin": {"kind": "task-notification"}, "promptSource": "system"}
+{"type": "assistant", "sessionId": "fixture", "uuid": "06905269-ed6f-0b09-f165-c8ce36e2f24b", "timestamp": "2026-12-27T10:10:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "git push"}}]}}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-27T10:11:00.000Z", "sessionId": "fixture", "content": "And open the pull request"}

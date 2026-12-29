@@ -1,0 +1,26 @@
+.tickets { flex: none; margin: 12px 20px 0; border: 1px solid var(--line); border-radius: 10px; background: #211913; }
+.tickets > button { width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: none; border: 0; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; }
+.tickets > button > :last-child { margin-left: auto; }
+.tickets-open { max-height: 260px; overflow-y: auto; padding: 2px 14px 10px; }
+.tickets-open > p { margin: 0; padding: 5px 0; color: #ff8a7d; font-size: 13px; overflow-wrap: anywhere; }
+.tickets ul { list-style: none; margin: 0; padding: 0; }
+.tickets li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; border-top: 1px solid var(--line); }
+.tickets li > .queue-dot { margin: 0; }
+.tickets li > .btn { font-size: 12.5px; padding: 4px 10px; }
+.tickets li > .wp-unavailable { grid-column: 1 / -1; }
+.tickets.day li { grid-template-columns: 14px 90px minmax(0, 1fr) auto; align-items: baseline; }
+.day .tickets-open { padding: 2px 14px 10px; }
+.day li > [title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day .thread-flag { display: block; }
+.day .thread-flag i { display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.day small { color: var(--mute); }
+.ticket-open { min-width: 0; text-align: left; background: none; border: 0; padding: 3px 0; color: var(--text); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.ticket-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ticket-open[aria-current] { color: var(--gold); }
+.ticket-open small { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; color: var(--mute); }
+.ticket-id { font: 11.5px ui-monospace, monospace; color: var(--mute); }
+.ticket-unblocks { font-size: 11.5px; font-weight: 650; color: #2b1a08; background: var(--gold); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.ticket-blocker { display: block; width: 100%; margin-top: 9px; text-align: left; font: inherit; font-size: 13px; color: var(--text); background: var(--surf); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.ticket-blocker:hover { border-color: var(--gold-deep); }
+.ticket-unread { flex: 1; margin: 0; padding: 18px; color: var(--mute); }
+.reply-quick a.btn { text-decoration: none; }

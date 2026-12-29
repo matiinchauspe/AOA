@@ -1,0 +1,45 @@
+
+❯ Do not write that file. Instead run exactly this bash command: echo other > c.txt; sleep 25; echo done >> c.txt
+
+⏺ Bash(echo other > c.txt; sleep 25; echo done >> c.txt)
+  ⎿  (No output)
+
+⏺ The command ran exactly as you wrote it, with no output and no errors. c.txt should now contain other on the first line and done
+  on the second. I didn't open the file to confirm that.
+
+  I didn't write b.txt; the earlier command was rejected and I didn't retry it.
+
+✻ Sautéed for 30s · done 9:00 PM
+
+❯ Use the Write tool to create note.txt with three lines: uno, dos, tres. Then use the Write tool again to overwrite note.txt
+  with: cuatro, cinco.
+
+⏺ Write(note.txt)
+  ⎿  Wrote 3 lines to note.txt
+      1 uno
+      2 dos
+      3 tres
+
+⏺ Write(note.txt)
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Overwrite file
+ note.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 -uno
+  2 -dos
+  3 -tres
+    \ No newline at end of file
+  1 +cuatro
+  2 +cinco
+    \ No newline at end of file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to overwrite note.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+

@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"fixture","uuid":"23811a33-a730-4b8b-b8ad-9b1e94004fee","timestamp":"2026-12-27T10:00:00.000Z","message":{"role":"user","content":"<command-message>deploy</command-message>\n<command-name>/deploy</command-name>\n<command-args>the preview</command-args>"}}
+{"type":"assistant","sessionId":"fixture","uuid":"40612b51-2125-44c7-bea6-e5502f809f73","timestamp":"2026-12-27T10:01:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"The preview is ready.\n\nShall I promote it to production?"}]}}

@@ -80,6 +80,8 @@ interface Props {
   weather?: Weather;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
+  /** Drawn as selected with its panel closed, so a click on it still opens the panel. */
+  marked?: string;
   /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
   selectedApprentice?: string;
   onSelectWorkshop?(workshop: Workshop | undefined, via?: "forge"): void;
@@ -89,6 +91,7 @@ interface Props {
   onSelectForge?(): void;
   /** `seq` changes on every jump, so asking for the same target twice still re-centres. */
   focus?: { id: string; seq: number } | { project: string; seq: number };
+  covered?: boolean;
 }
 
 interface Live {
@@ -103,12 +106,12 @@ interface Live {
   hover: string | undefined;
   hoverApprentice: string | undefined;
   hoverEntrance: boolean;
-  /** Where the pointer rests over the canvas; undefined while it is away or dragging. */
   pointer: { x: number; y: number } | undefined;
   hovered: Hovered | undefined;
   selected: string | undefined;
   selectedApprentice: string | undefined;
   forgeOpen: boolean;
+  covered: boolean;
   roofsOff: boolean;
   hour: number | undefined;
   weather: Weather | undefined;
@@ -180,7 +183,7 @@ function settleApprentices(state: Live, village: Village, now: number): boolean 
   return village.apprentices.some((a) => states.get(a.id) !== state.states.get(a.id)) || [...state.walking.walks].some(([id, walk]) => walks.get(id) !== walk);
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, weather, selected, marked, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus, covered = false }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -199,6 +202,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     selected: undefined,
     selectedApprentice: undefined,
     forgeOpen: false,
+    covered,
     roofsOff: false,
     hour: undefined,
     weather: undefined,
@@ -231,6 +235,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
   const stir = useRef<() => void>(() => {});
   const entryTip = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ target: Hovered; x: number; y: number }>();
+
+  useEffect(() => {
+    live.current.covered = covered;
+    if (!covered) request.current();
+  }, [covered]);
 
   // People walk and the camera flies under a still pointer, so a frame can change what it rests on.
   const track = useRef(() => {});
@@ -432,7 +441,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       }
     };
     const ask = () => {
-      if (state.frame === 0) state.frame = requestAnimationFrame(render);
+      if (state.frame === 0 && !state.covered) state.frame = requestAnimationFrame(render);
     };
     const schedule = () => {
       state.hurried = true;
@@ -517,7 +526,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     stage?.addEventListener("transitionend", schedule);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (state.covered || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "+" || event.key === "=") zoom.current.by(ZOOM_STEP);
       if (event.key === "-" || event.key === "_") zoom.current.by(1 / ZOOM_STEP);
       if (event.key === "0") zoom.current.fit();
@@ -567,7 +576,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       stirred = true;
     }
     state.lang = lang;
-    state.selected = selected;
+    state.selected = selected ?? marked;
     state.selectedApprentice = selectedApprentice;
     state.forgeOpen = forgeOpen;
     state.plates = plates ?? {};
@@ -577,7 +586,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
     // Asleep, an update that wakes nothing waits for the clock's next repaint.
     if (stirred) stir.current();
     if (stirred || state.asleep === undefined) request.current();
-  }, [village, plates, lang, selected, selectedApprentice, forgeOpen, roofsOff, hour, weather]);
+  }, [village, plates, lang, selected, marked, selectedApprentice, forgeOpen, roofsOff, hour, weather]);
 
   // A focus always opens the rail, which is already rendered by now.
   useEffect(() => {
@@ -708,7 +717,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
       flyTo(iso(FORGE_BODY.x + FORGE_BODY.w / 2, FORGE_BODY.y + FORGE_BODY.d / 2), { cover });
       return;
     }
-    const change = reselect(hit, state.selected) ?? (hit === undefined && state.forgeOpen ? { workshop: undefined } : undefined);
+    const change = reselect(hit, selected) ?? (hit === undefined && state.forgeOpen ? { workshop: undefined } : undefined);
     if (change) {
       callbacks.current.onSelectWorkshop?.(change.workshop, change.via);
       if (change.workshop) {
@@ -744,7 +753,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, w
         const shown = tipOf(tip.target, live.current.village, lang, new Date());
         return shown && <HoverTip tip={shown} at={tip} view={live.current.size} />;
       })()}
-      <div className="zoom" role="group" aria-label={t(lang, "zoom")}>
+      <div className="zoom" role="group" aria-label={t(lang, "zoom")} inert={covered}>
         <button title={`${t(lang, "zoomIn")} (+)`} aria-label={t(lang, "zoomIn")} onClick={() => zoom.current.by(ZOOM_STEP)}>
           +
         </button>

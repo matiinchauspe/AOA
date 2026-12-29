@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { BoardSession } from "./board";
-import { emptyMemory, HALF_LIFE_MS, parseMemory, seenSessions, seenWorkshops, tripsBetween, useAt, viewOf, walked, wearOf, withTrips } from "./memory";
+import { emptyMemory, endedRuns, HALF_LIFE_MS, parseMemory, seenRuns, seenSessions, seenWorkshops, tripsBetween, useAt, viewOf, walked, wearOf, withTrips } from "./memory";
 import { coverOf, RECEDES_MS, WEEK_MS } from "./weeds";
 import type { Apprentice } from "./village";
 
@@ -194,11 +194,42 @@ describe("a corrupt or missing file", () => {
       paths: { good: { use: 3, at: 10 }, str: { use: "3", at: 10 }, neg: { use: -1, at: 10 }, nul: null, nan: { use: null, at: 1 }, num: 5 },
       active: { good: 20, bad: "yesterday", nul: null },
     });
-    expect(parseMemory(text)).toEqual({ paths: { good: { use: 3, at: 10 } }, active: { good: 20 }, receding: {} });
+    expect(parseMemory(text)).toEqual({ paths: { good: { use: 3, at: 10 } }, active: { good: 20 }, receding: {}, runs: {} });
   });
 
   test("a paths or active of the wrong shape is ignored on its own", () => {
-    expect(parseMemory('{"paths":[1],"active":{"a":4}}')).toEqual({ paths: {}, active: { a: 4 }, receding: {} });
+    expect(parseMemory('{"paths":[1],"active":{"a":4}}')).toEqual({ paths: {}, active: { a: 4 }, receding: {}, runs: {} });
     expect(parseMemory('{"paths":"x","active":7}')).toEqual(fresh);
+  });
+});
+
+describe("the runs that ended with their ticket open", () => {
+  const T1 = "2026-12-26T10:00:00.000Z";
+  const T2 = "2026-12-26T11:00:00.000Z";
+  const run = (endedAt: string | undefined, more: Partial<BoardSession> = {}): BoardSession => ({ id: "r", project: "alpha", ticket: "f/01", endedAt, ...more });
+  const see = (memory = emptyMemory(), sessions: BoardSession[] = [], open: boolean | "unknown" = true) =>
+    seenRuns(memory, sessions, (s) => s.project, () => (open === "unknown" ? undefined : open));
+  const seen = see(emptyMemory(), [run(T2), run(T1)]);
+
+  test("are kept by their latest end once the board drops them, and through the file", () => {
+    expect(endedRuns(seen)).toEqual([{ project: "alpha", ticket: "f/01", at: Date.parse(T2) }]);
+    expect(see(seen)).toBe(seen);
+    expect(parseMemory(JSON.stringify(seen))).toEqual(seen);
+  });
+
+  test("leave when the ticket closes, and stay while nobody can tell", () => {
+    expect(endedRuns(see(seen, [run(T2)], false))).toEqual([]);
+    expect(see(seen, [], "unknown")).toBe(seen);
+  });
+
+  test("a live run, one without a ticket, and one whose ticket is closed or unknown are not added", () => {
+    const none = emptyMemory();
+    expect(see(none, [run(undefined), run(T1, { ticket: undefined })])).toBe(none);
+    expect(see(none, [run(T1)], false)).toBe(none);
+    expect(see(none, [run(T1)], "unknown")).toBe(none);
+  });
+
+  test("a mangled entry is dropped and the rest is kept", () => {
+    expect(parseMemory('{"runs":{"a":{"f/01":"x","f/02":3},"b":null,"c":4}}').runs).toEqual({ a: { "f/02": 3 } });
   });
 });

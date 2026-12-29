@@ -1,16 +1,16 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { issueId } from "../model/issues";
-import { apprenticePrompt, createApprentices, freePrompt, launchCommand, resumePrompt } from "./apprentice";
+import { apprenticePrompt, createApprentices, freePrompt, launchCommand, resumePrompt, workPrompt } from "./apprentice";
 import { createTmuxHost } from "./terminal/tmux";
 
 setDefaultTimeout(20_000);
 
 const at = (project: string) => ({ project, folder: project });
 
-const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")) };
+const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")), send: async () => {}, press: async () => {}, screen: async () => "" };
 
 // Its own tmux server and a stub in place of claude: no real session starts and the human's tmux is untouched.
 const socket = `aldea-apprentice-${process.pid}`;
@@ -142,6 +142,63 @@ describe("the launched command", () => {
 
   test("quotes a path with a single quote so the shell sees one word", () => {
     expect(launchCommand("/a b/it's", "p q")).toBe(`'/a b/it'\\''s' 'p q'`);
+  });
+});
+
+describe("an agent that starts with his message", () => {
+  const HOSTILE = [
+    `-n arreglá "los títulos" de 'telar'`,
+    "mañana $HOME ${HOME} $(touch pwned) `touch pwned` \\",
+    "",
+    "  ; touch pwned; && touch pwned | touch pwned #{pane_id} %h !! *",
+    `it's 'done' \\' ; touch pwned ;`,
+  ].join("\n");
+
+  test("hands the message over whole, as one argument no shell reads", async () => {
+    const workspace = join(dir, "work");
+    mkdirSync(workspace);
+    const out = join(dir, "work-record");
+    const stub = join(dir, "work-stub");
+    writeFileSync(stub, `#!/bin/sh\n{ printf '%s\\n' "$#"; printf '%s' "$1"; } > '${out}.part'\nmv '${out}.part' '${out}'\nsleep 30\n`);
+    chmodSync(stub, 0o755);
+    const host = createTmuxHost({ session: "aldea", socket });
+    for (const text of [HOSTILE, "-rf"]) {
+      rmSync(out, { force: true });
+      const result = await createApprentices(host, { workspace, claude: stub }).work({ text, where: at("telar") });
+      expect(result).toMatchObject({ ok: true, window: { tmux: { panes: [expect.stringMatching(/^%\d+$/)] } } });
+      for (let i = 0; i < 100 && !existsSync(out); i++) await Bun.sleep(50);
+      const [argc, ...prompt] = readFileSync(out, "utf8").split("\n");
+      expect(argc).toBe("1");
+      expect(prompt.join("\n")).toBe(workPrompt({ text, where: at("telar") }));
+      expect(prompt.join("\n")).toEndWith(`\n\n${text}`);
+    }
+    expect(readdirSync(workspace)).toEqual([]);
+  });
+
+  test("one too long for tmux opens nothing and says so", async () => {
+    const host = createTmuxHost({ session: "aldea", socket });
+    const before = (await host.windows()).length;
+    const result = await createApprentices(host, { workspace: dir, claude: "/bin/true" }).work({ text: "ñ".repeat(9_000), where: at("telar") });
+    expect(result).toEqual({ ok: false, status: 413, error: "long" });
+    expect(await host.windows()).toHaveLength(before);
+  });
+
+  test("is told to act on it at once, without a ticket", () => {
+    const prompt = workPrompt({ text: "arreglá los títulos", where: at("telar") });
+    expect(prompt).toStartWith("Your first shell command must be exactly: tenaza label project=telar.");
+    expect(prompt).toMatch(/Act on it now/);
+    expect(prompt).toMatch(/take no ticket/);
+  });
+
+  test("for something big, is told to think it through one question at a time and to build nothing", () => {
+    const prompt = workPrompt({ text: "un generador de juegos", where: at("telar"), think: true });
+    expect(prompt).toMatch(/one question at a time/);
+    expect(prompt).toMatch(/build nothing/);
+    expect(prompt).not.toMatch(/Act on it now/);
+  });
+
+  test("with no project, carries no label", () => {
+    expect(workPrompt({ text: "algo", think: true })).not.toMatch(/tenaza label|project=/);
   });
 });
 

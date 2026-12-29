@@ -1,0 +1,15 @@
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Shed
+
+  Which tools should go in the shed?
+    1. [ ] Rake
+           For the leaves.
+    2. [ ] Spade
+           For the beds.
+    3. [✔] Hose
+           Twenty metres long.
+    4. [✔] 1 lamp
+           and "2" hooks ñ
+  ❯    Submit
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel

@@ -1,0 +1,30 @@
+  -larguísima-sin-espacios-que-también-se-parte-en-dos
+
+⏺ Bash(echo "una línea larga que no entra en un panel
+      angosto y se parte" && touch c.txt && echo
+      otra-palabra-larguísima-sin-espacios-que-también-se-
+      parte-en-dos)
+  ⎿  Waiting…
+
+──────────────────────────────────────────────────────────
+ Bash command
+ Print a long line, create c.txt, print a long unbroken
+ word
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ echo "una línea larga que no entra en un panel angosto
+ │  y se parte" && touch c.txt && echo otra-palabra-largu
+ │ ísima-sin-espacios-que-también-se-parte-en-dos
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /demo from
+      this project
+   3. Yes, and switch to auto mode · auto mode handles
+      these prompts for you
+   4. No
+
+ tab to amend · esc to cancel
+
+

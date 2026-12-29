@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────
+  Ask · Fence
+
+  Which fence do you prefer?
+  ↑ 3. Hedge
+       Slow to grow.
+  ❯ 4. Wall
+       Stone, and it lasts for ever.
+    5. Type something else
+  +2 more options
+  ↑/↓ to navigate · enter to select · esc to cancel

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseBoard, type Board } from "../model/board";
 
 export function takeFrames(buffer: string): { frames: string[]; rest: string } {
@@ -55,5 +57,30 @@ export async function watchBoard(
     if (signal.aborted) return;
     watch.onDown();
     await new Promise((resolve) => setTimeout(resolve, retryMs));
+  }
+}
+
+const ANSWER_MS = 5_000;
+
+export interface HoldAnswer {
+  answer: "approve" | "reject";
+  message?: string;
+}
+
+/** Tenaza writes a new token each time it starts, so it is read for every answer. */
+export async function answerHold(url: string, home: string, id: string, answer: HoldAnswer): Promise<"ok" | "over" | "failed"> {
+  try {
+    const token = readFileSync(join(home, "state", "daemon.token"), "utf8").trim();
+    const response = await fetch(`${url}/items/${encodeURIComponent(id)}/answer`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `tenaza_token=${token}` },
+      body: JSON.stringify(answer),
+      redirect: "error",
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
+    if (response.ok) return "ok";
+    return response.status === 409 || response.status === 404 ? "over" : "failed";
+  } catch {
+    return "failed";
   }
 }

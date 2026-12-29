@@ -60,8 +60,10 @@ async function gh(args: string[], bin = "gh"): Promise<string> {
 
 export const ghPulls: PullLister = async (repo) =>
   JSON.parse(
-    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup"]),
+    await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup,body,createdAt,updatedAt,comments,reviews"]),
   ) as unknown;
+
+export const ghLogin = async () => (await gh(["api", "user", "--jq", ".login"])).trim();
 
 /** Throws on anything but a clean found or not-found, so a failed check is never read as "not installed". */
 export type LockChecker = (repo: string) => Promise<boolean>;
@@ -109,6 +111,7 @@ export async function gitCommonDir(dir: string): Promise<string | undefined> {
 export interface PullActions {
   addLabel(repo: string, number: number, label: string): Promise<void>;
   merge(repo: string, number: number): Promise<void>;
+  comment(repo: string, number: number, text: string): Promise<void>;
 }
 
 export const pullActions = (bin: string): PullActions => ({
@@ -118,6 +121,9 @@ export const pullActions = (bin: string): PullActions => ({
   async merge(repo, number) {
     // gh refuses to merge without a method when it has no terminal to ask on.
     await gh(["pr", "merge", String(number), "--repo", repo, "--merge"], bin);
+  },
+  async comment(repo, number, text) {
+    await gh(["pr", "comment", String(number), "--repo", repo, "--body", text], bin);
   },
 });
 

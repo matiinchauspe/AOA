@@ -10,6 +10,23 @@ export interface Pull {
   labels: string[];
 }
 
+export interface Remark {
+  by: string;
+  mine: boolean;
+  text: string;
+  at: number;
+}
+
+export interface OpenPull extends Pull {
+  /** `checks` already says `fail` at the first failure, while others still run. */
+  running: boolean;
+  body: string;
+  remarks: Remark[];
+  openedAt?: number;
+  updatedAt?: number;
+  checkedAt?: number;
+}
+
 /** Adding this label is what starts a Fragua run. */
 export const FRAGUA_LABEL = "agent:review";
 
@@ -46,10 +63,38 @@ function isFragua(entry: unknown): boolean {
   return [e.workflowName, e.name, e.context].some((v) => typeof v === "string" && FRAGUA.test(v));
 }
 
-/** Parses the output of `gh pr list --json number,title,url,isDraft,labels,statusCheckRollup`. */
-export function parsePulls(json: unknown): Pull[] {
+const entries = (list: unknown): Entry[] => (Array.isArray(list) ? list.filter((e): e is Entry => typeof e === "object" && e !== null) : []);
+
+const time = (value: unknown): number | undefined => {
+  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  // gh writes year 1 for a check that has not finished.
+  return at > 0 ? at : undefined;
+};
+
+const latest = (times: readonly (number | undefined)[]): number | undefined => {
+  const known = times.filter((at) => at !== undefined);
+  return known.length > 0 ? Math.max(...known) : undefined;
+};
+
+const shownText = (value: unknown) => (typeof value === "string" ? value.replace(/<!--[\s\S]*?-->/g, "").trim() : "");
+
+/** gh sends viewerDidAuthor on comments but not on reviews. */
+function remarksOf(raw: Entry, login: string | undefined): Remark[] {
+  return [...entries(raw.comments), ...entries(raw.reviews)]
+    .flatMap((entry) => {
+      const at = time(entry.createdAt ?? entry.submittedAt);
+      if (at === undefined) return [];
+      const by = String((entry.author as Entry | null | undefined)?.login ?? "");
+      return [{ by, mine: entry.viewerDidAuthor === true || (by !== "" && by === login), text: shownText(entry.body), at }];
+    })
+    .sort((a, b) => a.at - b.at);
+}
+
+export const hasReviews = (json: unknown) => entries(json).some((raw) => entries(raw.reviews).length > 0);
+
+export function parsePulls(json: unknown, login?: string): OpenPull[] {
   if (!Array.isArray(json)) return [];
-  const pulls: Pull[] = [];
+  const pulls: OpenPull[] = [];
   for (const raw of json) {
     if (typeof raw !== "object" || raw === null) continue;
     const r = raw as Record<string, unknown>;
@@ -70,9 +115,26 @@ export function parsePulls(json: unknown): Pull[] {
       checks: summarizeChecks(rollup),
       fragua: summarizeChecks(rollup.filter(isFragua)),
       labels,
+      running: entries(rollup).some((check) => entryState(check) === "pending"),
+      body: shownText(r.body),
+      remarks: remarksOf(r, login),
+      openedAt: time(r.createdAt),
+      updatedAt: time(r.updatedAt),
+      checkedAt: latest(entries(rollup).flatMap((check) => [time(check.startedAt), time(check.completedAt)])),
     });
   }
   return pulls.sort((a, b) => b.number - a.number);
+}
+
+const OWN_TRACE_MS = 60_000;
+
+/** `actedAt` is when he last acted on it from the village, which GitHub's list may not show yet. */
+export function lastMoves(pull: OpenPull, actedAt?: number): { moved?: number; his?: number } {
+  const his = latest([actedAt, ...pull.remarks.filter((r) => r.mine).map((r) => r.at)]);
+  // GitHub moves `updatedAt` for a push, which it reports nowhere else here, but for his own comment or label too.
+  const updated = his !== undefined && pull.updatedAt !== undefined && pull.updatedAt <= his + OWN_TRACE_MS ? undefined : pull.updatedAt;
+  const moved = latest([updated, pull.openedAt, pull.checkedAt, ...pull.remarks.filter((r) => !r.mine).map((r) => r.at)]);
+  return { ...(moved !== undefined && { moved }), ...(his !== undefined && { his }) };
 }
 
 export type PullAction = "fragua" | "merge";
