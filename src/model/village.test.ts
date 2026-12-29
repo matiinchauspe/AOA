@@ -183,12 +183,6 @@ tickets = "linear:RES"
     expect(village.apprentices.find((a) => a.id === "s-tenaza")?.project).toBe("tenaza");
   });
 
-  test("an unlabelled session joins the sheet table named like its folder", () => {
-    const village = buildVillage(board, sources(sheet));
-    expect(village.workshops.map((w) => w.project)).not.toContain("/Users/someone/work/reservee");
-    expect(village.apprentices.find((a) => a.id === "s-path")).toMatchObject({ project: "reservee", nameplate: "RES-12 · reservee" });
-  });
-
   test("an apprentice keeps the directory its session runs in, whatever workshop it joined", () => {
     const village = buildVillage(board, sources(sheet));
     expect(village.apprentices.find((a) => a.id === "s-path")?.dir).toBe("/Users/someone/work/reservee");
@@ -280,6 +274,20 @@ describe("an apprentice aldea started", () => {
     const waiting = village([session("new", ROOT)]);
     expect(waiting.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee", trained: true });
     expect(waiting.workshops.map((w) => w.project)).toEqual(["reservee"]);
+  });
+
+  test("one that waits for its label in its own project's clone raises that project's workshop", () => {
+    const two: Spawn[] = [{ dir: "/code/telar", project: "telar", before: [] }, { dir: "/code/horno", project: "horno", before: [] }];
+    const waiting = village([session("a", "telar"), session("b", "horno")].map((s) => ({ ...s, dir: `/code/${s.project}` })), two);
+    expect(waiting.apprentices.map((a) => [a.project, a.place])).toEqual([["telar", "workshop"], ["horno", "workshop"]]);
+  });
+
+  test("one opened in the project's clone is still new until it takes its label, wherever its folder places it", () => {
+    const free: Spawn = { dir: "/code/reservee", project: "reservee", before: ["old"] };
+    const unlabelled = { ...session("new", "reservee"), dir: "/code/reservee" };
+    expect(waitingSpawns([unlabelled], [free])).toEqual([free]);
+    expect(waitingSpawns([session("new", "reservee")], [free])).toEqual([]);
+    expect(village([unlabelled], [free]).apprentices[0]).toMatchObject({ place: "workshop", project: "reservee", trained: true, dir: "/code/reservee" });
   });
 
   test("waits in the Town Square when the windows waiting in its directory belong to different workshops", () => {

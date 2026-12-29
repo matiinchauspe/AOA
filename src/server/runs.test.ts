@@ -8,6 +8,7 @@ import { parseSheet } from "../model/sheet";
 import type { TicketList } from "../model/tickets";
 import { buildVillage } from "../model/village";
 import { createWorkshopService, type Snapshot } from "./workshop";
+import { placesIn } from "./fixtures";
 import { createRuns } from "./runs";
 
 const roots: string[] = [];
@@ -33,7 +34,7 @@ function setup(sheetText = '[bakery]\nartifacts = "pan"\n') {
     const board = { sessions };
     return { board, sheet, village: buildVillage(board, { sheet, slots: {}, commits: {}, outside: new Set() }) };
   };
-  const { runs } = createWorkshopService({ workspace: root });
+  const { runs } = createWorkshopService({ places: placesIn(root) });
   const ids = (ended: EndedRun[] = [], sessions: BoardSession[] = []) => runs.list(from(sessions), ended).map((run) => `${run.folder}:${run.ticket}`);
   return { runs, sheet, from, ids, put, pathOf, read: (path: string) => readFileSync(pathOf(path), "utf8") };
 }

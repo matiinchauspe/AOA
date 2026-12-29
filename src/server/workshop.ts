@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   lastActivity,
@@ -10,7 +10,6 @@ import {
   type LastActivity,
   type NextTicket,
 } from "../model/notebook";
-import { harnessFolder } from "../model/shell";
 import { featuresOf, filesOf } from "./artifacts";
 import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, hasReviews, parsePulls, refusal, type OpenPull, type Pull, type PullAction } from "../model/pulls";
@@ -33,8 +32,10 @@ import type { WorkshopSources } from "../model/urgency";
 import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
 import { gitCommonDir, gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
+import { createFolders, type Folders } from "./folders";
+import { isDir, type Places } from "./places";
 import { createRuns } from "./runs";
-import { hasWorkshop, repoDir } from "./shell";
+import { hasWorkshop } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
 export interface WorkshopPayload {
@@ -57,8 +58,7 @@ export interface Snapshot {
 }
 
 export interface WorkshopOptions {
-  /** The Yunque workspace root, which holds `.yun/`. Without it batons and artifact tickets are unavailable. */
-  workspace?: string;
+  places?: Places;
   linearKey?: string;
   fetcher?: Fetcher;
   listPulls?: PullLister;
@@ -66,9 +66,8 @@ export interface WorkshopOptions {
   listIssues?: IssueLister;
   lockChecker?: LockChecker;
   pullActions?: PullActions;
-  gitRoot?(dir: string): Promise<string | undefined>;
+  folders?: Folders;
   origin?(dir: string): Promise<string | undefined>;
-  commonDir?(dir: string): Promise<string | undefined>;
   /** How long a Linear, `gh` or `git origin` answer is reused, and a failed lock check; the manual refresh skips it. */
   ttlMs?: number;
   /** The lock rarely changes, so a found or missing lock is cached far longer than `ttlMs`. */
@@ -84,16 +83,16 @@ const unavailable = (error: unknown): { status: "unavailable"; reason: string } 
   reason: error instanceof Error ? error.message : String(error),
 });
 
-function readBatons(workspace: string): Baton[] {
-  return batonFiles(workspace).map((file) => {
-    const path = join(handoffsDir(workspace), file);
+function readBatons(yunque: string): Baton[] {
+  return batonFiles(yunque).map((file) => {
+    const path = join(handoffsDir(yunque), file);
     return parseBaton(file, readFileSync(path, "utf8"), statSync(path).mtimeMs);
   });
 }
 
-function readArtifacts(workspace: string, folder: string): ArtifactFile[] {
-  return featuresOf(workspace, folder)
-    .flatMap((feature) => filesOf(workspace, folder, feature))
+function readArtifacts(yunque: string, folder: string): ArtifactFile[] {
+  return featuresOf(yunque, folder)
+    .flatMap((feature) => filesOf(yunque, folder, feature))
     .map(({ path, ...file }) => ({ ...file, text: readFileSync(path, "utf8") }));
 }
 
@@ -107,13 +106,13 @@ function unite(parts: { source: TicketSource; list: Source<Ticket[]> }[]): Ticke
 }
 
 export function createWorkshopService(options: WorkshopOptions) {
-  const { workspace } = options;
+  const { places = {}, folders = createFolders(places) } = options;
+  const { yunque } = places;
 
-  /** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
-  const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string): string => {
-    if (entry?.artifacts !== undefined) return entry.artifacts;
-    if (!project.startsWith("/") || workspace === undefined) return projectName(project);
-    return harnessFolder(project, [...new Set([workspace, real(workspace)])]);
+  /** The project of a session outside every known place is a path, which must never be joined under the artifacts. */
+  const artifactsFolder = (sheet: Sheet, project: string): string => {
+    const name = projectName(project);
+    return (sheet.get(project) ?? sheet.get(name))?.artifacts ?? name;
   };
   const fetcher: Fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
   const ttl = options.ttlMs ?? 60_000;
@@ -144,48 +143,13 @@ export function createWorkshopService(options: WorkshopOptions) {
     return url;
   }
 
-  const real = (path: string) => {
-    try {
-      return realpathSync(path);
-    } catch {
-      return path;
-    }
-  };
-
-  const commonDir = options.commonDir ?? gitCommonDir;
-  function remembered<T>(promise: Promise<T>, forget: () => void): Promise<T> {
-    promise.catch(forget);
-    return promise;
-  }
-  let wrapperCommon: Promise<string | undefined> | undefined;
-  const verdicts = new Map<string, Promise<boolean>>();
-
-  /** A worktree shares the wrapper's `origin`, so deducing it would show the wrapper's issues and PRs as its own. */
-  function wrapperWorktree(dir: string): Promise<boolean> {
-    if (workspace === undefined || real(dir) === real(workspace)) return Promise.resolve(false);
-    const known = verdicts.get(dir);
-    if (known) return known;
-    wrapperCommon ??= remembered(commonDir(workspace), () => (wrapperCommon = undefined));
-    const verdict = Promise.all([commonDir(dir), wrapperCommon]).then(
-      ([own, wrapper]) => own !== undefined && wrapper !== undefined && real(own) === real(wrapper),
-    );
-    verdicts.set(dir, remembered(verdict, () => verdicts.delete(dir)));
-    return verdict;
-  }
-
   async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
     const named = snapshot.sheet.get(project)?.repo;
     if (named !== undefined) return named;
-    let skipped = false;
-    // Only session roots are skipped: a sheet's `path` is chosen, a session root is just where an agent ran.
-    const skipRoot = async (root: string) => {
-      const wrapped = await wrapperWorktree(root);
-      skipped ||= wrapped;
-      return wrapped;
-    };
-    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot, skipRoot });
-    // A wrapper worktree is no repo of its own, which is none rather than a lookup that failed.
-    if ("reason" in dir) return skipped ? undefined : { reason: dir.reason };
+    const { dir, lent } = await folders.find(snapshot, project);
+    // A lent worktree is no repo of its own, which is none rather than a lookup that failed.
+    if (lent) return undefined;
+    if ("reason" in dir) return { reason: dir.reason };
     return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
   }
 
@@ -219,12 +183,13 @@ export function createWorkshopService(options: WorkshopOptions) {
     }
   }
 
-  const noWorkspace = { status: "unavailable", reason: "ALDEA_WORKSPACE is not set" } as const;
+  const noYunque = { status: "unavailable", reason: "Yunque's home (YUN_HOME) is not there" } as const;
+  const hasYunque = (home: string | undefined): home is string => home !== undefined && isDir(home);
 
   function efforts(snapshot: Snapshot, project: string | undefined): Source<Effort[]> {
-    if (workspace === undefined) return noWorkspace;
+    if (!hasYunque(yunque)) return noYunque;
     try {
-      const routed = routeBatons(readBatons(workspace), snapshot.village.workshops);
+      const routed = routeBatons(readBatons(yunque), snapshot.village.workshops);
       const batons = project === undefined ? routed.outskirts : (routed.byProject.get(project) ?? []);
       return { status: "ok", items: batons.map(toEffort) };
     } catch (error) {
@@ -233,9 +198,9 @@ export function createWorkshopService(options: WorkshopOptions) {
   }
 
   function artifacts(folder: string): { open: Ticket[]; next: NextTicket | undefined } | Error {
-    if (workspace === undefined) return new Error(noWorkspace.reason);
+    if (!hasYunque(yunque)) return new Error(noYunque.reason);
     try {
-      const { tickets, charted } = parseArtifacts(readArtifacts(workspace, folder));
+      const { tickets, charted } = parseArtifacts(readArtifacts(yunque, folder));
       return { open: openTickets(tickets), next: nextTakeable(tickets, charted) };
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error));
@@ -264,7 +229,7 @@ export function createWorkshopService(options: WorkshopOptions) {
 
   const service = {
     folder: artifactsFolder,
-    runs: createRuns({ workspace, folderOf: artifactsFolder, listOf: (project) => lists.get(project) }),
+    runs: createRuns({ yunque, folderOf: artifactsFolder, listOf: (project) => lists.get(project) }),
 
     async workshop(
       snapshot: Snapshot,
@@ -282,9 +247,8 @@ export function createWorkshopService(options: WorkshopOptions) {
       }
       const workshop = snapshot.village.workshops.find((w) => w.project === project);
       if (!workshop) return undefined;
-      const entry = snapshot.sheet.get(project);
 
-      const files = artifacts(artifactsFolder(entry, project));
+      const files = artifacts(artifactsFolder(snapshot.sheet, project));
       const next: Source<NextTicket | undefined> =
         files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
@@ -321,7 +285,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         fragua,
         ...(typeof repo === "string" && { repo }),
         sources: {
-          ...(workspace !== undefined && { artifacts: artifactsFolder(entry, project) }),
+          ...(hasYunque(yunque) && { artifacts: artifactsFolder(snapshot.sheet, project) }),
           ...(typeof repo === "string" && { github: repo }),
           ...(team !== undefined && { linear: team }),
         },
@@ -409,8 +373,8 @@ export function createWorkshopService(options: WorkshopOptions) {
     },
 
     baton(file: string): string | undefined {
-      if (workspace === undefined || !batonFiles(workspace).includes(file)) return undefined;
-      return readFileSync(join(handoffsDir(workspace), file), "utf8");
+      if (yunque === undefined || !batonFiles(yunque).includes(file)) return undefined;
+      return readFileSync(join(handoffsDir(yunque), file), "utf8");
     },
   };
   return service;

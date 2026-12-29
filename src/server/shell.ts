@@ -1,18 +1,7 @@
-import { statSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { shellDir, shellName, type ShellDir } from "../model/shell";
-import { gitRoot } from "./github";
+import { shellName, type ShellDir } from "../model/shell";
 import type { TerminalHost, TerminalWindow } from "../terminal/host";
+import type { Folders } from "./folders";
 import type { Snapshot } from "./workshop";
-
-export interface ShellOptions {
-  /** The Yunque workspace root (`ALDEA_WORKSPACE`). */
-  workspace?: string;
-  gitRoot?(dir: string): Promise<string | undefined>;
-  /** A session root it rejects is a rung skipped, so the later rungs still get their turn. */
-  skipRoot?(root: string): Promise<boolean>;
-}
 
 export type OpenShell =
   | { ok: true; window: TerminalWindow }
@@ -20,42 +9,10 @@ export type OpenShell =
   | { ok: false; status: 409; reason: "no-repo" }
   | { ok: false; status: 502; error: string };
 
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-const expand = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
-
 export const hasWorkshop = ({ village }: Snapshot, project: string) => village.workshops.some((w) => w.project === project);
 
-export async function repoDir(snapshot: Snapshot, project: string, options: ShellOptions): Promise<ShellDir> {
-  // A labelled session's `dir` is its label, not a directory: only a path is somewhere to look.
-  // A removed one is skipped before git is asked, which would otherwise fail rather than say "no repo".
-  const dirs = new Set(
-    snapshot.village.apprentices
-      .filter((a) => a.place === "workshop" && a.project === project && a.dir?.startsWith("/") && isDir(a.dir))
-      .map((a) => a.dir!),
-  );
-  const path = snapshot.sheet.get(project)?.path;
-  return shellDir(project, {
-    path: path === undefined ? undefined : expand(path),
-    sessionRoots: await Promise.all(
-      [...dirs].map(async (dir) => {
-        const root = await (options.gitRoot ?? gitRoot)(dir);
-        return root !== undefined && (await options.skipRoot?.(root)) ? undefined : root;
-      }),
-    ),
-    workspace: options.workspace,
-    isDir,
-  });
-}
-
-export function createShells(terminals: TerminalHost, options: ShellOptions) {
-  const resolve = async (snapshot: Snapshot, project: string) => (hasWorkshop(snapshot, project) ? repoDir(snapshot, project, options) : undefined);
+export function createShells(terminals: TerminalHost, folders: Folders) {
+  const resolve = async (snapshot: Snapshot, project: string): Promise<ShellDir | undefined> => (hasWorkshop(snapshot, project) ? (await folders.find(snapshot, project)).dir : undefined);
 
   return {
     resolve,

@@ -8,7 +8,7 @@ export async function openWork({ text, think, project, idea }: Working): Promise
     const response = await fetch("/api/work", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order, text, think, project, idea }) });
     const { thread, error } = (await response.json().catch(() => ({}))) as { thread?: string; error?: string };
     if (thread !== undefined) return { thread };
-    return error === "long" || error === "workspace" || error === "changed" ? { why: error } : { why: "failed", detail: error };
+    return error === "long" || error === "projects" || error === "no-repo" || error === "changed" ? { why: error } : { why: "failed", detail: error };
   } catch {
     return { why: "failed" };
   }

@@ -11,6 +11,7 @@ import type { Queue, SessionItem } from "../model/queue";
 import type { TalkPage } from "../model/talk";
 import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
+import { placesIn } from "./fixtures";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
 import { AgentGone, CommandTooLong, HostTooOld, type OpenWindow, type TerminalHost, type TerminalViewer, type ViewerEvents } from "../terminal/host";
@@ -190,7 +191,7 @@ describe("the workshop sheet", () => {
       return dir;
     }
 
-    async function run(dir: string, sheet: string, workspace?: string) {
+    async function run(dir: string, sheet: string) {
       const home = tempHome();
       writeFileSync(join(home, "talleres.toml"), sheet);
       const asked: string[] = [];
@@ -200,7 +201,6 @@ describe("the workshop sheet", () => {
         page: new Response("page"),
         retryMs: 20,
         world: { home, pollMs: 20, commitCount: async (repo) => (asked.push(repo), 1500) },
-        workshop: { workspace },
       });
       cleanup.push(running.stop);
       const deadline = Date.now() + 1500;
@@ -223,12 +223,14 @@ describe("the workshop sheet", () => {
       expect(await run(dir, `[${dir.split("/").at(-1)}]\nrepo = "fork/app"\n`)).toEqual({ asked: ["fork/app"], tier: "hall" });
     });
 
-    test("a worktree of the wrapper has no repo to count", async () => {
-      const wrapper = checkout("git@github.com:me/wrapper.git");
+    test("a worktree of yunque outside its home has no repo to count", async () => {
+      const yunque = checkout("git@github.com:me/yunque.git");
       const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "aldea-orca-"))), "estudio-legal");
       cleanup.push(() => rmSync(join(worktree, ".."), { recursive: true, force: true }));
-      git(wrapper, "worktree", "add", "-q", "-b", "estudio-legal", worktree);
-      expect(await run(worktree, "", wrapper)).toEqual({ asked: [], tier: "cabin" });
+      git(yunque, "worktree", "add", "-q", "-b", "estudio-legal", worktree);
+      const { asked, tier } = await run(worktree, `[yunque]\npath = "${yunque}"\n`);
+      expect(asked).toEqual(["me/yunque"]);
+      expect(tier).toBe("cabin");
     });
   });
 
@@ -435,7 +437,9 @@ describe("terminal websocket", () => {
 });
 
 describe("create apprentice", () => {
-  function withHost(workspace: string | null = "/work/yunque") {
+  function withHost(clone = true) {
+    const root = realpathSync(tempHome());
+    if (clone) mkdirSync(join(root, "code", "yunque", ".git"), { recursive: true });
     const opened: OpenWindow[] = [];
     const host: TerminalHost = {
       ...fakeTerminals().host,
@@ -450,24 +454,25 @@ describe("create apprentice", () => {
       page: new Response("page"),
       retryMs: 20,
       terminals: host,
-      apprentice: { workspace: workspace ?? undefined, claude: "/stubs/claude" },
+      places: placesIn(root),
+      apprentice: { claude: "/stubs/claude" },
     });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
     const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
     const post = (body: unknown, headers: Record<string, string> = {}) =>
       fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
-    return { opened, ready, post, base };
+    return { root, opened, ready, post, base };
   }
 
-  test("opens one window at the workspace root running claude with a prompt that names the project and ticket", async () => {
-    const { opened, ready, post } = withHost();
+  test("opens one window in the project's folder running claude with a prompt that names the project and ticket", async () => {
+    const { root, opened, ready, post } = withHost();
     await ready();
     const response = await post({ project: "yunque", ticket: "aldea-v1/10" });
     expect(response.status).toBe(200);
     expect(((await response.json()) as { window: { id: string } }).window.id).toBe("@7");
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatchObject({ name: "aldea-v1/10", cwd: "/work/yunque" });
+    expect(opened[0]).toMatchObject({ name: "aldea-v1/10", cwd: join(root, "code", "yunque") });
     expect(opened[0]!.command).toStartWith("'/stubs/claude' 'Your first shell command must be exactly: tenaza label project=yunque ticket=aldea-v1/10.");
   });
 
@@ -482,20 +487,37 @@ describe("create apprentice", () => {
     expect(opened).toEqual([]);
   });
 
-  test("refuses when ALDEA_WORKSPACE is not set, and has no route without a terminal host", async () => {
-    const { opened, ready, post } = withHost(null);
+  test("refuses when the project's folder is not found, and has no route without a terminal host", async () => {
+    const { opened, ready, post } = withHost(false);
     const bare = aldea(fakeTenaza());
     expect((await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`, { method: "POST" })).status).toBe(404);
     await ready();
     const response = await post({ project: "yunque", ticket: "1" });
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "no-repo" });
+    expect(opened).toEqual([]);
+  });
+
+  test("a git that fails while the folder is looked up answers 502 and opens nothing", async () => {
+    const repo = realpathSync(tempHome());
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    appendFileSync(join(repo, ".git", "config"), "[[[broken\n");
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = { ...fakeTerminals().host, open: async (window) => (opened.push(window), { id: "@1", name: window.name, command: "", path: window.cwd }) };
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza({ sessions: [{ id: "r", project: repo }] }), page: new Response("page"), retryMs: 20, terminals, places: placesIn(tempHome()) });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: repo, ticket: "1" }) });
+    expect(response.status).toBe(502);
     expect(opened).toEqual([]);
   });
 });
 
 describe("train agent", () => {
-  function withTickets(sessions: Board["sessions"], workspace: string | null = "init", host?: Partial<TerminalHost>) {
-    const root = tempHome();
+  function withTickets(sessions: Board["sessions"], host?: Partial<TerminalHost>) {
+    const root = realpathSync(tempHome());
+    for (const name of ["yunque", "tenaza"]) mkdirSync(join(root, "code", name, ".git"), { recursive: true });
     const feature = join(root, ".yun", "artifacts", "yunque", "v1");
     mkdirSync(feature, { recursive: true });
     for (const n of ["01", "02", "03"]) writeFileSync(join(feature, `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
@@ -517,8 +539,8 @@ describe("train agent", () => {
       retryMs: 20,
       terminals,
       world: { home },
-      workshop: { workspace: root },
-      apprentice: { workspace: workspace === null ? undefined : root, claude: "/stubs/claude" },
+      places: placesIn(root),
+      apprentice: { claude: "/stubs/claude" },
     });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
@@ -549,25 +571,25 @@ describe("train agent", () => {
 
   test("with every open ticket held, the agent starts free, labelled with its project alone", async () => {
     const held = ["v1/01", "v1/02", "v1/03"].map((ticket, i) => ({ id: `s${i}`, project: "yunque", ticket }));
-    const { opened, ready, train } = withTickets(held);
+    const { root, opened, ready, train } = withTickets(held);
     await ready();
     const { status, body } = await train();
     expect(status).toBe(200);
     expect(body.ticket).toBeUndefined();
     expect(opened[0]).toMatchObject({ name: "yunque" });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then wait for instructions");
+    expect(opened[0]!.command).toContain(`tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in ${root}/.yun/artifacts/yunque/. Then wait for instructions`);
     expect(opened[0]!.command).not.toContain("ticket=");
   });
 
   test("a project with no ticket source starts a free agent too", async () => {
-    const { opened, ready, base } = withTickets([{ id: "a", project: "tenaza" }]);
+    const { root, opened, ready, base } = withTickets([{ id: "a", project: "tenaza" }]);
     await ready();
     const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "tenaza" }) });
     expect(response.status).toBe(200);
-    expect(opened[0]!.command).toContain("tenaza label project=tenaza. In the harness this is project tenaza, whose artifacts are in .yun/artifacts/tenaza/. Then wait");
+    expect(opened[0]!.command).toContain(`tenaza label project=tenaza. In the harness this is project tenaza, whose artifacts are in ${root}/.yun/artifacts/tenaza/. Then wait`);
   });
 
-  test("resumes a baton with an agent labelled by its project alone, and refuses a file .yun/handoffs does not list", async () => {
+  test("resumes a baton with an agent labelled by its project alone, and refuses a file the handoffs do not list", async () => {
     const { opened, ready, base, root } = withTickets([]);
     mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
     writeFileSync(join(root, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff\n");
@@ -580,14 +602,14 @@ describe("train agent", () => {
     expect(opened).toEqual([]);
     const response = await post({ project: "yunque", baton: "handoff-yunque-x.md" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ window: { id: "@1", name: "yunque", command: "claude", path: root } });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then read the baton .yun/handoffs/handoff-yunque-x.md");
+    expect(await response.json()).toEqual({ window: { id: "@1", name: "yunque", command: "claude", path: join(root, "code", "yunque") } });
+    expect(opened[0]!.command).toContain(`tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in ${root}/.yun/artifacts/yunque/. Then read the baton ${root}/.yun/handoffs/handoff-yunque-x.md`);
     expect(opened[0]!.command).not.toContain("ticket=");
   });
 
   test("on a path-named workshop, Delegate, Train and Resume label with its path and name the folder its tickets are read from", async () => {
-    const repo = join(tempHome(), "estudio");
-    mkdirSync(join(repo, ".git"), { recursive: true });
+    const repo = join(realpathSync(tempHome()), "estudio");
+    Bun.spawnSync(["git", "init", "-q", repo]);
     const { opened, ready, base, root } = withTickets([{ id: "a", project: repo }]);
     mkdirSync(join(root, ".yun", "artifacts", "estudio", "v2"), { recursive: true });
     for (const n of ["07", "08"]) writeFileSync(join(root, ".yun", "artifacts", "estudio", "v2", `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
@@ -603,56 +625,146 @@ describe("train agent", () => {
     expect(((await (await post({ project: repo })).json()) as { ticket?: string }).ticket).toBe("v2/08");
     expect((await post({ project: repo, baton: "handoff-estudio-x.md" })).status).toBe(200);
 
+    expect(opened.map((w) => w.cwd)).toEqual([repo, repo, repo]);
     const [delegate, train, resume] = opened.map((w) => w.command);
-    expect(delegate).toContain(`tenaza label project=${repo} ticket=v2/07. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read ticket v2/07 of project estudio`);
+    expect(delegate).toContain(`tenaza label project=${repo} ticket=v2/07. In the harness this is project estudio, whose artifacts are in ${root}/.yun/artifacts/estudio/. Then read ticket v2/07 of project estudio`);
     expect(train).toContain(`tenaza label project=${repo} ticket=v2/08. In the harness this is project estudio`);
-    expect(resume).toContain(`tenaza label project=${repo}. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read the baton`);
+    expect(resume).toContain(`tenaza label project=${repo}. In the harness this is project estudio, whose artifacts are in ${root}/.yun/artifacts/estudio/. Then read the baton`);
   });
 
-  test("an unlabelled session at the workspace root or in a worktree names the harness folder, not its own folder name", async () => {
-    const root = realpathSync(tempHome());
-    const worktree = join(root, ".worktrees", "estudio", "aw", "v2", "03-abc");
-    const clone = join(root, "repos", "tool");
-    for (const dir of [root, worktree, clone]) mkdirSync(join(dir, ".git"), { recursive: true });
-    const home = tempHome();
-    writeFileSync(join(home, "talleres.toml"), "");
-    const opened: OpenWindow[] = [];
-    const terminals: TerminalHost = {
-      ...fakeTerminals().host,
-      open: async (window) => (opened.push(window), { id: `@${opened.length}`, name: window.name, command: "claude", path: window.cwd }),
+  describe("with sessions that carry no label", () => {
+    const git = (dir: string, ...args: string[]) => Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+    const repo = (dir: string) => {
+      Bun.spawnSync(["git", "init", "-q", dir]);
+      git(dir, "commit", "--allow-empty", "-q", "-m", "init");
+      return dir;
     };
-    const running = startServer({
-      port: 0,
-      tenazaUrl: fakeTenaza({ sessions: [root, worktree, clone].map((project, i) => ({ id: `s${i}`, project })) }),
-      page: new Response("page"),
-      retryMs: 20,
-      terminals,
-      world: { home },
-      workshop: { workspace: root },
-      apprentice: { workspace: root, claude: "/stubs/claude" },
-    });
-    cleanup.push(running.stop);
-    const base = `http://127.0.0.1:${running.server.port}`;
-    await nextMessage(await fetch(`${base}/api/village`));
-    const post = (body: unknown) =>
-      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    for (const project of [root, worktree, clone]) {
-      expect((await post({ project, ticket: "v2/03" })).status).toBe(200);
-      expect((await post({ project })).status).toBe(200);
+    const worktreeOf = (clone: string, dir: string) => {
+      git(clone, "worktree", "add", "-q", "-b", dir.split("/").slice(-2).join("-"), dir);
+      return dir;
+    };
+
+    async function village(root: string, sessions: string[], sheet = "") {
+      const home = tempHome();
+      writeFileSync(join(home, "talleres.toml"), sheet);
+      const opened: OpenWindow[] = [];
+      const terminals: TerminalHost = {
+        ...fakeTerminals().host,
+        open: async (window) => (opened.push(window), { id: `@${opened.length}`, name: window.name, command: "claude", path: window.cwd }),
+      };
+      const running = startServer({
+        port: 0,
+        tenazaUrl: fakeTenaza({ sessions: sessions.map((project, i) => ({ id: `s${i}`, project })) }),
+        page: new Response("page"),
+        retryMs: 20,
+        terminals,
+        world: { home },
+        places: placesIn(root),
+        apprentice: { claude: "/stubs/claude" },
+      });
+      cleanup.push(running.stop);
+      const base = `http://127.0.0.1:${running.server.port}`;
+      const message = await nextMessage(await fetch(`${base}/api/village`));
+      if (message.status !== "up") throw new Error("down");
+      const post = async (path: string, body: unknown) =>
+        (await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+      const queue = (await (await fetch(`${base}/api/queue`)).json()) as HomedQueue;
+      return { opened, post, channels: Object.values(queue.homes).map((home) => home.project), places: message.village.apprentices.map((a) => a.place), workshops: message.village.workshops.map((w) => w.project), homes: message.village.apprentices.map((a) => a.project) };
     }
-    const commands = opened.map((w) => w.command);
-    const named = (folder: string) => `In the harness this is project ${folder}, whose artifacts are in .yun/artifacts/${folder}/.`;
-    expect(commands.slice(0, 2).every((c) => c?.includes(named("yunque")))).toBe(true);
-    expect(commands.slice(2, 4).every((c) => c?.includes(named("estudio")))).toBe(true);
-    expect(commands.slice(4, 6).every((c) => c?.includes(named("tool")))).toBe(true);
+
+    test("each stands in its project's workshop, and Delegate, Train and the terminal open in the project's clone", async () => {
+      const root = realpathSync(tempHome());
+      const named = repo(join(root, "code", "old-name"));
+      const estudio = repo(join(root, "code", "estudio"));
+      const tool = repo(join(root, "code", "tool"));
+      const worktree = worktreeOf(estudio, join(root, ".yun", "worktrees", "estudio", "aw", "v2", "03-abc"));
+      const { opened, post, workshops, homes } = await village(root, [named, worktree, tool], `[yunque]\npath = "${named}"\n`);
+      expect(workshops).toEqual(["estudio", "tool", "yunque"]);
+      expect(homes).toEqual(["yunque", "estudio", "tool"]);
+      for (const project of ["yunque", "estudio", "tool"]) {
+        expect(await post("/api/apprentice", { project, ticket: "v2/03" })).toBe(200);
+        expect(await post("/api/apprentice", { project })).toBe(200);
+        expect(await post("/api/shell", { project })).toBe(200);
+      }
+      expect(opened.map((w) => w.cwd)).toEqual([named, named, named, estudio, estudio, estudio, tool, tool, tool]);
+      expect(opened[3]!.command).toContain(`tenaza label project=estudio ticket=v2/03. In the harness this is project estudio, whose artifacts are in ${root}/.yun/artifacts/estudio/.`);
+    });
+
+    test("a project whose only trace is a worktree still opens in the clone the worktree was cut from", async () => {
+      const root = realpathSync(tempHome());
+      const clone = repo(join(root, "elsewhere", "horno"));
+      const { opened, post } = await village(root, [worktreeOf(clone, join(root, ".yun", "worktrees", "horno", "fix-x"))]);
+      expect(await post("/api/apprentice", { project: "horno", ticket: "v1/01" })).toBe(200);
+      expect(opened.map((w) => w.cwd)).toEqual([clone]);
+    });
+
+    test("a worktree of yunque named like a project never takes that project's agents or its terminal", async () => {
+      const root = realpathSync(tempHome());
+      const yunque = repo(join(root, "code", "agentic"));
+      const fragua = repo(join(root, "code", "fragua"));
+      const lent = worktreeOf(yunque, join(root, "orca", "agentic", "fragua"));
+      for (const table of ["[fragua]\n", ""]) {
+        const { opened, post, homes, channels } = await village(root, [lent], `[yunque]\npath = "${yunque}"\n${table}`);
+        expect([homes, channels]).toEqual([["fragua"], ["fragua"]]);
+        expect(await post("/api/work", { order: "o1", project: "fragua", text: "hola" })).toBe(200);
+        expect(await post("/api/shell", { project: "fragua" })).toBe(200);
+        expect(new Set(opened.map((w) => w.cwd))).toEqual(new Set([fragua]));
+        expect(opened[0]!.command).toContainEqual(expect.stringContaining("tenaza label project=fragua."));
+      }
+    });
+
+    test("any clone's worktree named like another project is not that project's folder either", async () => {
+      const root = realpathSync(tempHome());
+      const lent = worktreeOf(repo(join(root, "code", "arsenal")), join(root, "orca", "arsenal", "crisol"));
+      const { opened, post } = await village(root, [lent], "[crisol]\n");
+      expect(await post("/api/apprentice", { project: "crisol", ticket: "v1/01" })).toBe(409);
+      expect(opened).toEqual([]);
+    });
+
+    test("a worktree named like no project is a workshop of its own, and what it opens opens in it", async () => {
+      const root = realpathSync(tempHome());
+      const yunque = repo(join(root, "code", "yunque"));
+      const lent = worktreeOf(yunque, join(root, "orca", "agentic", "marakihau"));
+      const { opened, post, workshops } = await village(root, [lent]);
+      expect(workshops).toEqual([lent]);
+      expect(await post("/api/shell", { project: lent })).toBe(200);
+      expect(await post("/api/apprentice", { project: lent, ticket: "v1/01" })).toBe(200);
+      expect(opened.map((w) => w.cwd)).toEqual([lent, lent]);
+    });
+
+    test("of two clones with one name, the one right in the projects folder is where the project opens", async () => {
+      const root = realpathSync(tempHome());
+      const [older, clone] = [repo(join(root, "code", "group", "legal")), repo(join(root, "code", "legal"))];
+      const { opened, post, homes } = await village(root, [older, clone]);
+      expect(homes).toEqual(["legal", "legal"]);
+      expect(await post("/api/apprentice", { project: "legal", ticket: "v1/01" })).toBe(200);
+      expect(opened.map((w) => w.cwd)).toEqual([clone]);
+    });
+
+    test("an agent opened in a folder that only groups repos is of no project, though a table has the folder's name", async () => {
+      const root = realpathSync(tempHome());
+      repo(join(root, "code", "yunque", "yunque-plugins"));
+      const { places, channels } = await village(root, [join(root, "code", "yunque")], "[yunque]\n");
+      expect(places).toEqual(["outskirts"]);
+      expect(channels).toEqual([undefined]);
+    });
+
+    test("a folder that holds no repo of its own is not a project's: nothing opens there", async () => {
+      const root = realpathSync(tempHome());
+      const plugins = repo(join(root, "code", "yunque", "yunque-plugins"));
+      const { opened, post, workshops } = await village(root, [plugins], "[yunque]\n");
+      expect(workshops).toEqual(["yunque", "yunque-plugins"]);
+      expect(await post("/api/apprentice", { project: "yunque", ticket: "v1/01" })).toBe(409);
+      expect(await post("/api/shell", { project: "yunque" })).toBe(409);
+      expect(await post("/api/apprentice", { project: "yunque-plugins", ticket: "v1/01" })).toBe(200);
+      expect(opened.map((w) => w.cwd)).toEqual([plugins]);
+    });
   });
 
   test("a GET says whether training can work, and why not", async () => {
     const ok = withTickets([]);
     expect(await (await fetch(`${ok.base}/api/apprentice`)).json()).toEqual({ ready: true });
-    const noWorkspace = withTickets([], null);
-    expect(await (await fetch(`${noWorkspace.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "workspace" });
-    const noTmux = withTickets([], "init", { available: async () => false });
+    const noTmux = withTickets([], { available: async () => false });
     expect(await (await fetch(`${noTmux.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
     const bare = aldea(fakeTenaza());
     expect(await (await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
@@ -663,11 +775,15 @@ describe("work he asks for in his own words", () => {
   const TEXT = `arreglá "los títulos" $HOME`;
   const pane = (n: number) => ({ socket: "/s", pane: `%${n}` });
 
-  async function asking({ refuse, workspace = "init" }: { refuse?: Error; workspace?: "init" | "none" } = {}) {
+  async function asking({ refuse, yunque = true, projects = true }: { refuse?: Error; yunque?: boolean; projects?: boolean } = {}) {
     const root = realpathSync(tempHome());
-    for (const name of ["telar", "horno"]) mkdirSync(join(root, "repos", name), { recursive: true });
-    mkdirSync(join(root, ".yun", "artifacts", "telar", "v1"), { recursive: true });
-    writeFileSync(join(root, ".yun", "artifacts", "telar", "v1", "01-t.md"), "# 01 — T\n\n**Status:** open\n");
+    for (const name of ["telar", "horno"]) Bun.spawnSync(["git", "init", "-q", join(root, "code", name)]);
+    if (yunque) {
+      mkdirSync(join(root, ".yun", "artifacts", "telar", "v1"), { recursive: true });
+      writeFileSync(join(root, ".yun", "artifacts", "telar", "v1", "01-t.md"), "# 01 — T\n\n**Status:** open\n");
+    }
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), "[lost]\n");
     const opened: OpenWindow[] = [];
     const closed = new Set<string>();
     const windowOf = (n: number) => ({ id: `@${n}`, name: "w", command: "claude", path: root, tmux: { socket: "/s", panes: [`%${n}`] } });
@@ -703,9 +819,9 @@ describe("work he asks for in his own words", () => {
       page: new Response("page"),
       retryMs: 20,
       terminals,
-      world: { home: tempHome() },
-      workshop: { workspace: root },
-      apprentice: { workspace: workspace === "none" ? undefined : root, claude: "/stubs/claude" },
+      world: { home },
+      places: projects ? placesIn(root) : { yunque: placesIn(root).yunque },
+      apprentice: { claude: "/stubs/claude" },
     });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
@@ -743,17 +859,17 @@ describe("work he asks for in his own words", () => {
     expect(await ask({ project: "telar" })).toMatchObject({ status: 200, body: { thread: "new:o1" } });
     expect(opened).toHaveLength(1);
     const { cwd, command } = opened[0]!;
-    expect(cwd).toBe(root);
+    expect(cwd).toBe(join(root, "code", "telar"));
     expect(command).toHaveLength(2);
     expect(command![1]).toStartWith("Your first shell command must be exactly: tenaza label project=telar. In the harness this is project telar,");
     expect(command![1]).toEndWith(`\n\n${TEXT}`);
     expect(command![1]).not.toContain("v1/01");
   });
 
-  test("with no project, opens at the workspace's root with no label", async () => {
+  test("with no project, opens in the projects folder with no label", async () => {
     const { root, opened, ask, queue } = await asking();
     expect((await ask({ think: true })).status).toBe(200);
-    expect(opened[0]!.cwd).toBe(root);
+    expect(opened[0]!.cwd).toBe(join(root, "code"));
     expect(opened[0]!.command![1]).not.toContain("project=");
     expect((await queue()).homes["new:o1"]).toEqual({});
   });
@@ -778,7 +894,8 @@ describe("work he asks for in his own words", () => {
     const long = await asking({ refuse: new CommandTooLong("command too long") });
     expect(await long.ask({ project: "telar" })).toEqual({ status: 413, body: { error: "long" } });
     expect((await long.queue()).items).toEqual([]);
-    expect(await (await asking({ workspace: "none" })).ask({ project: "telar" })).toEqual({ status: 503, body: { error: "workspace" } });
+    expect(await (await asking({ projects: false })).ask({})).toEqual({ status: 503, body: { error: "projects" } });
+    expect(await (await asking()).ask({ project: "lost" })).toEqual({ status: 409, body: { error: "no-repo" } });
   });
 
   test("its thread is there at once, with his words, and is starting", async () => {
@@ -794,7 +911,7 @@ describe("work he asks for in his own words", () => {
     const { root, ask, live } = await asking();
     await ask({ project: "telar", text: "uno" });
     await ask({ project: "telar", text: "dos" });
-    const half = await live([{ id: "second", project: root, tmux: pane(2) }]);
+    const half = await live([{ id: "second", project: join(root, "code", "telar"), tmux: pane(2) }]);
     expect(half.became).toEqual({ "new:o2": { session: "second" } });
     expect(half.items.map(({ id }) => id).sort()).toEqual(["new:o1", "second"]);
     expect(half.homes["second"]).toEqual({ project: "telar" });
@@ -802,11 +919,23 @@ describe("work he asks for in his own words", () => {
       { id: "helper", project: "telar", parentId: "first", tmux: pane(1) },
       { id: "second", project: "telar", tmux: pane(2) },
       { id: "first", project: "telar", tmux: pane(1) },
-      { id: "stranger", project: root, tmux: pane(9) },
+      { id: "stranger", project: join(root, "code"), tmux: pane(9) },
     ]);
     expect(whole.became).toEqual({ "new:o1": { session: "first" }, "new:o2": { session: "second" } });
     expect(whole.items.find(({ id }) => id === "first")).toMatchObject({ wrote: true });
     expect(whole.items.find(({ id }) => id === "stranger")).not.toHaveProperty("wrote");
+  });
+
+  test("two started at once in different projects each become their own, before either has labelled itself", async () => {
+    const { root, ask, live } = await asking();
+    await Promise.all([ask({ project: "telar", text: "uno" }), ask({ project: "horno", text: "dos" })]);
+    const { became, homes, items } = await live([
+      { id: "h", project: join(root, "code", "horno"), tmux: pane(2) },
+      { id: "t", project: join(root, "code", "telar"), tmux: pane(1) },
+    ]);
+    expect(became).toEqual({ "new:o1": { session: "t" }, "new:o2": { session: "h" } });
+    expect([homes["t"], homes["h"]]).toEqual([{ project: "telar" }, { project: "horno" }]);
+    expect(items.map(({ id, project }) => `${id} ${project}`).sort()).toEqual(["h horno", "t telar"]);
   });
 
   test("one whose window closed before it had a session says so, and its thread goes", async () => {
@@ -831,7 +960,7 @@ describe("work he asks for in his own words", () => {
       expect(items).toMatchObject([{ kind: "idea", id: body.id, project: "telar", state: "stalled", at: today, text: SHELL }]);
       expect(homes[body.id!]).toEqual({ project: "telar" });
       expect(waiting).toBe(0);
-      expect(readdirSync(root).sort()).toEqual([".yun", "repos"]);
+      expect(readdirSync(root).sort()).toEqual([".yun", "code"]);
       expect(readdirSync(join(root, ".yun", "ideas"))).toEqual(["telar.md"]);
     });
 
@@ -868,6 +997,12 @@ describe("work he asks for in his own words", () => {
       expect(existsSync(join(root, ".yun", "ideas"))).toBe(false);
     });
 
+    test("without Yunque's home none is noted, and the folder is not made", async () => {
+      const { root, idea } = await asking({ yunque: false });
+      expect(await idea({})).toEqual({ status: 503, body: { error: "yunque" } });
+      expect(existsSync(join(root, ".yun"))).toBe(false);
+    });
+
     test("a project whose name is a path has no file", async () => {
       const { root, idea, live } = await asking();
       await live([{ id: "a", project: ".." }]);
@@ -884,7 +1019,7 @@ describe("work he asks for in his own words", () => {
       expect(file()).toContain("· open ·");
       expect((await queue()).items.map(({ kind }) => kind)).toEqual(["session"]);
       expect(await ask({ project: "telar", text: SHELL, think: true, idea: id })).toEqual({ status: 409, body: { error: "changed" } });
-      await live([{ id: "s", project: root, tmux: pane(1) }]);
+      await live([{ id: "s", project: join(root, "code", "telar"), tmux: pane(1) }]);
       expect(file()).toContain("· taken ·");
       expect(opened).toHaveLength(1);
     });
@@ -914,8 +1049,8 @@ describe("work he asks for in his own words", () => {
 
 describe("a workshop's shell", () => {
   function withShells(sessions: Board["sessions"], sheet = "") {
-    const workspace = tempHome();
-    mkdirSync(join(workspace, "repos", "tenaza"), { recursive: true });
+    const root = tempHome();
+    mkdirSync(join(root, "code", "tenaza", ".git"), { recursive: true });
     const home = tempHome();
     writeFileSync(join(home, "talleres.toml"), sheet);
     const opened: OpenWindow[] = [];
@@ -933,7 +1068,7 @@ describe("a workshop's shell", () => {
       retryMs: 20,
       terminals,
       world: { home },
-      shell: { workspace },
+      places: placesIn(root),
     });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
@@ -944,7 +1079,7 @@ describe("a workshop's shell", () => {
     };
     const open = (project: string, headers: Record<string, string> = {}) =>
       fetch(`${base}/api/shell`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ project }) });
-    return { workspace, home, opened, ready, where, open };
+    return { root, home, opened, ready, where, open };
   }
 
   test("says where each workshop's shell would open, rung by rung, and when it cannot tell", async () => {
@@ -953,7 +1088,7 @@ describe("a workshop's shell", () => {
     Bun.spawnSync(["git", "init", "-q", repo]);
     mkdirSync(join(repo, "src"));
     const sheetPath = tempHome();
-    const { workspace, ready, where } = withShells(
+    const { root, ready, where } = withShells(
       [
         { id: "t", project: "tenaza" },
         { id: "y", project: "yunque" },
@@ -966,8 +1101,8 @@ describe("a workshop's shell", () => {
     await ready();
     expect((await where("aldea")).body).toEqual({ cwd: sheetPath, from: "path" });
     expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo), from: "session" });
-    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza"), from: "convention" });
-    expect((await where("yunque")).body).toEqual({ cwd: workspace, from: "convention" });
+    expect((await where("tenaza")).body).toEqual({ cwd: join(root, "code", "tenaza"), from: "convention" });
+    expect((await where("yunque")).body).toEqual({ reason: "no-repo" });
     expect((await where("fragua")).body).toEqual({ reason: "no-repo" });
     expect((await where("nowhere")).status).toBe(404);
   });
@@ -985,12 +1120,12 @@ describe("a workshop's shell", () => {
   });
 
   test("opens the shell by its name in the resolved directory, reusing a window already open", async () => {
-    const { workspace, opened, ready, open } = withShells([{ id: "t", project: "tenaza" }]);
+    const { root, opened, ready, open } = withShells([{ id: "t", project: "tenaza" }]);
     await ready();
     const response = await open("tenaza");
     expect(response.status).toBe(200);
     expect(((await response.json()) as { window: { id: string } }).window.id).toBe("@9");
-    expect(opened).toEqual([{ name: "sh:tenaza", cwd: join(workspace, "repos", "tenaza"), reuse: true }]);
+    expect(opened).toEqual([{ name: "sh:tenaza", cwd: join(root, "code", "tenaza"), reuse: true }]);
   });
 
   test("never opens a shell it cannot place, and guards its routes like the others", async () => {
@@ -1022,11 +1157,11 @@ describe("SSE framing", () => {
 });
 
 describe("the workshop endpoints", () => {
-  function withWorkspace() {
+  function withBatons() {
     const root = tempHome();
     mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
     writeFileSync(join(root, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff: x\n\n## Marching order\n\n1. Go\n");
-    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, workshop: { workspace: root } });
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, places: placesIn(root) });
     cleanup.push(running.stop);
     return `http://127.0.0.1:${running.server.port}`;
   }
@@ -1041,7 +1176,7 @@ describe("the workshop endpoints", () => {
   }
 
   test("serves a project's notebook once Tenaza's board has arrived, and 404s an unknown one", async () => {
-    const base = withWorkspace();
+    const base = withBatons();
     const found = await workshop(base, "?project=yunque");
     expect(found.status).toBe(200);
     const payload = (await found.json()) as { notebook: { efforts: { items: { file: string; firstStep: string }[] } } };
@@ -1050,7 +1185,7 @@ describe("the workshop endpoints", () => {
   });
 
   test("serves the plates once the board has arrived, and refuses a foreign Origin", async () => {
-    const base = withWorkspace();
+    const base = withBatons();
     const deadline = Date.now() + 3000;
     let response = await fetch(`${base}/api/plates`);
     while (response.status === 503 && Date.now() < deadline) {
@@ -1063,7 +1198,7 @@ describe("the workshop endpoints", () => {
   });
 
   test("serves a baton whole, refuses a path, and refuses a foreign Origin", async () => {
-    const base = withWorkspace();
+    const base = withBatons();
     expect(await (await fetch(`${base}/api/baton?file=handoff-yunque-x.md`)).text()).toContain("Marching order");
     expect((await fetch(`${base}/api/baton?file=..%2Fsecret.md`)).status).toBe(404);
     expect((await fetch(`${base}/api/baton?file=handoff-yunque-x.md`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
@@ -1226,21 +1361,24 @@ describe("the project of each thread", () => {
   async function answer(sessions: Board["sessions"], paths: Record<string, string[]> = {}) {
     const root = tempHome();
     const talks = tempHome();
-    for (const repo of ["aldea", "horno", ".cache"]) mkdirSync(join(root, "repos", repo), { recursive: true });
+    for (const repo of ["aldea", "horno", ".cache", "old-name"]) mkdirSync(join(root, "code", repo, ".git"), { recursive: true });
+    mkdirSync(join(root, "code", "not-a-repo"));
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), `[yunque]\npath = "${join(root, "code", "old-name")}"\n`);
     mkdirSync(join(talks, "-ws"));
     for (const [id, touched] of Object.entries(paths)) {
       const content = touched.map((path, i) => ({ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: join(root, path) } }));
       writeFileSync(join(talks, "-ws", `${id}.jsonl`), `${JSON.stringify({ type: "assistant", message: { role: "assistant", content } })}\n`);
     }
-    const board = { sessions: sessions.map((session) => (session.project === "ROOT" ? { ...session, project: root } : session)) };
-    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(board), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, workshop: { workspace: root }, talks });
+    const board = { sessions: sessions.map((session) => (session.project === "ROOT" ? { ...session, project: join(root, "code") } : session)) };
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(board), page: new Response("page"), retryMs: 20, world: { home }, places: placesIn(root), talks });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
     await nextMessage(await fetch(`${base}/api/village`));
     return (await (await fetch(`${base}/api/queue`)).json()) as HomedQueue;
   }
 
-  test("every synced repo and the harness are projects, whether or not they have a thread", async () => {
+  test("every clone in the projects folder and every table of the sheet are projects, whether or not they have a thread", async () => {
     expect((await answer([{ id: "s", project: "telar" }])).projects).toEqual(["aldea", "horno", "yunque"]);
   });
 
@@ -1251,7 +1389,7 @@ describe("the project of each thread", () => {
         { id: "told", project: "ROOT" },
         { id: "untold", project: "ROOT" },
       ],
-      { labelled: ["repos/horno/a.ts"], told: ["repos/horno/a.ts"], untold: [".yun/handoffs/x.md"] },
+      { labelled: ["code/horno/a.ts"], told: ["code/horno/a.ts"], untold: [".yun/handoffs/x.md"] },
     );
     expect(homes).toEqual({ labelled: { project: "telar" }, told: { project: "horno", deduced: true }, untold: {} });
   });
@@ -1266,12 +1404,12 @@ describe("the tickets of the channels", () => {
       mkdirSync(join(root, file, ".."), { recursive: true });
       writeFileSync(join(root, file), text);
     };
-    mkdirSync(join(root, "repos", "horno"), { recursive: true });
+    mkdirSync(join(root, "code", "horno", ".git"), { recursive: true });
     put(".yun/artifacts/horno/v1/01-oven.md", OVEN);
     put(".yun/artifacts/horno/v1/02-door.md", "# 02 — Door\n\n**Status:** open\n\n**Blocked by:** 01\n");
     put(".yun/artifacts/horno/v1/03-roof.md", "# 03 — Roof\n\n**Status:** resolved\n");
     put(".yun/artifacts/telar/v1/01-loom.md", "# 01 — Loom\n\n**Status:** open\n");
-    const running = startServer({ port: 0, tenazaUrl: fakeTenaza({ sessions }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, terminals, apprentice: { workspace: root }, workshop: { workspace: root, ...workshop } });
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza({ sessions }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, terminals, places: placesIn(root), workshop });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
     await nextMessage(await fetch(`${base}/api/village`));
@@ -1289,7 +1427,7 @@ describe("the tickets of the channels", () => {
   });
 
   test("its GitHub issues are read too, and a list that fails says so beside the files", async () => {
-    const origin = async (dir: string) => (dir.endsWith("/repos/horno") ? "https://github.com/x/horno.git" : undefined);
+    const origin = async (dir: string) => (dir.endsWith("/code/horno") ? "https://github.com/x/horno.git" : undefined);
     const issue = { number: 7, title: "Smoke", url: "https://github.com/x/horno/issues/7" };
     const listed = await (await start({ workshop: { origin, listIssues: async (repo) => (repo === "x/horno" ? [issue] : []) } })).tickets();
     expect(listed.items.find(({ source }) => source === "github")).toMatchObject({ id: "ticket:horno/GH-7", state: "ready", url: issue.url });
@@ -1333,7 +1471,7 @@ describe("the tickets of the channels", () => {
 
   test("asked for fresh, it reads the trackers again, so a ticket closed meanwhile is gone", async () => {
     let issues = [{ number: 7, title: "Smoke", url: "https://github.com/x/horno/issues/7" }];
-    const origin = async (dir: string) => (dir.endsWith("/repos/horno") ? "https://github.com/x/horno.git" : undefined);
+    const origin = async (dir: string) => (dir.endsWith("/code/horno") ? "https://github.com/x/horno.git" : undefined);
     const { base, tickets } = await start({ workshop: { origin, listIssues: async () => issues } });
     const has = ({ items }: Backlog) => items.some(({ ticket }) => ticket === "GH-7");
     expect(has(await tickets())).toBe(true);
@@ -1407,7 +1545,7 @@ describe("a run in the queue", () => {
     put(FILE, TEXT);
     put(".yun/artifacts/yunque/v1/02-door.md", "# 02 — Door\n\n**Status:** open\n");
     const over = { sessions: [{ id: "s", project: "yunque", ticket: "v1/02", endedAt: new Date().toISOString() }] };
-    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(over, { sessions: [] }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, workshop: { workspace: root } });
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(over, { sessions: [] }), page: new Response("page"), retryMs: 20, world: { home: tempHome() }, places: placesIn(root) });
     cleanup.push(running.stop);
     const base = `http://127.0.0.1:${running.server.port}`;
     await nextMessage(await fetch(`${base}/api/village`));

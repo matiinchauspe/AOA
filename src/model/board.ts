@@ -10,6 +10,8 @@ export interface BoardSession {
   parentId?: string;
   /** The `project` label, or Tenaza's default of the session's git root path. */
   project: string;
+  /** Set by aldea, never by Tenaza: the folder an unlabelled session reported, once `project` is the project that owns it. */
+  dir?: string;
   ticket?: string;
   role?: string;
   endedAt?: string;

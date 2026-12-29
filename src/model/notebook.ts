@@ -1,6 +1,5 @@
 import type { Board } from "./board";
 import type { Sheet } from "./sheet";
-import { sheetKey } from "./village";
 
 export interface Baton {
   file: string;
@@ -118,8 +117,7 @@ export function toEffort(baton: Baton): Effort {
 export function lastActivity(board: Board, sheet: Sheet, project: string): LastActivity | undefined {
   let latest: LastActivity | undefined;
   for (const session of board.sessions) {
-    const owns = (sheetKey(session.project, sheet) ?? session.project) === project;
-    if (!owns || session.lastEventTs === undefined) continue;
+    if (session.project !== project || session.lastEventTs === undefined) continue;
     if (latest === undefined || session.lastEventTs > latest.ts)
       latest = { ts: session.lastEventTs, ticket: session.ticket };
   }

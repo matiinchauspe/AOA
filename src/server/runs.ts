@@ -7,13 +7,12 @@ import type { FiledTicket } from "../model/backlog";
 import { answerEntry, logOf, noteEntry, readLog, ticketText, type TicketText } from "../model/runs";
 import type { Sheet } from "../model/sheet";
 import { FILE_TICKET, parseFileTicket, ticketId, type FileTicket, type TicketList } from "../model/tickets";
-import { sheetKey } from "../model/village";
 import { artifactFolders, featuresOf, filesOf, type ArtifactPath } from "./artifacts";
 import type { ActionResult, Snapshot } from "./workshop";
 
 export interface RunsOptions {
-  workspace?: string;
-  folderOf(entry: { artifacts?: string } | undefined, project: string): string;
+  yunque?: string;
+  folderOf(sheet: Sheet, project: string): string;
   listOf(project: string): TicketList | undefined;
 }
 
@@ -26,7 +25,7 @@ const stampOf = (text: string) => createHash("sha1").update(logOf(text)).digest(
 
 const localDay = (at: Date) => [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
-export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
+export function createRuns({ yunque, folderOf, listOf }: RunsOptions) {
   const cache = new Map<string, { mtimeMs: number; size: number; read: Read }>();
 
   /** The queue is read every few seconds, over hundreds of files that rarely change. */
@@ -44,8 +43,8 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
   /** Looked up among the names on disk, so nothing the page sends is ever joined into a path. */
   function find(folder: string, id: string): { file: ArtifactPath; ticket: FileTicket } | undefined {
     const feature = id.match(FILE_TICKET)?.[1];
-    if (workspace === undefined || feature === undefined || !artifactFolders(workspace).includes(folder) || !featuresOf(workspace, folder).includes(feature)) return undefined;
-    for (const file of filesOf(workspace, folder, feature)) {
+    if (yunque === undefined || feature === undefined || !artifactFolders(yunque).includes(folder) || !featuresOf(yunque, folder).includes(feature)) return undefined;
+    for (const file of filesOf(yunque, folder, feature)) {
       const { ticket } = read(file);
       if (ticket && ticketId(ticket) === id) return { file, ticket };
     }
@@ -53,9 +52,9 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
   }
 
   function filed(folder: string): FiledTicket[] {
-    if (workspace === undefined) return [];
-    return featuresOf(workspace, folder)
-      .flatMap((feature) => filesOf(workspace, folder, feature))
+    if (yunque === undefined) return [];
+    return featuresOf(yunque, folder)
+      .flatMap((feature) => filesOf(yunque, folder, feature))
       .flatMap((file) => {
         const { ticket, log } = read(file);
         return ticket ? [{ ticket, ...(log.last && { last: log.last }), fileAt: log.fileAt }] : [];
@@ -63,13 +62,13 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
   }
 
   /** Two projects can share a folder, and a ticket in it is the same one for both. */
-  const placeOf = (sheet: Sheet, project: string, id: string) => `${FILE_TICKET.test(id) ? `file:${folderOf(sheet.get(project), project)}` : `tracker:${project}`}/${id}`;
+  const placeOf = (sheet: Sheet, project: string, id: string) => `${FILE_TICKET.test(id) ? `file:${folderOf(sheet, project)}` : `tracker:${project}`}/${id}`;
 
   function isOpen(sheet: Sheet, project: string, id: string): boolean | undefined {
     if (FILE_TICKET.test(id)) {
       try {
-        const folder = folderOf(sheet.get(project), project);
-        if (workspace === undefined || !artifactFolders(workspace).includes(folder)) return undefined;
+        const folder = folderOf(sheet, project);
+        if (yunque === undefined || !artifactFolders(yunque).includes(folder)) return undefined;
         return find(folder, id)?.ticket.status === "open";
       } catch {
         return undefined;
@@ -81,15 +80,14 @@ export function createRuns({ workspace, folderOf, listOf }: RunsOptions) {
   }
 
   function list({ village, board, sheet }: Snapshot, ended: readonly EndedRun[]): RunSource[] {
-    const keyOf = (project: string) => sheetKey(project, sheet) ?? project;
-    const held = new Set(board.sessions.flatMap((s: BoardSession) => (s.endedAt === undefined && s.ticket !== undefined ? [placeOf(sheet, keyOf(s.project), s.ticket)] : [])));
+    const held = new Set(board.sessions.flatMap((s: BoardSession) => (s.endedAt === undefined && s.ticket !== undefined ? [placeOf(sheet, s.project, s.ticket)] : [])));
     const over = new Map(ended.map((run) => [placeOf(sheet, run.project, run.ticket), run] as const).filter(([place]) => !held.has(place)));
-    const projects = new Map([...village.workshops.map((w) => w.project), ...sheet.keys()].toReversed().map((project) => [folderOf(sheet.get(project), project), project]));
+    const projects = new Map([...village.workshops.map((w) => w.project), ...sheet.keys()].toReversed().map((project) => [folderOf(sheet, project), project]));
 
-    const fromFiles = (workspace === undefined ? [] : artifactFolders(workspace)).flatMap((folder) => {
+    const fromFiles = (yunque === undefined ? [] : artifactFolders(yunque)).flatMap((folder) => {
       try {
-        return featuresOf(workspace!, folder)
-          .flatMap((feature) => filesOf(workspace!, folder, feature))
+        return featuresOf(yunque!, folder)
+          .flatMap((feature) => filesOf(yunque!, folder, feature))
           .flatMap((file): RunSource[] => {
             const { ticket, log } = read(file);
             if (ticket?.status !== "open") return [];

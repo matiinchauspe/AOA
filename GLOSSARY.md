@@ -111,7 +111,7 @@ A session, a pull request, a run, an open idea or an open ticket that the human 
 _Avoid_: conversation
 
 **Channel**:
-A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began, but for a project's tickets, folded in one line above the posts. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea or opened through the foreman since its server started, and the threads with no project. Its only ticket to start is the one the foreman recommends, in his message; above the posts, one folded line lists the tickets of every project that closed in the last 24 hours, or moved: an entry in the log, or a session on it that ended. A Linear or GitHub ticket is in that line only if an agent worked on it. Every synced repo has a channel, with or without a workshop, and so do `yunque` and any project with a thread other than a ticket.
+A project's threads, or `# general`, read as a chat in the view that covers the village: one post per thread, in the order the threads began, but for a project's tickets, folded in one line above the posts. A project's channel holds all of its threads, the forgotten ones marked and outside its number. `# general` holds the foreman's chat, the queue, the sessions the human answered from aldea or opened through the foreman since its server started, and the threads with no project. Its only ticket to start is the one the foreman recommends, in his message; above the posts, one folded line lists the tickets of every project that closed in the last 24 hours, or moved: an entry in the log, or a session on it that ended. A Linear or GitHub ticket is in that line only if an agent worked on it. Every git repo in `ALDEA_PROJECTS` and every table of the sheet has a channel, with or without a workshop, and so does any project with a thread other than a ticket.
 _Avoid_: full view
 
 **Foreman**:
@@ -119,7 +119,7 @@ The one the human talks to about all the agents. He says who waits and who works
 _Avoid_: assistant, bot, orchestrator
 
 **Idea**:
-Something the human keeps for later, told to the foreman or written by hand in its project's file, `.yun/ideas/<project>.md` of the workspace. It is open, taken or discarded, and only an open one is a thread, outside the queue and every number. Starting it trains an agent that thinks it through with the human: it is taken once that agent's session appears, and stays open if none does. Discarding it leaves it in the file; undoing it, on the foreman's answer that noted it, takes it out.
+Something the human keeps for later, told to the foreman or written by hand in its project's file, `ideas/<project>.md` in Yunque's home. It is open, taken or discarded, and only an open one is a thread, outside the queue and every number. Starting it trains an agent that thinks it through with the human: it is taken once that agent's session appears, and stays open if none does. Discarding it leaves it in the file; undoing it, on the foreman's answer that noted it, takes it out.
 _Avoid_: ticket, note, task
 
 **Steps**:
@@ -139,15 +139,15 @@ _Avoid_: green PR, mergeable PR
 ## Work
 
 **Ticket**:
-A unit of work from a tracker: a Linear issue, a `.yun/artifacts` ticket or a GitHub issue. An agent takes it. In a channel an open one is ready, or blocked until every ticket it waits for closes; aldea reads no blockers from Linear or GitHub, so theirs are always ready. It is never in the queue, though its run can be. A note the human leaves on a `.yun/artifacts` ticket is added to its log and answers nothing; the others are read and commented on in their tracker.
+A unit of work from a tracker: a Linear issue, an artifact ticket (a file under `artifacts/` in Yunque's home) or a GitHub issue. An agent takes it. In a channel an open one is ready, or blocked until every ticket it waits for closes; aldea reads no blockers from Linear or GitHub, so theirs are always ready. It is never in the queue, though its run can be. A note the human leaves on an artifact ticket is added to its log and answers nothing; the others are read and commented on in their tracker.
 _Avoid_: task, issue (for the general concept)
 
 **Baton**:
-The saved state of an unfinished session, a `.yun/handoffs` file shown under "Where you left off". An agent resumes it; it is never a ticket.
+The saved state of an unfinished session, a file under `handoffs/` in Yunque's home, shown under "Where you left off". An agent resumes it; it is never a ticket.
 _Avoid_: handoff, effort
 
 **Delegate**:
-To hand one ticket to a new agent: a claude window opens, labelled with the project and the ticket, and the harness takes the ticket from there. The workshop panel offers it on any open ticket that no agent has; a channel, and the foreman's recommendation, only on a ready one, and there the project needs no workshop. Its button shows the window in the terminal panel; the foreman, told to go ahead, opens it without showing it.
+To hand one ticket to a new agent: a claude window opens in the project's folder, labelled with the project and the ticket, and the harness takes the ticket from there. The workshop panel offers it on any open ticket that no agent has; a channel, and the foreman's recommendation, only on a ready one, and there the project needs no workshop. Its button shows the window in the terminal panel; the foreman, told to go ahead, opens it without showing it.
 _Avoid_: dispatch, create agent
 
 **Train**:

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import type { Board } from "../model/board";
 import { buildQueue, isCommand, movedOn, type PromptAnswer, type Queue, type QueueSources, type ScreenRead, type Sent, type SessionItem } from "../model/queue";
 import { whereabouts } from "../model/whereabouts";
@@ -7,12 +6,14 @@ import { AgentGone, HostTooOld, plainText, type AgentKey, type TerminalHost, typ
 import { firstSay } from "../model/starts";
 import { projectRows } from "../model/channels";
 import { ideaRef } from "../model/ideas";
-import { createApprentices, type ApprenticeOptions } from "./apprentice";
+import { createApprentices, type ApprenticeOptions, type Where } from "./apprentice";
 import { readBacklog } from "./backlog";
 import { homed } from "./homes";
 import { canHoldIdeas, createIdeas } from "./ideas";
 import { createStarts } from "./starts";
-import { createShells, hasWorkshop, type ShellOptions } from "./shell";
+import { isDir, type Places } from "./places";
+import { createFolders } from "./folders";
+import { createShells, hasWorkshop } from "./shell";
 import { freeEntryOpen, hasInputBox, hasPrompt, onSubmit, shows, ticked } from "./talks/screen";
 import { createTalks } from "./talks/transcript";
 import { answerHold, watchBoard } from "./tenaza";
@@ -35,11 +36,11 @@ export interface ServerOptions {
   heartbeatMs?: number;
   /** The village's other sources; without them the village is Tenaza's board alone. */
   world?: Pick<WorldOptions, "home" | "commitCount" | "commitTtlMs" | "pollMs">;
-  workshop?: WorkshopOptions;
+  /** Without them no artifact, baton, idea or project folder is read. */
+  places?: Places;
+  workshop?: Omit<WorkshopOptions, "places">;
   /** Needs `terminals`; without them the create route answers 404. */
-  apprentice?: ApprenticeOptions;
-  /** Needs `terminals`; without them the shell route answers 404. */
-  shell?: ShellOptions;
+  apprentice?: Omit<ApprenticeOptions, "places">;
   talks?: string;
 }
 
@@ -87,14 +88,16 @@ export function startServer(options: ServerOptions) {
     publish(message);
   }
 
-  const workshops = createWorkshopService(options.workshop ?? {});
-  const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
-  const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
+  const { places = {} } = options;
+  const folders = createFolders(places);
+  const workshops = createWorkshopService({ ...options.workshop, places, folders });
+  const apprentices = options.terminals && createApprentices(options.terminals, { ...options.apprentice, places });
+  const shells = options.terminals && createShells(options.terminals, folders);
   const talks = createTalks(options.talks);
   const stop = new AbortController();
-  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: heard });
+  const world = createWorld({ ...options.world, places, resolveRepo: workshops.repo, ticketOpen: workshops.runs.isOpen, onChange: heard });
 
-  const ideas = options.workshop?.workspace !== undefined && existsSync(options.workshop.workspace) ? createIdeas(options.workshop.workspace) : undefined;
+  const ideas = places.yunque !== undefined && isDir(places.yunque) ? createIdeas(places.yunque) : undefined;
   const starts = createStarts((idea) => {
     try {
       ideas?.mark(idea, "taken");
@@ -143,25 +146,39 @@ export function startServer(options: ServerOptions) {
     return { ...queue, items: [...queue.items, ...starts.items(), ...(ideas?.items() ?? []).filter(({ id }) => !starts.hasIdea(id))] };
   }
 
-  const homedOf = (queue: Queue) => homed(queue, starts.became(), options.workshop?.workspace, talks.touched);
+  const homedOf = async (snapshot: Snapshot, agent: string | null, everyTalk: boolean) => homed(await queueOf(snapshot, agent, everyTalk), starts.became(), places, snapshot.sheet, talks.touched);
 
-  async function hasChannel(snapshot: Snapshot, project: string): Promise<boolean> {
-    const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
-    return projectRows(items, homes, projects).some((row) => row.project === project);
+  async function whereOf(snapshot: Snapshot, project: string): Promise<Where> {
+    const { dir } = await folders.find(snapshot, project);
+    return { project, folder: workshops.folder(snapshot.sheet, project), ...("cwd" in dir && { cwd: dir.cwd }) };
   }
 
-  const labelOf = ({ village }: Snapshot, channel: string) => village.workshops.find((w) => w.project === channel || w.name === channel)?.project ?? channel;
+  /** Each project's channel, with the label its agents carry. */
+  async function channelsOf(snapshot: Snapshot) {
+    const { items, homes, projects } = await homedOf(snapshot, null, false);
+    const { workshops } = snapshot.village;
+    const labelOf = (channel: string) => workshops.find(({ project, name }) => project === channel || name === channel)?.project ?? channel;
+    return { items, channels: projectRows(items, homes, projects).map(({ project: name }) => ({ name, label: labelOf(name) })) };
+  }
+
+  async function hasChannel(snapshot: Snapshot, project: string): Promise<boolean> {
+    return (await channelsOf(snapshot)).channels.some(({ name }) => name === project);
+  }
 
   async function backlog(snapshot: Snapshot, only: string | null, fresh: boolean) {
-    const { items, homes, projects } = homedOf(await queueOf(snapshot, null, false));
-    const channels = projectRows(items, homes, projects).flatMap(({ project: name }) => (only === null || name === only ? [{ name, label: labelOf(snapshot, name) }] : []));
-    return readBacklog(snapshot, channels, workshops, world.waitingSpawns(), items.filter((item) => item.kind === "run"), { fresh, day: only === null });
+    const { items, channels } = await channelsOf(snapshot);
+    return readBacklog(snapshot, channels.filter(({ name }) => only === null || name === only), workshops, world.waitingSpawns(), items.filter((item) => item.kind === "run"), { fresh, day: only === null });
   }
 
   async function startWork(snapshot: Snapshot, thread: string, project: string | undefined, text: string, think: boolean, idea?: string): Promise<{ status: number; body: object }> {
-    if (project !== undefined && !(await hasChannel(snapshot, project))) return { status: 404, body: { error: "No such project" } };
-    const label = project === undefined ? undefined : labelOf(snapshot, project);
-    const where = label === undefined ? undefined : { project: label, folder: workshops.folder(snapshot.sheet.get(label), label) };
+    const label = project === undefined ? undefined : (await channelsOf(snapshot)).channels.find(({ name }) => name === project)?.label;
+    if (project !== undefined && label === undefined) return { status: 404, body: { error: "No such project" } };
+    let where: Where | undefined;
+    try {
+      where = label === undefined ? undefined : await whereOf(snapshot, label);
+    } catch (error) {
+      return { status: 502, body: { error: error instanceof Error ? error.message : String(error) } };
+    }
     return serial(async () => {
       if (idea !== undefined && (starts.hasIdea(idea) || !ideas?.items().some(({ id, project: of }) => id === idea && of === project))) return { status: 409, body: { error: "changed" } };
       const created = await apprentices!.work({ text, think, ...(where && { where }) }, world.liveIds());
@@ -175,7 +192,7 @@ export function startServer(options: ServerOptions) {
 
   const isOrder = (order: unknown): order is string => typeof order === "string" && /^[\w-]{1,64}$/.test(order);
 
-  const startTicket = (thread: string, where: { project: string; folder: string }, ticket: string) =>
+  const startTicket = (thread: string, where: Where, ticket: string) =>
     serial(async () => {
       const created = await apprentices!.create(where, ticket, world.liveIds());
       if (!created.ok) return { status: created.status, body: { error: created.error } };
@@ -362,7 +379,12 @@ export function startServer(options: ServerOptions) {
           return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
         if (!hasWorkshop(snapshot, project) && !(ticket !== undefined && (await hasChannel(snapshot, project))))
           return Response.json({ error: "No such workshop" }, { status: 404 });
-        const where = { project, folder: workshops.folder(snapshot.sheet.get(project), project) };
+        let where: Where;
+        try {
+          where = await whereOf(snapshot, project);
+        } catch (error) {
+          return refuse(error instanceof Error ? error.message : String(error), 502);
+        }
         if (isOrder(order) && ticket !== undefined) {
           const starting = orders.get(order) ?? startTicket(`new:${order}`, where, ticket);
           orders.set(order, starting);
@@ -410,7 +432,7 @@ export function startServer(options: ServerOptions) {
         if (typeof project !== "string" || !(action === "note" ? said !== "" : (action === "undo" || action === "discard") && typeof id === "string"))
           return refuse("Expected a project, and a text to note or the id of an idea to undo or discard", 400);
         if (!canHoldIdeas(project) || !(await hasChannel(snapshot, project))) return refuse("No such project", 404);
-        if (!ideas) return refuse("workspace", 503);
+        if (!ideas) return refuse("yunque", 503);
         try {
           if (action === "note") return Response.json({ id: ideas.note(project, said) });
           const done = ideaRef.parse(id as string).project === project && (action === "undo" ? ideas.undo(id as string) : ideas.mark(id as string, "discarded"));
@@ -453,7 +475,7 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return new Response("Tenaza is down", { status: 503 });
         const params = new URL(request.url).searchParams;
-        return Response.json(homedOf(await queueOf(snapshot, params.get("agent"), params.has("talks"))));
+        return Response.json(await homedOf(snapshot, params.get("agent"), params.has("talks")));
       },
       "/api/talk": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

@@ -2,7 +2,7 @@
 export interface SheetEntry {
   /** A Linear team key: a team cannot be deduced, so Linear is read only when declared. */
   linear?: string;
-  /** The `.yun/artifacts` folder, when it is not named after the project. */
+  /** The folder under `artifacts/` in Yunque's home, when it is not named after the project. */
   artifacts?: string;
   /** Without it the building stays a Cabin. */
   repo?: string;
