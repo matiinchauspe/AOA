@@ -27,7 +27,7 @@ export type SheetResult = { ok: true; sheet: Sheet; onlyListed?: boolean } | { o
 
 const KEYS = ["linear", "artifacts", "tickets", "repo", "path", "edificio", "color", "barrio"] as const;
 
-const ONLY_LISTED = "solo_mis_proyectos";
+const ONLY_LISTED = "only_listed";
 
 const TEAM = /^[A-Za-z0-9_-]+$/;
 const FOLDER = /^\S.*$/;

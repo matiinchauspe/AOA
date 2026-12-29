@@ -95,14 +95,14 @@ repo =
     expect(result).toMatchObject({ ok: false, error: { line: 2 } });
   });
 
-  test("`solo_mis_proyectos`, above every table, keeps the map to the sheet's projects", () => {
-    expect(parseSheet("solo_mis_proyectos = true\n\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: true });
-    expect(parseSheet("solo_mis_proyectos = false\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: false });
+  test("`only_listed`, above every table, keeps the map to the sheet's projects", () => {
+    expect(parseSheet("only_listed = true\n\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: true });
+    expect(parseSheet("only_listed = false\n[a]\n")).toEqual({ ok: true, sheet: new Map([["a", { forge: false }]]), onlyListed: false });
   });
 
-  test("`solo_mis_proyectos` with another value, or inside a table, is reported on its line", () => {
-    expect(parseSheet(`# sheet\nsolo_mis_proyectos = "yes"\n`)).toMatchObject({ ok: false, error: { line: 2, message: "solo_mis_proyectos must be true or false" } });
-    const inside = parseSheet("[a]\nsolo_mis_proyectos = true\n");
+  test("`only_listed` with another value, or inside a table, is reported on its line", () => {
+    expect(parseSheet(`# sheet\nonly_listed = "yes"\n`)).toMatchObject({ ok: false, error: { line: 2, message: "only_listed must be true or false" } });
+    const inside = parseSheet("[a]\nonly_listed = true\n");
     expect(inside).toMatchObject({ ok: false, error: { line: 2 } });
     if (!inside.ok) expect(inside.error.message).toContain("above the first table");
   });

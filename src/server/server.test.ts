@@ -1402,7 +1402,7 @@ describe("the project of each thread", () => {
         { id: "clone", project: "horno" },
       ],
       {},
-      "solo_mis_proyectos = true\n\n",
+      "only_listed = true\n\n",
     );
     expect(projects).toEqual(["yunque"]);
     expect(homes).toEqual({ listed: { project: "yunque" }, waits: {}, clone: {} });
