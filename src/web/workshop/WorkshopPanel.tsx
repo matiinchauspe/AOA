@@ -17,6 +17,7 @@ import type { BeginWindow } from "../terminal/useTerminalPanel";
 import { agentWords, STATE_KEY } from "../rail/words";
 import { Delegate } from "../tickets/Delegate";
 import { SOURCE_KEY } from "../tickets/words";
+import { refusalWords } from "../refusal";
 import { useShell } from "./useShell";
 import type { Training } from "./useTrain";
 import { useWorkshop, type Selection } from "./useWorkshop";
@@ -98,9 +99,6 @@ function SourceIcon({ source, lang }: { source: TicketSource; lang: Lang }) {
   );
 }
 
-/** `no-repo` is the one reason the server sends as a code, so it reads in the viewer's language. */
-const why = (lang: Lang, reason: string) => (reason === "no-repo" ? t(lang, "shellNoRepo") : reason);
-
 function Unavailable({ lang, reason }: { lang: Lang; reason: string }) {
   return (
     <p className="wp-unavailable" role="status">
@@ -121,7 +119,7 @@ function Body<T>({
   empty: string;
   children(items: T): ReactNode;
 }) {
-  if (source.status === "unavailable") return <Unavailable lang={lang} reason={why(lang, source.reason)} />;
+  if (source.status === "unavailable") return <Unavailable lang={lang} reason={refusalWords(lang, source.reason)} />;
   if (source.status === "none") return <p className="wp-empty">{empty}</p>;
   return <>{children(source.items)}</>;
 }
@@ -187,7 +185,7 @@ function Baton({
       </details>
       {error && (
         <p className="wp-unavailable" role="alert">
-          <b>{t(lang, "actionFailed")}</b> {error}
+          <b>{t(lang, "actionFailed")}</b> {refusalWords(lang, error)}
         </p>
       )}
     </li>
@@ -241,7 +239,7 @@ function PullRow({
       </div>
       {error && (
         <p className="wp-unavailable" role="alert">
-          <b>{t(lang, "actionFailed")}</b> {error}
+          <b>{t(lang, "actionFailed")}</b> {refusalWords(lang, error)}
         </p>
       )}
     </li>
@@ -292,11 +290,9 @@ function TicketRow({
   );
 }
 
-const NOT_READY: Record<"workspace" | "tmux", Key> = { workspace: "trainNoWorkspace", tmux: "trainNoTmux" };
-
 function TrainButton({ project, training, lang }: { project: string; training: Training; lang: Lang }) {
   const { readiness, busy, error, train } = training;
-  const why = readiness?.ready === false ? t(lang, NOT_READY[readiness.reason]) : undefined;
+  const why = readiness?.ready === false ? t(lang, "trainNoTmux") : undefined;
   return (
     <>
       <button className="btn btn-gold" disabled={busy || readiness?.ready !== true} title={why ?? withKey(t(lang, "trainAgent"), "train")} onClick={() => train(project)}>
@@ -309,7 +305,7 @@ function TrainButton({ project, training, lang }: { project: string; training: T
       )}
       {error && (
         <p className="wp-unavailable wp-train-why" role="alert">
-          <b>{t(lang, "actionFailed")}</b> {error}
+          <b>{t(lang, "actionFailed")}</b> {refusalWords(lang, error)}
         </p>
       )}
     </>
@@ -340,7 +336,7 @@ function ShellButton({ project, name, lang, onOpen }: { project: string; name: s
       )}
       {error && (
         <p className="wp-unavailable wp-train-why" role="alert">
-          <b>{t(lang, "actionFailed")}</b> {error}
+          <b>{t(lang, "actionFailed")}</b> {refusalWords(lang, error)}
         </p>
       )}
     </>
@@ -487,7 +483,7 @@ function Panel({
       </Section>
       <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
         {payload.tickets.unavailable.map(({ source, reason }) => (
-          <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${why(lang, reason)}`} />
+          <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${refusalWords(lang, reason)}`} />
         ))}
         {payload.tickets.items.length === 0 ? (
           payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>

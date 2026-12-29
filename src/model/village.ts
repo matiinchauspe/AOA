@@ -167,11 +167,8 @@ export function assignSlots(book: SlotBook, wanted: { project: string; forge: bo
   return next;
 }
 
-export function sheetKey(project: string, sheet: Sheet): string | undefined {
-  if (sheet.has(project)) return project;
-  const folder = projectName(project);
-  return sheet.has(folder) ? folder : undefined;
-}
+/** What an unlabelled session reported; a labelled one only has its label. */
+export const folderOf = (session: BoardSession) => session.dir ?? session.project;
 
 function matchSpawns(live: BoardSession[], spawns: readonly Spawn[]): { waiting: Spawn[]; arrived: Set<string> } {
   const arrived = new Set<string>();
@@ -179,7 +176,7 @@ function matchSpawns(live: BoardSession[], spawns: readonly Spawn[]): { waiting:
   for (const spawn of spawns) {
     const before = new Set(spawn.before);
     const labelled = live.find(
-      (s) => !before.has(s.id) && !arrived.has(s.id) && isInPane(spawn, s) !== false && s.project === spawn.project && s.ticket === spawn.ticket,
+      (s) => !before.has(s.id) && !arrived.has(s.id) && isInPane(spawn, s) !== false && s.dir === undefined && s.project === spawn.project && s.ticket === spawn.ticket,
     );
     if (labelled) arrived.add(labelled.id);
     else waiting.push(spawn);
@@ -207,7 +204,7 @@ export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Ma
   const held = new Map<string, string | undefined>();
   const waiting = waitingSpawns(live, spawns).filter((spawn) => {
     const its = live.find((s) => isInPane(spawn, s) && !spawn.before.includes(s.id));
-    if (its?.project === spawn.dir && its.ticket === undefined) held.set(its.id, spawn.project);
+    if (its && folderOf(its) === spawn.dir && its.ticket === undefined) held.set(its.id, spawn.project);
     return !its;
   });
   for (const dir of new Set(waiting.map((spawn) => spawn.dir))) {
@@ -216,7 +213,7 @@ export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Ma
     for (const spawn of here) for (const id of [...known]) if (!spawn.before.includes(id)) known.delete(id);
     const projects = new Set(here.map((spawn) => spawn.project));
     const workshop = projects.size === 1 ? here[0]!.project : undefined;
-    const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id) && !held.has(s.id) && here.some((spawn) => isInPane(spawn, s) !== false));
+    const newcomers = live.filter((s) => folderOf(s) === dir && s.ticket === undefined && !known.has(s.id) && !held.has(s.id) && here.some((spawn) => isInPane(spawn, s) !== false));
     if (newcomers.length <= here.length) for (const s of newcomers) held.set(s.id, workshop);
   }
   return held;
@@ -248,14 +245,12 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const home = new Map<string, { key: string; outskirts: boolean }>();
   for (const session of live) {
     if (held.has(session.id)) continue;
-    const key = sheetKey(session.project, sheet);
-    if (key !== undefined) home.set(session.project, { key, outskirts: false });
-    else if (sources.outside.has(session.project)) home.set(session.project, { key: session.project, outskirts: true });
-    else home.set(session.project, { key: session.project, outskirts: false });
+    home.set(session.project, { key: session.project, outskirts: !sheet.has(session.project) && sources.outside.has(session.project) });
   }
 
   const keys = new Set<string>(sheet.keys());
   for (const { key, outskirts } of home.values()) if (!outskirts) keys.add(key);
+  for (const { id, dir, project } of live) if (dir !== undefined && held.get(id) === project) keys.add(project);
   const slots = assignSlots(
     sources.slots,
     [...keys].map((project) => ({ project, forge: sheet.get(project)?.forge ?? false })),
@@ -287,7 +282,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const apprentices: Apprentice[] = live.map((session) => {
     const common = {
       id: session.id,
-      dir: session.project,
+      dir: folderOf(session),
       role: session.role,
       parentId: session.parentId,
       tmux: session.tmux,

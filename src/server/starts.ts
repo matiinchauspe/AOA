@@ -1,5 +1,6 @@
 import type { Board } from "../model/board";
 import { outcomeOf, startingItem, type Outcome, type Start } from "../model/starts";
+import { folderOf } from "../model/village";
 import type { IdeaItem, SessionItem } from "../model/queue";
 import type { TerminalWindow } from "../terminal/host";
 
@@ -31,7 +32,7 @@ export function createStarts(onIdeaTaken: (idea: IdeaItem["id"]) => void, now = 
           const outcome = became.get(thread);
           return project !== undefined && outcome && "session" in outcome ? [[outcome.session, { project, dir }] as const] : [];
         }));
-        return { ...board, sessions: board.sessions.map((session) => (projects.get(session.id)?.dir === session.project ? { ...session, project: projects.get(session.id)!.project } : session)) };
+        return { ...board, sessions: board.sessions.map((session) => (projects.get(session.id)?.dir === folderOf(session) ? { ...session, project: projects.get(session.id)!.project } : session)) };
       };
     },
 

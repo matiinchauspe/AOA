@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { t, type Lang } from "../../i18n";
 import type { TerminalWindow } from "../../terminal/host";
+import { refusalWords } from "../refusal";
 import type { BeginWindow } from "../terminal/useTerminalPanel";
 
 interface Props {
@@ -42,7 +43,7 @@ export function Delegate({ project, ticket, className = "", lang, onCreate }: Pr
       </button>
       {error && (
         <p className="wp-unavailable" role="alert">
-          <b>{t(lang, "actionFailed")}</b> {error}
+          <b>{t(lang, "actionFailed")}</b> {refusalWords(lang, error)}
         </p>
       )}
     </>

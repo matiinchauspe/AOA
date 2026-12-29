@@ -43,7 +43,7 @@ export type Starting = { does: "start"; ticket: TicketItem; thread?: QueueItem["
 /** `left`: someone took the ticket, or it closed. `closed`: its agent's window did, before it started. */
 export type Unstarted = { does: "unstarted"; ticket: TicketItem; why: "left" | "blocked" | "unread" | "closed" | "failed"; detail?: string };
 
-export type NotOpened = "long" | "workspace" | "closed" | "failed" | "changed";
+export type NotOpened = "long" | "projects" | "no-repo" | "closed" | "failed" | "changed";
 
 export interface Noted {
   does: "idea";
@@ -69,7 +69,7 @@ export type Move =
   | Noted
   | { does: "tellIdea"; project?: string }
   | { does: "undone" | "discarded"; project: string }
-  | { does: "unnoted"; why: "changed" | "workspace" | "failed"; detail?: string; project?: string }
+  | { does: "unnoted"; why: "changed" | "yunque" | "failed"; detail?: string; project?: string }
   | { does: "whatFor"; project?: string }
   | { does: "unopened"; why: NotOpened; detail?: string; project?: string; idea?: true }
   | { does: "unclear"; project?: string };

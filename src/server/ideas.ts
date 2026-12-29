@@ -10,8 +10,8 @@ const today = () => new Date().toLocaleDateString("sv");
 
 export const canHoldIdeas = (project: string) => !/^\.|[/\\\0]/.test(project);
 
-export function createIdeas(workspace: string) {
-  const folder = join(workspace, ".yun", "ideas");
+export function createIdeas(yunque: string) {
+  const folder = join(yunque, "ideas");
   const pathOf = (project: string) => join(folder, `${project}.md`);
   const read = (path: string) => (existsSync(path) ? decoder.decode(readFileSync(path)) : "");
 

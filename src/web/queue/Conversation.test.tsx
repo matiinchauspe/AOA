@@ -2482,7 +2482,8 @@ describe("the foreman", () => {
 
     for (const [error, status, words] of [
       ["long", 413, t("en", "unopenedLong")],
-      ["workspace", 503, t("en", "unopenedWorkspace")],
+      ["projects", 503, t("en", "unopenedProjects")],
+      ["no-repo", 409, plain(t("en", "unopenedNoRepo")).replaceAll("`", "")],
       ["no space for a new window", 502, t("en", "unopenedFailed", { detail: ": no space for a new window" })],
     ] as const)
       test(`one that could not open says why, with his text back: ${error}`, async () => {
@@ -2652,11 +2653,11 @@ describe("the foreman", () => {
     });
 
     test("one that was not written gives his text back, and Enter notes it as an idea again", async () => {
-      refuse("workspace", 503);
+      refuse("yunque", 503);
       await render(<Rail />);
       await tell("I have an idea");
       await tell("Fix the titles in forja");
-      expect([bodies().at(-1), his().value]).toEqual([`${t("en", "ideaWorkspace")} ${t("en", "foremanTextBack")}`, "idea: Fix the titles in forja"]);
+      expect([bodies().at(-1), his().value]).toEqual([`${t("en", "ideaYunque")} ${t("en", "foremanTextBack")}`, "idea: Fix the titles in forja"]);
       onIdea = () => Response.json({ id: "idea:forja/x" });
       await press("Enter", { target: his() });
       await wait(60_000);

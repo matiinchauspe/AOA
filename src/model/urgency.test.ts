@@ -62,7 +62,7 @@ describe("a workshop's sources", () => {
     const sources = { artifacts: "tenaza", github: "rubber-ducky/tenaza", linear: "TNZ" };
     expect(sourcesOf(sources, WORDS)).toEqual({
       short: "Artifacts · GitHub tenaza · Linear TNZ",
-      full: "Artifacts .yun/artifacts/tenaza/\nGitHub rubber-ducky/tenaza\nLinear TNZ",
+      full: "Artifacts tenaza/\nGitHub rubber-ducky/tenaza\nLinear TNZ",
     });
   });
 
@@ -70,7 +70,7 @@ describe("a workshop's sources", () => {
     expect(sourcesOf({ artifacts: "x" }, WORDS).short).toBe("Artifacts");
   });
 
-  test("without a workspace no artifacts can be read, so they are not listed", () => {
+  test("without Yunque's home no artifacts can be read, so they are not listed", () => {
     expect(sourcesOf({ github: "me/yunque" }, WORDS)).toEqual({ short: "GitHub yunque", full: "GitHub me/yunque" });
   });
 });

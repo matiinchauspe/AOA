@@ -1,5 +1,6 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { Brief, Kept, Move, NotOpened, Unstarted, Working } from "../../model/foreman";
+import { refusalWords } from "../refusal";
 import type { Message, Stage } from "./useForeman";
 
 const inProject = (lang: Lang, project: string | undefined) => (project === undefined ? "" : t(lang, "foremanIn", { project }));
@@ -13,11 +14,11 @@ function briefWords({ project, waiting, working, first, start }: Brief, lang: La
 
 const KEEPS: Record<Kept["why"], Key> = { asks: "keepsAsks", outside: "keepsOutside", unknown: "keepsUnknown", helper: "keepsHelper", gone: "keepsGone", failed: "keepsFailed" };
 
-const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", workspace: "unopenedWorkspace", closed: "unopenedClosed", failed: "unopenedFailed", changed: "unopenedChanged" };
+const UNOPENED: Record<NotOpened, Key> = { long: "unopenedLong", projects: "unopenedProjects", "no-repo": "unopenedNoRepo", closed: "unopenedClosed", failed: "unopenedFailed", changed: "unopenedChanged" };
 
 const UNSTARTED: Record<Unstarted["why"], Key> = { left: "startLeft", blocked: "startBlocked", unread: "startUnread", closed: "startClosed", failed: "startFailed" };
 
-const UNNOTED = { changed: "ideaChanged", workspace: "ideaWorkspace", failed: "ideaFailed" } as const;
+const UNNOTED = { changed: "ideaChanged", yunque: "ideaYunque", failed: "ideaFailed" } as const;
 
 function workWords({ think, project }: Working, stage: Stage | undefined, lang: Lang): string {
   const done = stage?.is === "done";
@@ -52,7 +53,7 @@ function moveWords(move: Move, stage: Stage | undefined, lang: Lang): string {
     case "start":
       return stage?.is === "done" ? t(lang, "startDone", { title: move.ticket.title }) : t(lang, "startGoes", { project: move.ticket.home });
     case "unstarted":
-      return t(lang, UNSTARTED[move.why], { title: move.ticket.title, detail: move.detail === undefined ? "" : `: ${move.detail}` });
+      return t(lang, UNSTARTED[move.why], { title: move.ticket.title, detail: move.detail === undefined ? "" : `: ${refusalWords(lang, move.detail)}` });
     case "unadvised":
       return t(lang, "startNone");
     case "where":

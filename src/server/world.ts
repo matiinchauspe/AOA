@@ -3,9 +3,11 @@ import { join } from "node:path";
 import type { Board } from "../model/board";
 import { NO_PROJECT } from "../model/home";
 import { endedRuns, parseMemory, seenRuns, seenSessions, seenWorkshops, tripsBetween, viewOf, withTrips, type Memory } from "../model/memory";
+import { placed } from "../model/places";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, rememberGathering, sheetKey, ticketsHeld, waitingSpawns, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, ticketsHeld, waitingSpawns, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
+import { placeFacts, type Places } from "./places";
 import type { Snapshot } from "./workshop";
 
 export type VillageMessage =
@@ -18,6 +20,7 @@ const SPAWN_TTL_MS = 10 * 60_000;
 export interface WorldOptions {
   /** `ALDEA_HOME`: sheet, plots and memory. Without it nothing is remembered. */
   home?: string;
+  places?: Places;
   commitCount?: CommitCounter;
   /** A count grows slowly, and each costs a GraphQL call per repo. */
   commitTtlMs?: number;
@@ -66,7 +69,7 @@ function readSlots(file: string): SlotBook {
 }
 
 export function createWorld(options: WorldOptions) {
-  const { home, commitCount, resolveRepo, ticketOpen, onChange } = options;
+  const { home, places = {}, commitCount, resolveRepo, ticketOpen, onChange } = options;
   const slotsFile = home === undefined ? undefined : join(home, "plots.json");
   let slots: SlotBook = slotsFile === undefined ? {} : readSlots(slotsFile);
   const memoryFile = home === undefined ? undefined : join(home, "memory.json");
@@ -75,7 +78,7 @@ export function createWorld(options: WorldOptions) {
   let saving: ReturnType<typeof setTimeout> | undefined;
   const commits: Record<string, number> = {};
   let repos: Record<string, string> = {};
-  let board: Board | undefined;
+  let reported: Board | undefined;
   let sheet: Sheet = new Map();
   let sheetError: SheetError | undefined;
   const now = options.now ?? Date.now;
@@ -102,7 +105,7 @@ export function createWorld(options: WorldOptions) {
     const at = now();
     const before = memory;
     memory = withTrips(memory, tripsBetween(wasHere?.apprentices, village.apprentices), at);
-    const keyOf = (s: Board["sessions"][number]) => (outside.has(s.project) ? undefined : (sheetKey(s.project, sheet) ?? s.project));
+    const keyOf = (s: Board["sessions"][number]) => (outside.has(s.project) ? undefined : s.project);
     memory = seenSessions(memory, sessions, keyOf);
     if (ticketOpen) memory = seenRuns(memory, sessions, keyOf, (project, ticket) => ticketOpen(sheet, project, ticket));
     memory = seenWorkshops(memory, village.workshops.map((w) => w.project), at);
@@ -132,8 +135,9 @@ export function createWorld(options: WorldOptions) {
   }
 
   function rebuild() {
-    if (board === undefined) return;
+    if (reported === undefined) return;
     loadSheet();
+    const board = placed(reported, placeFacts(places, sheet));
     const outside = new Set(board.sessions.map((s) => s.project).filter(outsideRepo));
     const live = board.sessions.filter((session) => session.endedAt === undefined);
     // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
@@ -244,25 +248,25 @@ export function createWorld(options: WorldOptions) {
 
   return {
     setBoard(next: Board) {
-      const first = board === undefined;
-      board = next;
+      const first = reported === undefined;
+      reported = next;
       rebuild();
       if (first) void recount();
     },
-    liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
+    liveIds: () => (reported?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
     ticketsHeld: () =>
       ticketsHeld(
-        (board?.sessions ?? []).filter((s) => s.endedAt === undefined),
+        (reported?.sessions ?? []).filter((s) => s.endedAt === undefined),
         freshSpawns(),
       ),
-    waitingSpawns: () => waitingSpawns((board?.sessions ?? []).filter((s) => s.endedAt === undefined), freshSpawns()),
+    waitingSpawns: () => waitingSpawns((reported?.sessions ?? []).filter((s) => s.endedAt === undefined), freshSpawns()),
     addSpawn(spawn: Spawn) {
       spawns.push({ spawn, at: now() });
       rebuild();
     },
     /** Without this the poll republishes a village from a board Tenaza has stopped serving. */
     setDown() {
-      board = undefined;
+      reported = undefined;
       latest = undefined;
     },
     recount,
